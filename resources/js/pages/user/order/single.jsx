@@ -4,6 +4,7 @@ import {
     BadgeCheck,
     Boxes,
     Camera,
+    Check,
     CircleCheck,
     CircleX,
     Clock,
@@ -17,7 +18,6 @@ import {
     RotateCcw,
     ShoppingBag,
     ShoppingCart,
-    Star,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -53,6 +53,10 @@ function formatRupiah(value) {
     }
 
     return `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(amount)}`;
+}
+
+function serviceOptionLabel(service) {
+    return `#${service.id} - ${service.name} - ${formatRupiah(service.price)}`;
 }
 
 function formatNumber(value) {
@@ -232,11 +236,6 @@ const PLATFORM_FILTERS = [
     { keyword: 'telegram', label: 'Telegram', icon: AtSign },
     { keyword: '', label: 'Semua', icon: ListOrdered },
 ];
-
-const PILL_CLASS =
-    'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors';
-const PILL_ACTIVE_CLASS = 'bg-primary text-primary-foreground shadow-sm';
-const PILL_INACTIVE_CLASS = 'text-muted-foreground hover:bg-background hover:text-foreground';
 
 function ErrorText({ children }) {
     if (!children) {
@@ -512,12 +511,12 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const searchServiceOptions = baseServices.map((service) => ({
         value: String(service.id),
-        label: `#${service.id} · ${service.category_name ?? 'Tanpa kategori'} · ${service.name}`,
+        label: serviceOptionLabel(service),
     }));
 
     const serviceOptions = visibleServices.map((service) => ({
         value: String(service.id),
-        label: service.category_name ? `${service.category_name} - ${service.name}` : service.name,
+        label: serviceOptionLabel(service),
     }));
 
     const selectedService = services.find((service) => String(service.id) === String(data.service_id));
@@ -703,51 +702,79 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                             <CardContent className="space-y-4">
                                 <form method="post" id="main-form" onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-4">
                                     <div
-                                        className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-full border bg-muted/40 p-1"
+                                        className="-mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-dashed pb-3 sm:flex-nowrap"
                                         role="group"
                                         aria-label="Mode pemesanan"
                                     >
-                                        <button
-                                            type="button"
-                                            className={cn(
-                                                PILL_CLASS,
-                                                orderMode === 'single' ? PILL_ACTIVE_CLASS : PILL_INACTIVE_CLASS,
-                                            )}
-                                            aria-pressed={orderMode === 'single'}
-                                            onClick={() => changeOrderMode('single')}
-                                        >
-                                            <ShoppingCart className="size-4" aria-hidden="true" />
-                                            Pesanan Tunggal
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className={cn(
-                                                PILL_CLASS,
-                                                orderMode === 'mass' ? PILL_ACTIVE_CLASS : PILL_INACTIVE_CLASS,
-                                            )}
-                                            aria-pressed={orderMode === 'mass'}
-                                            onClick={() => changeOrderMode('mass')}
-                                        >
-                                            <Boxes className="size-4" aria-hidden="true" />
-                                            Pesanan Massal
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className={cn(
-                                                PILL_CLASS,
-                                                favoritesOnly
-                                                    ? 'bg-amber-500 text-white shadow-sm hover:bg-amber-500/90'
-                                                    : PILL_INACTIVE_CLASS,
-                                            )}
-                                            aria-pressed={favoritesOnly}
-                                            onClick={toggleFavoritesOnly}
-                                        >
-                                            <Star
-                                                className={cn('size-4', favoritesOnly && 'fill-current')}
-                                                aria-hidden="true"
-                                            />
-                                            Layanan Favorit
-                                        </button>
+                                        <div className="flex items-center gap-2 pl-4">
+                                            <button
+                                                type="button"
+                                                role="checkbox"
+                                                aria-checked={orderMode === 'single'}
+                                                onClick={() => changeOrderMode('single')}
+                                                className="group flex cursor-pointer select-none items-center gap-2"
+                                            >
+                                                <span
+                                                    className={cn(
+                                                        'flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                                        orderMode === 'single'
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'border-input bg-background group-hover:border-primary/60',
+                                                    )}
+                                                >
+                                                    {orderMode === 'single' && (
+                                                        <Check className="size-3" strokeWidth={3} aria-hidden="true" />
+                                                    )}
+                                                </span>
+                                                <span className="text-sm font-medium">Pesanan Tunggal</span>
+                                            </button>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                role="checkbox"
+                                                aria-checked={orderMode === 'mass'}
+                                                onClick={() => changeOrderMode('mass')}
+                                                className="group flex cursor-pointer select-none items-center gap-2"
+                                            >
+                                                <span
+                                                    className={cn(
+                                                        'flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                                        orderMode === 'mass'
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'border-input bg-background group-hover:border-primary/60',
+                                                    )}
+                                                >
+                                                    {orderMode === 'mass' && (
+                                                        <Check className="size-3" strokeWidth={3} aria-hidden="true" />
+                                                    )}
+                                                </span>
+                                                <span className="text-sm font-medium">Pesanan Massal</span>
+                                            </button>
+                                        </div>
+                                        <div className="flex items-center gap-2 pr-4">
+                                            <button
+                                                type="button"
+                                                role="checkbox"
+                                                aria-checked={favoritesOnly}
+                                                onClick={toggleFavoritesOnly}
+                                                className="group flex cursor-pointer select-none items-center gap-2"
+                                            >
+                                                <span
+                                                    className={cn(
+                                                        'flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                                        favoritesOnly
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'border-input bg-background group-hover:border-primary/60',
+                                                    )}
+                                                >
+                                                    {favoritesOnly && (
+                                                        <Check className="size-3" strokeWidth={3} aria-hidden="true" />
+                                                    )}
+                                                </span>
+                                                <span className="text-sm font-medium">Layanan Favorit</span>
+                                            </button>
+                                        </div>
                                     </div>
 
                                     <div className="space-y-2">

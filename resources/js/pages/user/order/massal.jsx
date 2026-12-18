@@ -31,7 +31,11 @@ function formatRupiah(value) {
         return 'Rp 0';
     }
 
-    return `Rp ${new Intl.NumberFormat('id-ID').format(amount)}`;
+    return `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(amount)}`;
+}
+
+function serviceOptionLabel(service) {
+    return `#${service.id} - ${service.name} - ${formatRupiah(service.price)}`;
 }
 
 function orderLines(value) {
@@ -128,7 +132,7 @@ export default function OrderMassal({ services = [] }) {
 
     const serviceOptions = visibleServices.map((service) => ({
         value: String(service.id),
-        label: service.category_name ? `${service.category_name} - ${service.name}` : service.name,
+        label: serviceOptionLabel(service),
     }));
 
     const selectedService = services.find((service) => String(service.id) === String(data.service_id));
