@@ -2,6 +2,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import {
     AtSign,
     BadgeCheck,
+    Boxes,
     Camera,
     CircleCheck,
     CircleX,
@@ -70,6 +71,54 @@ function countNonEmptyLines(value) {
     }
 
     return value.split(/\r\n|\r|\n/).filter((line) => line.trim() !== '').length;
+}
+
+function orderLines(value) {
+    if (!value) {
+        return [];
+    }
+
+    return value
+        .split(/\r\n|\r|\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
+}
+
+function parseOrderRow(line) {
+    const parts = line.split('|');
+
+    if (parts.length !== 2) {
+        return null;
+    }
+
+    const target = parts[0].trim();
+    const quantityText = parts[1].trim();
+    const quantity = Number(quantityText);
+
+    if (target === '' || quantityText === '' || !Number.isFinite(quantity) || quantity <= 0) {
+        return null;
+    }
+
+    return { target, quantity };
+}
+
+function estimatedMassalTotal(service, totalQuantity) {
+    if (!service || !totalQuantity) {
+        return 0;
+    }
+
+    const price = Number(service.price);
+
+    if (Number.isNaN(price)) {
+        return 0;
+    }
+
+    const perUnit =
+        Number(service.max) === 1 || service.type === 'Package' || service.type === 'Custom Comments Package'
+            ? price
+            : price / 1000;
+
+    return totalQuantity * perUnit;
 }
 
 function estimatedPrice(service, data) {
@@ -184,7 +233,10 @@ const PLATFORM_FILTERS = [
     { keyword: '', label: 'Semua', icon: ListOrdered },
 ];
 
-const FAVORITES_CATEGORY = '__favorites__';
+const PILL_CLASS =
+    'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors';
+const PILL_ACTIVE_CLASS = 'bg-primary text-primary-foreground shadow-sm';
+const PILL_INACTIVE_CLASS = 'text-muted-foreground hover:bg-background hover:text-foreground';
 
 function ErrorText({ children }) {
     if (!children) {
@@ -416,23 +468,27 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
         username: '',
         mentions_custom_list: '',
         comment_replies: '',
+        data_order: '',
     });
 
     const [categoryName, setCategoryName] = useState(preselectedService?.category_name ?? '');
     const [platformKeyword, setPlatformKeyword] = useState('');
     const [showTargetModal, setShowTargetModal] = useState(false);
+    const [orderMode, setOrderMode] = useState('single');
+    const [favoritesOnly, setFavoritesOnly] = useState(false);
 
     const favoriteServices = services.filter((service) => Boolean(service.is_favorite));
     const hasNoFavorites = favoriteServices.length === 0;
+    const baseServices = favoritesOnly ? favoriteServices : services;
 
-    const categories = [...new Set(services.map((service) => service.category_name).filter(Boolean))];
+    const categories = [...new Set(baseServices.map((service) => service.category_name).filter(Boolean))];
 
     // Platform yang aktif menyaring daftar kategori (bukan hanya daftar
     // layanan), meniru tombol group platform di wuzzuser.
     const platformCategories = platformKeyword
         ? [
               ...new Set(
-                  services
+                  baseServices
                       .filter((service) =>
                           String(service.category_name ?? '')
                               .toLowerCase()
@@ -444,28 +500,17 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
           ]
         : categories;
 
-    const isFavoritesCategory = categoryName === FAVORITES_CATEGORY;
-
-    const visibleServices = services.filter((service) => {
-        const matchCategory =
-            !categoryName || isFavoritesCategory ? true : service.category_name === categoryName;
-        const matchFavorite = !isFavoritesCategory || Boolean(service.is_favorite);
+    const visibleServices = baseServices.filter((service) => {
+        const matchCategory = !categoryName || service.category_name === categoryName;
         const matchPlatform =
             !platformKeyword || String(service.category_name ?? '').toLowerCase().includes(platformKeyword);
 
-        return matchCategory && matchFavorite && matchPlatform;
+        return matchCategory && matchPlatform;
     });
 
-    const categoryOptions = [
-        {
-            value: FAVORITES_CATEGORY,
-            label: favoriteServices.length > 0 ? `Favorit (${favoriteServices.length})` : 'Favorit',
-            icon: <Star className="size-4 shrink-0 fill-current text-amber-500" aria-hidden="true" />,
-        },
-        ...platformCategories.map((category) => ({ value: category, label: category })),
-    ];
+    const categoryOptions = platformCategories.map((category) => ({ value: category, label: category }));
 
-    const searchServiceOptions = services.map((service) => ({
+    const searchServiceOptions = baseServices.map((service) => ({
         value: String(service.id),
         label: `#${service.id} · ${service.category_name ?? 'Tanpa kategori'} · ${service.name}`,
     }));
@@ -477,6 +522,13 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const selectedService = services.find((service) => String(service.id) === String(data.service_id));
     const estimate = estimatedPrice(selectedService, data);
+
+    const massLines = orderLines(data.data_order);
+    const massValidRows = massLines.map((line) => parseOrderRow(line)).filter(Boolean);
+    const massInvalidLineCount = massLines.length - massValidRows.length;
+    const massTotalQuantity = massValidRows.reduce((sum, row) => sum + row.quantity, 0);
+    const massEstimate = estimatedMassalTotal(selectedService, massTotalQuantity);
+    const displayedEstimate = orderMode === 'mass' ? massEstimate : estimate;
 
     // Payload key field tambahan harus tetap ada walau disembunyikan, jadi
     // reset meniru reset() CI: kosongkan semua nilai layanan sebelumnya.
@@ -496,13 +548,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
     });
 
     const applyService = (service) => {
-        // Bila memilih layanan dari daftar Favorit, pertahankan kategori
-        // Favorit agar daftar layanan tetap berisi favorit user.
-        setCategoryName(
-            isFavoritesCategory && Boolean(service?.is_favorite)
-                ? FAVORITES_CATEGORY
-                : (service?.category_name ?? ''),
-        );
+        setCategoryName(service?.category_name ?? '');
         setData((current) => ({
             ...current,
             ...emptyServiceFields(service ? String(service.id) : '', initialQuantityFor(service)),
@@ -510,7 +556,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
     };
 
     const pickServiceById = (value) => {
-        const found = services.find((service) => String(service.id) === String(value));
+        const found = baseServices.find((service) => String(service.id) === String(value));
 
         if (!found) {
             return;
@@ -521,7 +567,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
     };
 
     const pickService = (value) => {
-        const found = services.find((service) => String(service.id) === String(value));
+        const found = baseServices.find((service) => String(service.id) === String(value));
 
         applyService(found ?? null);
     };
@@ -552,11 +598,44 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
             username: '',
             mentions_custom_list: '',
             comment_replies: '',
+            data_order: '',
         });
+    };
+
+    const changeOrderMode = (mode) => {
+        if (mode === orderMode) {
+            return;
+        }
+
+        setOrderMode(mode);
+        setCategoryName('');
+        setPlatformKeyword('');
+        setData((current) => ({
+            ...current,
+            ...emptyServiceFields('', ''),
+            data_order: '',
+        }));
+    };
+
+    const toggleFavoritesOnly = () => {
+        setFavoritesOnly((favorite) => !favorite);
+        setCategoryName('');
+        setPlatformKeyword('');
+        setData((current) => ({
+            ...current,
+            ...emptyServiceFields('', ''),
+        }));
     };
 
     const submit = (event) => {
         event.preventDefault();
+
+        if (orderMode === 'mass') {
+            post('/order/massal', { preserveScroll: true, preserveState: true });
+
+            return;
+        }
+
         post(window.location.pathname);
     };
 
@@ -623,6 +702,54 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                             </CardHeader>
                             <CardContent className="space-y-4">
                                 <form method="post" id="main-form" onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-4">
+                                    <div
+                                        className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-full border bg-muted/40 p-1"
+                                        role="group"
+                                        aria-label="Mode pemesanan"
+                                    >
+                                        <button
+                                            type="button"
+                                            className={cn(
+                                                PILL_CLASS,
+                                                orderMode === 'single' ? PILL_ACTIVE_CLASS : PILL_INACTIVE_CLASS,
+                                            )}
+                                            aria-pressed={orderMode === 'single'}
+                                            onClick={() => changeOrderMode('single')}
+                                        >
+                                            <ShoppingCart className="size-4" aria-hidden="true" />
+                                            Pesanan Tunggal
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={cn(
+                                                PILL_CLASS,
+                                                orderMode === 'mass' ? PILL_ACTIVE_CLASS : PILL_INACTIVE_CLASS,
+                                            )}
+                                            aria-pressed={orderMode === 'mass'}
+                                            onClick={() => changeOrderMode('mass')}
+                                        >
+                                            <Boxes className="size-4" aria-hidden="true" />
+                                            Pesanan Massal
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={cn(
+                                                PILL_CLASS,
+                                                favoritesOnly
+                                                    ? 'bg-amber-500 text-white shadow-sm hover:bg-amber-500/90'
+                                                    : PILL_INACTIVE_CLASS,
+                                            )}
+                                            aria-pressed={favoritesOnly}
+                                            onClick={toggleFavoritesOnly}
+                                        >
+                                            <Star
+                                                className={cn('size-4', favoritesOnly && 'fill-current')}
+                                                aria-hidden="true"
+                                            />
+                                            Layanan Favorit
+                                        </button>
+                                    </div>
+
                                     <div className="space-y-2">
                                         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                                             {PLATFORM_FILTERS.map((platform) => {
@@ -671,11 +798,15 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             options={categoryOptions}
                                             value={categoryName}
                                             onChange={pickCategory}
-                                            placeholder="Pilih kategori"
+                                            placeholder={
+                                                favoritesOnly && hasNoFavorites
+                                                    ? 'Belum ada kategori favorit.'
+                                                    : 'Pilih kategori'
+                                            }
                                             searchPlaceholder="Cari kategori..."
                                             emptyText="Tidak ada data ditemukan."
                                         />
-                                        {isFavoritesCategory && hasNoFavorites && (
+                                        {favoritesOnly && hasNoFavorites && (
                                             <p className="text-xs text-muted-foreground">
                                                 Belum ada layanan favorit. Tandai layanan dengan ikon bintang di
                                                 halaman{' '}
@@ -703,13 +834,15 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             value={String(data.service_id || '')}
                                             onChange={pickService}
                                             placeholder={
-                                                categoryName || platformKeyword
-                                                    ? 'Pilih layanan...'
-                                                    : 'Pilih kategori dahulu...'
+                                                favoritesOnly && hasNoFavorites
+                                                    ? 'Belum ada layanan favorit.'
+                                                    : categoryName || platformKeyword
+                                                      ? 'Pilih layanan...'
+                                                      : 'Pilih kategori dahulu...'
                                             }
                                             searchPlaceholder="Cari layanan..."
                                             emptyText={
-                                                isFavoritesCategory && hasNoFavorites
+                                                favoritesOnly && hasNoFavorites
                                                     ? 'Belum ada layanan favorit.'
                                                     : 'Tidak ada data ditemukan.'
                                             }
@@ -739,6 +872,44 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                         </Tabs>
                                     )}
 
+                                    {orderMode === 'mass' && (
+                                        <div className="space-y-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <Label htmlFor="data_order">
+                                                    Target|Jumlah Pesan <span className="text-destructive">*</span>
+                                                </Label>
+                                                <Badge variant="secondary">{massLines.length} baris</Badge>
+                                            </div>
+                                            <Textarea
+                                                name="data_order"
+                                                id="data_order"
+                                                rows="10"
+                                                placeholder={'contoh:\ntarget1|1000\ntarget2|500'}
+                                                value={data.data_order}
+                                                onChange={(event) => setData('data_order', event.target.value)}
+                                                aria-invalid={Boolean(errors.data_order || errors.targets)}
+                                            />
+                                            <p className="text-xs text-muted-foreground">
+                                                Format tiap baris <code>Target|Jumlah Pesan</code>, maksimal 50 baris.
+                                            </p>
+                                            {massLines.length > 50 && (
+                                                <p className="text-xs text-amber-600 dark:text-amber-400">
+                                                    Maksimal 50 baris per pesanan massal.
+                                                </p>
+                                            )}
+                                            {massInvalidLineCount > 0 && (
+                                                <p className="text-xs text-amber-600 dark:text-amber-400">
+                                                    {massInvalidLineCount} baris tidak valid — pastikan formatnya
+                                                    Target|Jumlah Pesan dengan jumlah berupa angka lebih dari 0.
+                                                </p>
+                                            )}
+                                            <ErrorText>{errors.data_order}</ErrorText>
+                                            <ErrorText>{errors.targets}</ErrorText>
+                                        </div>
+                                    )}
+
+                                    {orderMode === 'single' && (
+                                        <>
                                     <div className="grid gap-4 sm:grid-cols-2">
                                         <div className="space-y-2">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1012,18 +1183,22 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             <ErrorText>{errors.custom_link}</ErrorText>
                                         </div>
                                     )}
+                                        </>
+                                    )}
 
                                     <div className="flex flex-col gap-1 rounded-lg border bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
                                         <div>
                                             <p className="text-sm font-medium">Total Harga</p>
                                             <p className="text-xs text-muted-foreground">
-                                                Estimasi otomatis dari layanan dan jumlah pesanan.
+                                                {orderMode === 'mass'
+                                                    ? 'Estimasi otomatis dari layanan dan total jumlah baris.'
+                                                    : 'Estimasi otomatis dari layanan dan jumlah pesanan.'}
                                             </p>
                                         </div>
                                         <div className="flex items-baseline gap-1">
                                             <span className="text-sm text-muted-foreground">Rp</span>
                                             <span id="total-price" className="text-2xl font-semibold tracking-tight">
-                                                {formatNumber(estimate)}
+                                                {formatNumber(displayedEstimate)}
                                             </span>
                                         </div>
                                     </div>
@@ -1033,8 +1208,12 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             <RotateCcw /> Ulangi
                                         </Button>
                                         <Button type="submit" disabled={processing}>
-                                            <ShoppingCart />
-                                            {processing ? 'Mohon Tunggu...' : 'Pesan'}
+                                            {orderMode === 'mass' ? <Boxes /> : <ShoppingCart />}
+                                            {processing
+                                                ? 'Mohon Tunggu...'
+                                                : orderMode === 'mass'
+                                                  ? 'Pesan Massal'
+                                                  : 'Pesan'}
                                         </Button>
                                     </div>
                                 </form>
