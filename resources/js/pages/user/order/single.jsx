@@ -679,7 +679,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             <p className="text-xs text-muted-foreground">
                                                 Belum ada layanan favorit. Tandai layanan dengan ikon bintang di
                                                 halaman{' '}
-                                                <Link href="/services" className="text-primary underline">
+                                                <Link href="/price-list" className="text-primary underline">
                                                     Harga
                                                 </Link>
                                                 .

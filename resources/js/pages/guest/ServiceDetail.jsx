@@ -15,7 +15,7 @@ import { formatInteger, toPlainText, ucwords } from './_shared.js';
  * controller hanya mengirim id/category/name/description/price/min/
  * max/type, jadi baris CI Refill/Cancel/Waktu Rata-rata/Status/
  * Pembaruan Terakhir tidak dirender (datanya tidak dikirim). URL
- * kembali (/services) dan Pesan (/order?id=) mengikuti route existing.
+ * kembali (/price-list) dan Pesan (/order?id=) mengikuti route existing.
  */
 export default function ServiceDetail({ service }) {
     const { auth } = usePage().props;
@@ -33,9 +33,9 @@ export default function ServiceDetail({ service }) {
             <div className={cn('space-y-4', !isUser && 'mx-auto w-full max-w-3xl px-4 py-8')}>
                 <div>
                     <Button asChild variant="outline" size="sm">
-                        <Link href="/services">
+                        <Link href="/price-list">
                             <ArrowLeft />
-                            Kembali ke Katalog Layanan
+                            Kembali ke Daftar Harga
                         </Link>
                     </Button>
                 </div>

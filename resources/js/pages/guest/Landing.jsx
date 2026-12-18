@@ -289,7 +289,7 @@ export default function Landing(pageProps = {}) {
                                     </>
                                 )}
                                 <Button asChild size="lg" variant="ghost">
-                                    <Link href="/services">
+                                    <Link href="/price-list">
                                         Lihat Layanan
                                         <ArrowRight />
                                     </Link>

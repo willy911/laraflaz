@@ -34,7 +34,7 @@ class RouteSmokeTest extends TestCase
     public function test_guest_pages_return_ok(): void
     {
         $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page->component('guest/Landing'));
-        $this->get('/services')->assertOk()->assertInertia(fn (Assert $page) => $page->component('guest/Services'));
+        $this->get('/services')->assertNotFound();
         $this->get('/price-list')->assertOk()->assertInertia(fn (Assert $page) => $page->component('guest/PriceList'));
 
         $service = Service::query()->where('status', 1)->orderBy('id')->first();

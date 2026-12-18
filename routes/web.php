@@ -83,7 +83,6 @@ Route::get('/', function () {
 
     return app(LandingController::class)();
 })->name('guest.landing');
-Route::get('/services', [ServiceCatalogController::class, 'index'])->name('guest.services');
 Route::get('/services/{id}', [ServiceCatalogController::class, 'show'])
     ->whereNumber('id')
     ->name('guest.services.show');
