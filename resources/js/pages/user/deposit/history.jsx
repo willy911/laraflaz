@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { Copy, Filter, History, RotateCcw, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -196,6 +196,49 @@ export default function DepositHistory({ deposits, filters }) {
         }
     };
 
+    const [cancelOpen, setCancelOpen] = useState(false);
+    const [cancelDeposit, setCancelDeposit] = useState(null);
+
+    const { data, setData, post, processing, errors, clearErrors } = useForm({
+        password: '',
+    });
+
+    const openCancel = (deposit) => {
+        clearErrors();
+        setData('password', '');
+        setCancelDeposit(deposit);
+        setCancelOpen(true);
+    };
+
+    const closeCancel = () => {
+        setCancelOpen(false);
+        setCancelDeposit(null);
+        setData('password', '');
+        clearErrors();
+    };
+
+    const handleCancelOpenChange = (open) => {
+        if (open) {
+            setCancelOpen(true);
+        } else {
+            closeCancel();
+        }
+    };
+
+    const submitCancel = (event) => {
+        event.preventDefault();
+
+        if (!cancelDeposit) {
+            return;
+        }
+
+        post(`/deposit/${cancelDeposit.id}/cancel`, {
+            preserveScroll: true,
+            onError: () => setCancelOpen(true),
+            onSuccess: () => closeCancel(),
+        });
+    };
+
     const selectedSet = useMemo(() => new Set(selected), [selected]);
     const allSelected = rows.length > 0 && rows.every((row) => selectedSet.has(row.id));
 
@@ -328,14 +371,26 @@ export default function DepositHistory({ deposits, filters }) {
                                                     <StatusBadge status={deposit.status} />
                                                 </TableCell>
                                                 <TableCell>
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() => openDetail(deposit.id)}
-                                                    >
-                                                        Detail
-                                                    </Button>
+                                                    <div className="flex items-center gap-2">
+                                                        {deposit.status === 'Pending' && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="destructive"
+                                                                size="sm"
+                                                                onClick={() => openCancel(deposit)}
+                                                            >
+                                                                Batal
+                                                            </Button>
+                                                        )}
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => openDetail(deposit.id)}
+                                                        >
+                                                            Detail
+                                                        </Button>
+                                                    </div>
                                                 </TableCell>
                                             </TableRow>
                                         ))
@@ -428,6 +483,53 @@ export default function DepositHistory({ deposits, filters }) {
                     ) : detailData ? (
                         <DepositDetailContent deposit={detailData.deposit} inDialog />
                     ) : null}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={cancelOpen} onOpenChange={handleCancelOpenChange}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Batalkan Deposit #{cancelDeposit?.id ?? ''}</DialogTitle>
+                        <DialogDescription>
+                            Masukkan password akun Anda untuk membatalkan permintaan deposit Pending ini.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={submitCancel} className="space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="history-cancel-password" isRequired>
+                                Password
+                            </Label>
+                            <Input
+                                type="password"
+                                id="history-cancel-password"
+                                name="password"
+                                value={data.password}
+                                onChange={(event) => setData('password', event.target.value)}
+                                autoComplete="current-password"
+                                autoFocus
+                            />
+                            {errors.password && (
+                                <p className="text-sm text-destructive">{errors.password}</p>
+                            )}
+                            {errors.deposit && (
+                                <p className="text-sm text-destructive">{errors.deposit}</p>
+                            )}
+                        </div>
+
+                        <DialogFooter className="flex justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={closeCancel}
+                                disabled={processing}
+                            >
+                                Tutup
+                            </Button>
+                            <Button type="submit" variant="destructive" disabled={processing}>
+                                {processing ? 'Mohon Tunggu...' : 'Batalkan Deposit'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
                 </DialogContent>
             </Dialog>
         </UserLayout>
