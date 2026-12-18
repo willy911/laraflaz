@@ -20,7 +20,7 @@ import { Badge } from '../../components/ui/badge.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import { Separator } from '../../components/ui/separator.jsx';
-import { cn } from '../../lib/utils.js';
+import { brandThemeStyle, cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import { formatRupiah } from './_shared.js';
 
@@ -28,45 +28,6 @@ const IMAGE_EXTENSION = /\.(png|jpe?g|webp|gif|avif|svg)([?#].*)?$/i;
 
 function textOf(value) {
     return typeof value === 'string' ? value.trim() : '';
-}
-
-/**
- * Normalisasi warna hex dari config (3 atau 6 digit) menjadi bentuk
- * `#rrggbb` huruf kecil. Nilai selain hex valid menghasilkan null.
- */
-function normalizeHexColor(value) {
-    const raw = textOf(value);
-
-    if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(raw)) {
-        return null;
-    }
-
-    if (raw.length === 4) {
-        const [r, g, b] = raw.slice(1).split('');
-
-        return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
-    }
-
-    return raw.toLowerCase();
-}
-
-/**
- * Pilih warna teks kontras untuk latar hex: hex terang memakai teks gelap,
- * hex gelap memakai teks putih. Luminance sederhana dari komponen RGB.
- */
-function readableForeground(hex) {
-    const normalized = normalizeHexColor(hex);
-
-    if (!normalized) {
-        return '#ffffff';
-    }
-
-    const r = Number.parseInt(normalized.slice(1, 3), 16);
-    const g = Number.parseInt(normalized.slice(3, 5), 16);
-    const b = Number.parseInt(normalized.slice(5, 7), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-
-    return luminance > 0.6 ? '#111827' : '#ffffff';
 }
 
 function applyPlaceholders(text, siteTitle) {
@@ -232,15 +193,7 @@ export default function Landing(pageProps = {}) {
     const slogan = toPlainText(websiteConfig.landing_slogan_text, siteTitle);
     const headerImage = normalizeHeaderImage(websiteConfig.landing_header_img);
     const aboutImage = normalizeHeaderImage(websiteConfig.meta_tags_image);
-    const heroColor = normalizeHexColor(websiteConfig.landing_color_bg);
-    const landingThemeStyle = heroColor
-        ? {
-              '--primary': heroColor,
-              '--primary-foreground': readableForeground(heroColor),
-              '--ring': heroColor,
-              '--landing-color': heroColor,
-          }
-        : undefined;
+    const landingThemeStyle = brandThemeStyle(websiteConfig.landing_color_bg);
 
     const userConfigRaw = textOf(websiteConfig.landing_total_user);
     const orderConfigRaw = textOf(websiteConfig.landing_total_order);
