@@ -3,20 +3,26 @@ import {
     ArrowRight,
     BadgeCheck,
     ChevronDown,
+    Clock,
     Headphones,
     LayoutDashboard,
     LifeBuoy,
     LogIn,
     Quote,
+    ShoppingBag,
+    Star,
+    Trophy,
     UserPlus,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '../../components/ui/avatar.jsx';
+import { Badge } from '../../components/ui/badge.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import { Separator } from '../../components/ui/separator.jsx';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
+import { formatRupiah } from './_shared.js';
 
 const IMAGE_EXTENSION = /\.(png|jpe?g|webp|gif|avif|svg)([?#].*)?$/i;
 
@@ -113,6 +119,18 @@ function formatNumber(value) {
     return Number(value ?? 0).toLocaleString('id-ID');
 }
 
+function formatLandingServicePrice(service) {
+    const price = formatRupiah(service?.price);
+    const max = Number(service?.max ?? 0);
+    const type = String(service?.type ?? '').trim().toLowerCase();
+
+    if (max !== 1 && type !== 'package' && type !== 'custom comments package') {
+        return `${price}/1.000`;
+    }
+
+    return price;
+}
+
 function normalizeHeaderImage(value) {
     const src = textOf(value);
 
@@ -146,9 +164,9 @@ function normalizeHeaderImage(value) {
  * Halaman beranda publik — presentasi Tailwind + shadcn (pola wuzzuser)
  * dengan identitas Flazpedia. Seluruh isi tetap berasal dari props yang
  * sudah ada: shared `websiteConfig` + `auth` dan props halaman `stats`
- * (LandingController). Angka statistik mengikuti pola CI: prefix literal
- * `27.`/`9.` + nilai config `landing_total_*` bila terisi, selain itu
- * nilai `stats` dari controller.
+ * serta `topServices` (LandingController). Angka statistik mengikuti pola CI:
+ * prefix literal `27.`/`9.` + nilai config `landing_total_*` bila terisi,
+ * selain itu nilai `stats` dari controller.
  */
 export default function Landing(pageProps = {}) {
     // Shared props dibaca via usePage(); fallback ke props komponen agar
@@ -164,8 +182,11 @@ export default function Landing(pageProps = {}) {
     const websiteConfig = pageProps.websiteConfig ?? sharedProps.websiteConfig ?? {};
     const auth = pageProps.auth ?? sharedProps.auth;
     const stats = pageProps.stats ?? sharedProps.stats ?? {};
+    const topServicesRaw = pageProps.topServices ?? sharedProps.topServices ?? [];
+    const topServices = Array.isArray(topServicesRaw) ? topServicesRaw : [];
     const [imageFailed, setImageFailed] = useState(false);
     const [openFaq, setOpenFaq] = useState(0);
+    const [visibleTopCount, setVisibleTopCount] = useState(3);
 
     const siteTitle = textOf(websiteConfig.title) || 'Flazpedia';
     const landingTitle = textOf(websiteConfig.landing_title) || siteTitle;
@@ -394,6 +415,98 @@ export default function Landing(pageProps = {}) {
                         </div>
                     </div>
                 </section>
+
+                {/* Daftar Layanan Terbaik */}
+                {topServices.length > 0 && (
+                    <section className="mx-auto w-full max-w-7xl px-4 py-14">
+                        <div className="mx-auto max-w-2xl text-center">
+                            <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">
+                                Daftar Layanan Terbaik
+                            </h2>
+                            <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-base">
+                                Temukan pilihan layanan unggulan kami yang dapat memenuhi kebutuhan Anda dengan
+                                kualitas terbaik dan dukungan maksimal.
+                            </p>
+                            <div className="mt-5 flex justify-center">
+                                <Badge className="rounded-full px-4 py-1.5 text-xs font-semibold">
+                                    <Star aria-hidden="true" />
+                                    Layanan Terlaris Bulan Ini
+                                </Badge>
+                            </div>
+                        </div>
+
+                        <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                            {topServices.slice(0, visibleTopCount).map((service) => {
+                                const averageTime = String(
+                                    service?.average_time ?? service?.time ?? '',
+                                ).trim();
+
+                                return (
+                                    <Link
+                                        key={service.id}
+                                        href={`/services/${service.id}`}
+                                        className="group block h-full"
+                                    >
+                                        <Card className="h-full rounded-xl border-primary/40 shadow-sm transition-shadow group-hover:shadow-md">
+                                            <CardContent className="flex h-full flex-col gap-4 p-5">
+                                                <CardTitle className="flex items-start justify-center gap-2 text-center text-base leading-snug">
+                                                    <Trophy
+                                                        className="mt-0.5 size-5 shrink-0 text-amber-500"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span className="min-w-0 break-words">
+                                                        {service.name}
+                                                    </span>
+                                                </CardTitle>
+
+                                                <div className="space-y-2 text-sm text-muted-foreground">
+                                                    <div className="flex items-start gap-2">
+                                                        <ShoppingBag
+                                                            className="mt-0.5 size-4 shrink-0 text-primary"
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="min-w-0 break-words">
+                                                            Total Transaksi {formatRupiah(service.rupiah)}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-start gap-2">
+                                                        <Clock
+                                                            className="mt-0.5 size-4 shrink-0 text-primary"
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="min-w-0 break-words">
+                                                            Waktu Rata-Rata {averageTime || '-'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+
+                                                <p className="mt-auto pt-2 text-center text-lg font-bold break-words text-primary">
+                                                    {formatLandingServicePrice(service)}
+                                                </p>
+                                            </CardContent>
+                                        </Card>
+                                    </Link>
+                                );
+                            })}
+                        </div>
+
+                        {visibleTopCount < topServices.length && (
+                            <div className="mt-8 flex justify-center">
+                                <Button
+                                    type="button"
+                                    variant="default"
+                                    onClick={() =>
+                                        setVisibleTopCount((count) =>
+                                            Math.min(count + 3, topServices.length),
+                                        )
+                                    }
+                                >
+                                    Tampilkan Lainnya...
+                                </Button>
+                            </div>
+                        )}
+                    </section>
+                )}
 
                 {/* Testimoni */}
                 <section className="mx-auto w-full max-w-7xl px-4 py-14">
