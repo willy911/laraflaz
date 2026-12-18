@@ -1,4 +1,4 @@
-import { Head, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import {
     AtSign,
     BadgeCheck,
@@ -16,6 +16,7 @@ import {
     RotateCcw,
     ShoppingBag,
     ShoppingCart,
+    Star,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -417,16 +418,23 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const [categoryName, setCategoryName] = useState(preselectedService?.category_name ?? '');
     const [platformKeyword, setPlatformKeyword] = useState('');
+    const [favoritesOnly, setFavoritesOnly] = useState(false);
     const [showTargetModal, setShowTargetModal] = useState(false);
 
-    const categories = [...new Set(services.map((service) => service.category_name).filter(Boolean))];
+    // Saat filter Favorit aktif, seluruh turunan filter (kategori, layanan,
+    // dan pencarian ID/nama) hanya memakai layanan favorit milik user.
+    const favoriteServices = services.filter((service) => Boolean(service.is_favorite));
+    const servicesForFilters = favoritesOnly ? favoriteServices : services;
+    const hasNoFavorites = favoritesOnly && favoriteServices.length === 0;
+
+    const categories = [...new Set(servicesForFilters.map((service) => service.category_name).filter(Boolean))];
 
     // Platform yang aktif menyaring daftar kategori (bukan hanya daftar
     // layanan), meniru tombol group platform di wuzzuser.
     const platformCategories = platformKeyword
         ? [
               ...new Set(
-                  services
+                  servicesForFilters
                       .filter((service) =>
                           String(service.category_name ?? '')
                               .toLowerCase()
@@ -438,7 +446,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
           ]
         : categories;
 
-    const visibleServices = services.filter((service) => {
+    const visibleServices = servicesForFilters.filter((service) => {
         const matchCategory = !categoryName || service.category_name === categoryName;
         const matchPlatform =
             !platformKeyword || String(service.category_name ?? '').toLowerCase().includes(platformKeyword);
@@ -448,7 +456,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const categoryOptions = platformCategories.map((category) => ({ value: category, label: category }));
 
-    const searchServiceOptions = services.map((service) => ({
+    const searchServiceOptions = servicesForFilters.map((service) => ({
         value: String(service.id),
         label: `#${service.id} · ${service.category_name ?? 'Tanpa kategori'} · ${service.name}`,
     }));
@@ -510,6 +518,12 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const pickPlatform = (keyword) => {
         setPlatformKeyword(keyword);
+        setCategoryName('');
+        setData((current) => ({ ...current, ...emptyServiceFields('', '') }));
+    };
+
+    const toggleFavoritesOnly = () => {
+        setFavoritesOnly((current) => !current);
         setCategoryName('');
         setData((current) => ({ ...current, ...emptyServiceFields('', '') }));
     };
@@ -600,25 +614,51 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                             </CardHeader>
                             <CardContent className="space-y-4">
                                 <form method="post" id="main-form" onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-4">
-                                    <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-                                        {PLATFORM_FILTERS.map((platform) => {
-                                            const Icon = platform.icon;
-                                            const active = platformKeyword === platform.keyword;
+                                    <div className="space-y-2">
+                                        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+                                            {PLATFORM_FILTERS.map((platform) => {
+                                                const Icon = platform.icon;
+                                                const active = platformKeyword === platform.keyword;
 
-                                            return (
-                                                <Button
-                                                    key={platform.label}
-                                                    type="button"
-                                                    size="sm"
-                                                    variant={active ? 'default' : 'outline'}
-                                                    className="w-full justify-start"
-                                                    onClick={() => pickPlatform(platform.keyword)}
-                                                >
-                                                    <Icon />
-                                                    {platform.label}
-                                                </Button>
-                                            );
-                                        })}
+                                                return (
+                                                    <Button
+                                                        key={platform.label}
+                                                        type="button"
+                                                        size="sm"
+                                                        variant={active ? 'default' : 'outline'}
+                                                        className="w-full justify-start"
+                                                        onClick={() => pickPlatform(platform.keyword)}
+                                                    >
+                                                        <Icon />
+                                                        {platform.label}
+                                                    </Button>
+                                                );
+                                            })}
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={favoritesOnly ? 'default' : 'outline'}
+                                                className="w-full justify-start"
+                                                aria-pressed={favoritesOnly}
+                                                onClick={toggleFavoritesOnly}
+                                            >
+                                                <Star
+                                                    className={cn(favoritesOnly && 'fill-current')}
+                                                    aria-hidden="true"
+                                                />
+                                                Favorit
+                                            </Button>
+                                        </div>
+                                        {hasNoFavorites && (
+                                            <p className="text-xs text-muted-foreground">
+                                                Belum ada layanan favorit. Tandai layanan dengan ikon bintang di
+                                                halaman{' '}
+                                                <Link href="/services" className="text-primary underline">
+                                                    Harga
+                                                </Link>
+                                                .
+                                            </p>
+                                        )}
                                     </div>
 
                                     <div className="space-y-2">
@@ -646,9 +686,15 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             options={categoryOptions}
                                             value={categoryName}
                                             onChange={pickCategory}
-                                            placeholder="Pilih kategori"
+                                            placeholder={
+                                                hasNoFavorites ? 'Tidak ada layanan favorit' : 'Pilih kategori'
+                                            }
                                             searchPlaceholder="Cari kategori..."
-                                            emptyText="Tidak ada data ditemukan."
+                                            emptyText={
+                                                hasNoFavorites
+                                                    ? 'Belum ada layanan favorit.'
+                                                    : 'Tidak ada data ditemukan.'
+                                            }
                                         />
                                     </div>
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Models\Service;
+use App\Models\ServiceFavorit;
 use App\Services\Order\OrderPlacementException;
 use App\Services\Order\OrderPlacementService;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,8 @@ class OrderController extends Controller
 
     public function create(Request $request): InertiaResponse
     {
-        $services = $this->activeServices();
+        $userId = $request->user()?->id;
+        $services = $this->activeServices(is_numeric($userId) ? (int) $userId : null);
 
         // Preselect layanan dari query ?id={serviceId} (pola tombol cart
         // dashboard CI: order/single?id=...). Hanya id numerik yang ada di
@@ -171,11 +173,11 @@ class OrderController extends Controller
      * Daftar layanan aktif untuk form. Hanya field publik yang dikirim ke
      * React — profit dan field api_* tidak boleh bocor ke client.
      *
-     * @return array<int, array{id: int, name: string, category_name: ?string, price: float, min: int, max: int, type: string, time: string, average_time: string, description: string, is_refill: string, is_cancel: string, stats: array{total_orders: int, pending: int, in_progress: int, processing: int, success: int, partial: int, error: int}, avg_quantity: int, recent_success: array<int, array{created_at: string, updated_at: string, quantity: int, duration_seconds: int|null, ago: string}>}>
+     * @return array<int, array{id: int, name: string, category_name: ?string, price: float, min: int, max: int, type: string, time: string, average_time: string, description: string, is_refill: string, is_cancel: string, stats: array{total_orders: int, pending: int, in_progress: int, processing: int, success: int, partial: int, error: int}, avg_quantity: int, recent_success: array<int, array{created_at: string, updated_at: string, quantity: int, duration_seconds: int|null, ago: string}>, is_favorite: bool}>
      */
-    private function activeServices(): array
+    private function activeServices(?int $favoriteUserId = null): array
     {
-        return Service::query()
+        $services = Service::query()
             ->select(
                 'service.*',
                 'service_stats_cache.average_time_text',
@@ -193,7 +195,27 @@ class OrderController extends Controller
             ->where('service.status', 1)
             ->orderBy('service.service_category_id')
             ->orderBy('service.name')
-            ->get()
+            ->get();
+
+        // Tandai layanan favorit milik user yang sedang request (paritas
+        // legacy CI Order::single via tabel service_favorit). Tamu selalu false.
+        $favoriteLookup = [];
+
+        if ($favoriteUserId !== null) {
+            $serviceIds = $services->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+            if ($serviceIds !== []) {
+                $favoriteIds = ServiceFavorit::query()
+                    ->where('user_id', $favoriteUserId)
+                    ->whereIn('service_id', $serviceIds)
+                    ->pluck('service_id')
+                    ->all();
+
+                $favoriteLookup = array_fill_keys(array_map('intval', $favoriteIds), true);
+            }
+        }
+
+        return $services
             ->map(fn (Service $service) => [
                 'id' => (int) $service->id,
                 'name' => $service->name,
@@ -229,6 +251,7 @@ class OrderController extends Controller
                 // Maks 3 pesanan sukses terakhir (legacy "Pesanan Terakhir"):
                 // teks relatif `ago` dihitung di server (paritas time_elapsed_string).
                 'recent_success' => $this->recentSuccess($service->recent_success_json),
+                'is_favorite' => isset($favoriteLookup[(int) $service->id]),
             ])
             ->all();
     }
