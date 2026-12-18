@@ -16,6 +16,7 @@ import {
     RotateCcw,
     ShoppingBag,
     ShoppingCart,
+    Star,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -459,6 +460,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
         {
             value: FAVORITES_CATEGORY,
             label: favoriteServices.length > 0 ? `Favorit (${favoriteServices.length})` : 'Favorit',
+            icon: <Star className="size-4 shrink-0 fill-current text-amber-500" aria-hidden="true" />,
         },
         ...platformCategories.map((category) => ({ value: category, label: category })),
     ];

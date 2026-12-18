@@ -40,7 +40,11 @@ function containsAllTokens(value, search) {
  * emptyText/disabled/id/className, plus opsi `requireQuery` untuk combobox
  * pencarian (daftar baru muncul setelah pengguna mengetik).
  *
- * @param {Array<{value: string, label: string}>} options
+ * Opsi boleh menyertakan `icon` (React node, mis. elemen lucide) yang
+ * dirender sebelum label di daftar dan di trigger saat opsi terpilih.
+ * Opsi tanpa `icon` tampil sama seperti sebelumnya.
+ *
+ * @param {Array<{value: string, label: string, icon?: React.ReactNode}>} options
  * @param {string} value nilai terpilih (dicocokkan ke options[].value)
  * @param {(value: string) => void} onChange dipanggil dengan options[].value
  * @param {boolean} requireQuery bila true, item tidak ditampilkan sebelum ada query
@@ -93,8 +97,11 @@ export default function Combobox({
                         className,
                     )}
                 >
-                    <span className="min-w-0 flex-1 truncate text-left">
-                        {selectedOption ? selectedOption.label : placeholder}
+                    <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                        {selectedOption?.icon}
+                        <span className="min-w-0 flex-1 truncate">
+                            {selectedOption ? selectedOption.label : placeholder}
+                        </span>
                     </span>
                     <ChevronDown className="size-4 shrink-0 opacity-50" />
                 </Button>
@@ -147,6 +154,7 @@ export default function Combobox({
                                                         setOpen(false);
                                                     }}
                                                 >
+                                                    {option.icon}
                                                     <span className="min-w-0 flex-1">{option.label}</span>
                                                     <Check
                                                         className={cn(
