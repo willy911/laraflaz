@@ -17,6 +17,7 @@ import {
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
@@ -36,8 +37,9 @@ import { OrderDetailContent } from './detail.jsx';
  *   orders.links, jumlah dari orders.total.
  * - Filter inline (search + status) memakai `useLiveFilterForm` ke
  *   /order/history dengan name="search" dan name="status" (live debounce,
- *   defaultValue dari filters.search/filters.status, saran status via
- *   datalist). Reset mengosongkan kedua input lalu submitNow.
+ *   defaultValue dari filters.search/filters.status, status via Select
+ *   shadcn dengan sentinel 'all' untuk "Semua status"). Reset mengosongkan
+ *   kedua filter lalu submitNow.
  * - Copy ID per baris, copy ID terpilih, dan tombol copy target eksplisit
  *   (clipboard API + fallback textarea).
  * - Tombol detail menuju /order/history/{id}.
@@ -48,7 +50,7 @@ import { OrderDetailContent } from './detail.jsx';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-const STATUS_SUGGESTIONS = ['Pending', 'Processing', 'In Progress', 'Success', 'Partial', 'Error', 'Canceled'];
+const STATUS_OPTIONS = ['Pending', 'Processing', 'In Progress', 'Success', 'Partial', 'Error', 'Canceled'];
 
 const STATUS_META = {
     pending: { label: 'Pending', variant: 'amber', icon: Clock },
@@ -397,6 +399,7 @@ export default function OrderHistory({ orders, filters }) {
 
     const searchInputRef = useRef(null);
     const statusInputRef = useRef(null);
+    const [statusFilter, setStatusFilter] = useState(filters?.status ?? '');
 
     const handleFilterKeyDown = (event) => {
         if (event.key === 'Enter') {
@@ -405,10 +408,23 @@ export default function OrderHistory({ orders, filters }) {
         }
     };
 
+    const handleStatusChange = (value) => {
+        const next = value === 'all' ? '' : value;
+        setStatusFilter(next);
+
+        if (statusInputRef.current) {
+            statusInputRef.current.value = next;
+        }
+
+        submitNow();
+    };
+
     const resetFilters = () => {
         if (searchInputRef.current) {
             searchInputRef.current.value = '';
         }
+
+        setStatusFilter('');
 
         if (statusInputRef.current) {
             statusInputRef.current.value = '';
@@ -607,22 +623,23 @@ export default function OrderHistory({ orders, filters }) {
 
                             <div className="space-y-2">
                                 <Label htmlFor="order-status">Status</Label>
-                                <Input
-                                    id="order-status"
-                                    name="status"
-                                    type="text"
-                                    ref={statusInputRef}
-                                    list="order-status-suggestions"
-                                    defaultValue={filters?.status ?? ''}
-                                    placeholder="Semua status"
-                                    autoComplete="off"
-                                    onKeyDown={handleFilterKeyDown}
-                                />
-                                <datalist id="order-status-suggestions">
-                                    {STATUS_SUGGESTIONS.map((status) => (
-                                        <option key={status} value={status} />
-                                    ))}
-                                </datalist>
+                                <Select
+                                    value={statusFilter === '' ? 'all' : statusFilter}
+                                    onValueChange={handleStatusChange}
+                                >
+                                    <SelectTrigger id="order-status" className="w-full">
+                                        <SelectValue placeholder="Semua status" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">Semua status</SelectItem>
+                                        {STATUS_OPTIONS.map((status) => (
+                                            <SelectItem key={status} value={status}>
+                                                {status}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <input ref={statusInputRef} type="hidden" name="status" defaultValue={filters?.status ?? ''} />
                             </div>
 
                             <Button type="button" variant="destructive" onClick={resetFilters}>
