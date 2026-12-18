@@ -30,6 +30,45 @@ function textOf(value) {
     return typeof value === 'string' ? value.trim() : '';
 }
 
+/**
+ * Normalisasi warna hex dari config (3 atau 6 digit) menjadi bentuk
+ * `#rrggbb` huruf kecil. Nilai selain hex valid menghasilkan null.
+ */
+function normalizeHexColor(value) {
+    const raw = textOf(value);
+
+    if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(raw)) {
+        return null;
+    }
+
+    if (raw.length === 4) {
+        const [r, g, b] = raw.slice(1).split('');
+
+        return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+    }
+
+    return raw.toLowerCase();
+}
+
+/**
+ * Pilih warna teks kontras untuk latar hex: hex terang memakai teks gelap,
+ * hex gelap memakai teks putih. Luminance sederhana dari komponen RGB.
+ */
+function readableForeground(hex) {
+    const normalized = normalizeHexColor(hex);
+
+    if (!normalized) {
+        return '#ffffff';
+    }
+
+    const r = Number.parseInt(normalized.slice(1, 3), 16);
+    const g = Number.parseInt(normalized.slice(3, 5), 16);
+    const b = Number.parseInt(normalized.slice(5, 7), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+    return luminance > 0.6 ? '#111827' : '#ffffff';
+}
+
 function applyPlaceholders(text, siteTitle) {
     return text
         .replaceAll('{{ WEBSITE_TITLE }}', siteTitle)
@@ -193,8 +232,15 @@ export default function Landing(pageProps = {}) {
     const slogan = toPlainText(websiteConfig.landing_slogan_text, siteTitle);
     const headerImage = normalizeHeaderImage(websiteConfig.landing_header_img);
     const aboutImage = normalizeHeaderImage(websiteConfig.meta_tags_image);
-    const heroColorRaw = textOf(websiteConfig.landing_color_bg);
-    const heroColor = /^#[0-9a-fA-F]{6}$/.test(heroColorRaw) ? heroColorRaw : null;
+    const heroColor = normalizeHexColor(websiteConfig.landing_color_bg);
+    const landingThemeStyle = heroColor
+        ? {
+              '--primary': heroColor,
+              '--primary-foreground': readableForeground(heroColor),
+              '--ring': heroColor,
+              '--landing-color': heroColor,
+          }
+        : undefined;
 
     const userConfigRaw = textOf(websiteConfig.landing_total_user);
     const orderConfigRaw = textOf(websiteConfig.landing_total_order);
@@ -263,31 +309,38 @@ export default function Landing(pageProps = {}) {
     const isLoggedIn = Boolean(auth?.user);
 
     return (
-        <GuestLayout>
+        <GuestLayout style={landingThemeStyle}>
             <Head title={landingTitle} />
 
             <div className="bg-background">
                 {/* Hero */}
-                <section className="relative overflow-hidden border-b bg-gradient-to-b from-primary/10 via-background to-background">
+                <section className="landing-hero relative overflow-hidden border-b text-white">
                     <div
-                        className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-primary/20 blur-3xl"
-                        style={heroColor ? { backgroundColor: heroColor, opacity: 0.18 } : undefined}
+                        className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-white/15 blur-3xl"
                         aria-hidden="true"
                     />
-                    <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pt-16 pb-32 md:grid-cols-2 md:pt-24 md:pb-36">
+                    <div
+                        className="pointer-events-none absolute -bottom-24 left-0 size-72 rounded-full bg-white/10 blur-3xl"
+                        aria-hidden="true"
+                    />
+                    <div className="relative z-20 mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pt-16 pb-32 md:grid-cols-2 md:pt-24 md:pb-36">
                         <div className="space-y-5">
-                            <p className="text-sm font-medium uppercase tracking-widest text-primary">
+                            <p className="text-sm font-medium uppercase tracking-widest text-white/80">
                                 {landingTitle}
                             </p>
-                            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl">
+                            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl lg:text-5xl">
                                 Pusat Smm Panel Indonesia Termurah
                             </h1>
                             {slogan !== '' && (
-                                <p className="max-w-xl text-base text-muted-foreground">{slogan}</p>
+                                <p className="max-w-xl text-base text-white/85">{slogan}</p>
                             )}
                             <div className="flex flex-wrap items-center gap-3 pt-1">
                                 {isLoggedIn ? (
-                                    <Button asChild size="lg">
+                                    <Button
+                                        asChild
+                                        size="lg"
+                                        className="bg-white bg-none text-primary hover:bg-white/90 dark:bg-none"
+                                    >
                                         <Link href="/dashboard">
                                             <LayoutDashboard />
                                             Ke Dashboard
@@ -295,13 +348,22 @@ export default function Landing(pageProps = {}) {
                                     </Button>
                                 ) : (
                                     <>
-                                        <Button asChild size="lg">
+                                        <Button
+                                            asChild
+                                            size="lg"
+                                            className="bg-white bg-none text-primary hover:bg-white/90 dark:bg-none"
+                                        >
                                             <Link href="/login">
                                                 <LogIn />
                                                 Masuk
                                             </Link>
                                         </Button>
-                                        <Button asChild size="lg" variant="outline">
+                                        <Button
+                                            asChild
+                                            size="lg"
+                                            variant="outline"
+                                            className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                                        >
                                             <Link href="/register">
                                                 <UserPlus />
                                                 Register
@@ -309,7 +371,12 @@ export default function Landing(pageProps = {}) {
                                         </Button>
                                     </>
                                 )}
-                                <Button asChild size="lg" variant="ghost">
+                                <Button
+                                    asChild
+                                    size="lg"
+                                    variant="ghost"
+                                    className="text-white hover:bg-white/10 hover:text-white"
+                                >
                                     <Link href="/price-list">
                                         Lihat Layanan
                                         <ArrowRight />
@@ -318,9 +385,13 @@ export default function Landing(pageProps = {}) {
                             </div>
                         </div>
                         {headerImage && !imageFailed && (
-                            <div className="flex justify-center md:justify-end">
+                            <div className="relative flex justify-center md:justify-end">
+                                <div
+                                    className="pointer-events-none absolute inset-0 m-auto size-72 rounded-full bg-white/15 blur-3xl"
+                                    aria-hidden="true"
+                                />
                                 <img
-                                    className="landing-float w-full max-w-sm object-contain md:max-w-md"
+                                    className="landing-float relative w-full max-w-sm object-contain drop-shadow-2xl md:max-w-md"
                                     src={headerImage}
                                     alt={`Ilustrasi ${siteTitle}`}
                                     onError={() => setImageFailed(true)}

@@ -292,6 +292,24 @@ button {
     animation: landing-float 5s ease-in-out infinite;
 }
 
+/* Hero landing memakai warna dari websiteConfig.landing_color_bg
+   (--landing-color di-set inline pada wrapper Landing.jsx). */
+.landing-hero {
+    background-color: var(--landing-color, var(--primary));
+    background-image:
+        radial-gradient(
+            circle at 18% 18%,
+            color-mix(in srgb, var(--landing-color, var(--primary)) 60%, white) 0%,
+            transparent 42%
+        ),
+        linear-gradient(
+            135deg,
+            color-mix(in srgb, var(--landing-color, var(--primary)) 72%, #000) 0%,
+            var(--landing-color, var(--primary)) 52%,
+            color-mix(in srgb, var(--landing-color, var(--primary)) 80%, #000) 100%
+        );
+}
+
 @keyframes landing-wave-forward {
     0% {
         -webkit-mask-position: 0 0;
@@ -330,6 +348,12 @@ button {
     mask-size: 1000px 100px;
     -webkit-mask-repeat: repeat-x;
     mask-repeat: repeat-x;
+}
+
+/* Wave di dalam hero memakai warna latar halaman agar menyatu dengan
+   section putih di bawahnya; wave kuning/primary tetap dipakai di FAQ. */
+.landing-hero .landing-wave {
+    background-color: var(--background);
 }
 
 .landing-wave-1 {

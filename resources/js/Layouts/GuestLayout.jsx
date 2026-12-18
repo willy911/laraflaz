@@ -144,7 +144,7 @@ function Logo({ src, alt, onBroken }) {
     return <img src={src} alt={alt} style={LOGO_STYLE} onError={onBroken} />;
 }
 
-export default function GuestLayout({ children, title, websiteConfig: websiteConfigProp, auth: authProp }) {
+export default function GuestLayout({ children, title, websiteConfig: websiteConfigProp, auth: authProp, style }) {
     const page = usePage();
     const websiteConfig = websiteConfigProp ?? page.props?.websiteConfig ?? {};
     const auth = authProp ?? page.props?.auth ?? {};
@@ -264,7 +264,7 @@ export default function GuestLayout({ children, title, websiteConfig: websiteCon
         );
 
     return (
-        <div className="flex min-h-screen flex-col bg-background">
+        <div className="flex min-h-screen flex-col bg-background" style={style}>
             <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
                 <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4">
                     {brand}
