@@ -581,8 +581,8 @@ export default function OrderHistory({ orders, filters }) {
                                         <TableHead>JUMLAH</TableHead>
                                         <TableHead>HARGA</TableHead>
                                         <TableHead>STATUS</TableHead>
-                                        <TableHead>AKSI</TableHead>
                                         <TableHead>TANGGAL</TableHead>
+                                        <TableHead>AKSI</TableHead>
                                         <TableHead>DETAIL</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -654,6 +654,9 @@ export default function OrderHistory({ orders, filters }) {
                                                         remains={order.remains}
                                                     />
                                                 </TableCell>
+                                                <TableCell className="whitespace-nowrap">
+                                                    {displayValue(order.created_at)}
+                                                </TableCell>
                                                 <TableCell>
                                                     <OrderActions
                                                         order={order}
@@ -661,9 +664,6 @@ export default function OrderHistory({ orders, filters }) {
                                                         onRefill={confirmRefill}
                                                         onCancel={confirmCancel}
                                                     />
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {displayValue(order.created_at)}
                                                 </TableCell>
                                                 <TableCell>
                                                     <Button
