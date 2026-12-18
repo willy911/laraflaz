@@ -253,7 +253,7 @@ export default function Landing(pageProps = {}) {
                         style={heroColor ? { backgroundColor: heroColor, opacity: 0.18 } : undefined}
                         aria-hidden="true"
                     />
-                    <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 py-16 md:grid-cols-2 md:py-24">
+                    <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pt-16 pb-32 md:grid-cols-2 md:pt-24 md:pb-36">
                         <div className="space-y-5">
                             <p className="text-sm font-medium uppercase tracking-widest text-primary">
                                 {landingTitle}
@@ -299,7 +299,7 @@ export default function Landing(pageProps = {}) {
                         {headerImage && !imageFailed && (
                             <div className="flex justify-center md:justify-end">
                                 <img
-                                    className="w-full max-w-sm rounded-2xl border bg-card p-4 shadow-lg md:max-w-md"
+                                    className="landing-float w-full max-w-sm object-contain md:max-w-md"
                                     src={headerImage}
                                     alt={`Ilustrasi ${siteTitle}`}
                                     onError={() => setImageFailed(true)}
@@ -307,6 +307,10 @@ export default function Landing(pageProps = {}) {
                             </div>
                         )}
                     </div>
+                    <div className="landing-wave landing-wave-1" aria-hidden="true" />
+                    <div className="landing-wave landing-wave-2" aria-hidden="true" />
+                    <div className="landing-wave landing-wave-3" aria-hidden="true" />
+                    <div className="landing-wave landing-wave-4" aria-hidden="true" />
                 </section>
 
                 {/* Statistik */}
@@ -345,7 +349,7 @@ export default function Landing(pageProps = {}) {
                         {aboutImage && (
                             <img
                                 src={aboutImage}
-                                className="mx-auto w-full max-w-xs rounded-2xl border bg-card object-contain p-3 shadow-sm"
+                                className="mx-auto w-full max-w-xs object-contain"
                                 alt={`Tentang ${siteTitle}`}
                             />
                         )}
@@ -423,8 +427,8 @@ export default function Landing(pageProps = {}) {
                 </section>
 
                 {/* FAQ */}
-                <section className="border-t bg-gradient-to-t from-primary/5 to-background">
-                    <div className="mx-auto w-full max-w-7xl px-4 py-14">
+                <section className="relative overflow-hidden border-t bg-gradient-to-t from-primary/5 to-background">
+                    <div className="mx-auto w-full max-w-7xl px-4 pt-14 pb-32">
                         <div className="grid gap-8 md:grid-cols-[minmax(0,320px)_1fr]">
                             <div className="space-y-2">
                                 <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">Pertanyaan Umum</h2>
@@ -475,6 +479,10 @@ export default function Landing(pageProps = {}) {
                             </div>
                         </div>
                     </div>
+                    <div className="landing-wave landing-wave-1" aria-hidden="true" />
+                    <div className="landing-wave landing-wave-2" aria-hidden="true" />
+                    <div className="landing-wave landing-wave-3" aria-hidden="true" />
+                    <div className="landing-wave landing-wave-4" aria-hidden="true" />
                 </section>
             </div>
         </GuestLayout>

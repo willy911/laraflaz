@@ -213,78 +213,86 @@ function BannerCarousel({ banners }) {
         <img
             src={src}
             alt={`Banner ${activeIndex + 1}`}
-            className="h-48 w-full rounded-xl border object-cover shadow-sm sm:h-64 lg:h-72"
+            className="mx-auto max-h-[300px] w-full max-w-[400px] rounded-xl border object-contain shadow-sm"
             fetchPriority="high"
             onError={hideOnError}
         />
     ) : (
-        <div className="bg-muted/20 flex h-48 w-full items-center justify-center rounded-xl border text-sm text-muted-foreground shadow-sm sm:h-64 lg:h-72">
+        <div className="bg-muted/20 text-muted-foreground mx-auto flex h-48 max-h-[300px] w-full max-w-[400px] items-center justify-center rounded-xl border text-sm shadow-sm">
             Banner
         </div>
     );
 
     return (
-        <div>
-            <div className="relative">
-                {active?.url ? (
-                    <a
-                        href={active.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block cursor-pointer transition-transform duration-200 hover:scale-[1.01]"
-                    >
-                        {image}
-                    </a>
-                ) : (
-                    image
-                )}
+        <Card>
+            <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                    <Megaphone className="size-4" aria-hidden="true" />
+                    Promosi
+                </CardTitle>
+            </CardHeader>
+            <CardContent>
+                <div className="relative mx-auto w-full max-w-[400px]">
+                    {active?.url ? (
+                        <a
+                            href={active.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block w-full cursor-pointer transition-transform duration-200 hover:scale-[1.01]"
+                        >
+                            {image}
+                        </a>
+                    ) : (
+                        image
+                    )}
+
+                    {count > 1 && (
+                        <>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                onClick={goPrev}
+                                aria-label="Banner sebelumnya"
+                                className="bg-background/80 absolute top-1/2 left-2 size-8 -translate-y-1/2 rounded-full"
+                            >
+                                <ChevronLeft />
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                onClick={goNext}
+                                aria-label="Banner berikutnya"
+                                className="bg-background/80 absolute top-1/2 right-2 size-8 -translate-y-1/2 rounded-full"
+                            >
+                                <ChevronRight />
+                            </Button>
+                        </>
+                    )}
+                </div>
 
                 {count > 1 && (
-                    <>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            onClick={goPrev}
-                            aria-label="Banner sebelumnya"
-                            className="bg-background/80 absolute top-1/2 left-2 size-8 -translate-y-1/2 rounded-full"
-                        >
-                            <ChevronLeft />
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            onClick={goNext}
-                            aria-label="Banner berikutnya"
-                            className="bg-background/80 absolute top-1/2 right-2 size-8 -translate-y-1/2 rounded-full"
-                        >
-                            <ChevronRight />
-                        </Button>
-                    </>
+                    <div className="mt-2 flex justify-center gap-1.5">
+                        {banners.map((_, dotIndex) => (
+                            <button
+                                key={dotIndex}
+                                type="button"
+                                onClick={() => setIndex(dotIndex)}
+                                aria-label={`Tampilkan banner ${dotIndex + 1}`}
+                                aria-current={dotIndex === activeIndex ? 'true' : undefined}
+                                className={cn(
+                                    'h-2 rounded-full transition-all',
+                                    dotIndex === activeIndex
+                                        ? 'bg-primary w-5'
+                                        : 'bg-muted-foreground/30 hover:bg-muted-foreground/60 w-2',
+                                )}
+                            />
+                        ))}
+                    </div>
                 )}
-            </div>
-
-            {count > 1 && (
-                <div className="mt-2 flex justify-center gap-1.5">
-                    {banners.map((_, dotIndex) => (
-                        <button
-                            key={dotIndex}
-                            type="button"
-                            onClick={() => setIndex(dotIndex)}
-                            aria-label={`Tampilkan banner ${dotIndex + 1}`}
-                            aria-current={dotIndex === activeIndex ? 'true' : undefined}
-                            className={cn(
-                                'h-2 rounded-full transition-all',
-                                dotIndex === activeIndex
-                                    ? 'bg-primary w-5'
-                                    : 'bg-muted-foreground/30 hover:bg-muted-foreground/60 w-2',
-                            )}
-                        />
-                    ))}
-                </div>
-            )}
-        </div>
+            </CardContent>
+        </Card>
     );
 }
 

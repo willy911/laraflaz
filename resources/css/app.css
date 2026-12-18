@@ -270,3 +270,106 @@ button {
 .animate-marquee:hover {
     animation-play-state: paused;
 }
+
+/* Animasi landing page (tiruan .wave / .img-head img dari flazpedia.com lama):
+   gelombang bergerak memakai mask PNG putih yang di-tint dengan warna primary,
+   plus efek float lembut untuk gambar hero. */
+@keyframes landing-float {
+    0% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(20px);
+    }
+
+    100% {
+        transform: translateY(0);
+    }
+}
+
+.landing-float {
+    animation: landing-float 5s ease-in-out infinite;
+}
+
+@keyframes landing-wave-forward {
+    0% {
+        -webkit-mask-position: 0 0;
+        mask-position: 0 0;
+    }
+
+    100% {
+        -webkit-mask-position: 1000px 0;
+        mask-position: 1000px 0;
+    }
+}
+
+@keyframes landing-wave-backward {
+    0% {
+        -webkit-mask-position: 0 0;
+        mask-position: 0 0;
+    }
+
+    100% {
+        -webkit-mask-position: -1000px 0;
+        mask-position: -1000px 0;
+    }
+}
+
+.landing-wave {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100px;
+    pointer-events: none;
+    background-color: var(--primary);
+    -webkit-mask-image: url('/flaz/selfs/images/landing/wave.png');
+    mask-image: url('/flaz/selfs/images/landing/wave.png');
+    -webkit-mask-size: 1000px 100px;
+    mask-size: 1000px 100px;
+    -webkit-mask-repeat: repeat-x;
+    mask-repeat: repeat-x;
+}
+
+.landing-wave-1 {
+    z-index: 10;
+    opacity: 1;
+    animation: landing-wave-forward 30s linear infinite;
+    animation-delay: 0s;
+    bottom: 0;
+}
+
+.landing-wave-2 {
+    z-index: 9;
+    opacity: 0.5;
+    animation: landing-wave-backward 15s linear infinite;
+    animation-delay: -5s;
+    bottom: 10px;
+}
+
+.landing-wave-3 {
+    z-index: 8;
+    opacity: 0.2;
+    animation: landing-wave-forward 30s linear infinite;
+    animation-delay: -2s;
+    bottom: 10px;
+}
+
+.landing-wave-4 {
+    z-index: 7;
+    opacity: 0.7;
+    animation: landing-wave-backward 5s linear infinite;
+    animation-delay: -5s;
+    bottom: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .landing-wave-1,
+    .landing-wave-2,
+    .landing-wave-3,
+    .landing-wave-4,
+    .landing-float {
+        animation: none;
+    }
+}
