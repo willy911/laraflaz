@@ -34,7 +34,9 @@ use Throwable;
  *     pesan gagal, TANPA insert.
  *
  * Sukses: insert cancel_list/refill_list status 'Pending' dan update
- * next_cancel/next_refill order = now + 1 hari dalam satu transaksi.
+ * next_cancel/next_refill order = now + cooldown dalam satu transaksi.
+ * Cooldown default 1 hari (1440 menit) untuk kompatibilitas API; aksi
+ * user Flazpedia dapat memberi cooldown cancel lebih pendek (120 menit).
  * Pencarian kunci id provider memakai searchKey() publik milik
  * OrderPlacementService (port codew_helper search_key) — dipakai
  * ulang, bukan diduplikasi.
@@ -50,13 +52,14 @@ class OrderActionService
     }
 
     /**
+     * @param  int|null  $cooldownMinutes  null = default 1440 menit (1 hari)
      * @return array{cancel_id: int, order_id: int, msg: string}
      *
      * @throws LegacyOrderActionException
      */
-    public function requestCancel(User $user, int $orderId): array
+    public function requestCancel(User $user, int $orderId, ?int $cooldownMinutes = null): array
     {
-        return $this->request($user, $orderId, 'cancel');
+        return $this->request($user, $orderId, 'cancel', $cooldownMinutes);
     }
 
     /**
@@ -74,7 +77,7 @@ class OrderActionService
      *
      * @throws LegacyOrderActionException
      */
-    private function request(User $user, int $orderId, string $action): array
+    private function request(User $user, int $orderId, string $action, ?int $cooldownMinutes = null): array
     {
         $isCancel = $action === 'cancel';
         $failedMessage = $isCancel ? self::CANCEL_FAILED : self::REFILL_FAILED;
@@ -99,7 +102,7 @@ class OrderActionService
         $nowString = $now->toDateTimeString();
         $apiId = (int) ($order->api_id ?? 0);
 
-        $insertId = DB::transaction(function () use ($isCancel, $user, $order, $apiId, $providerId, $providerLog, $nowString, $nextField) {
+        $insertId = DB::transaction(function () use ($isCancel, $user, $order, $apiId, $providerId, $providerLog, $nowString, $nextField, $cooldownMinutes) {
             $attributes = [
                 'user_id' => $user->id,
                 'order_id' => (int) $order->id,
@@ -131,7 +134,7 @@ class OrderActionService
             }
 
             $order->forceFill([
-                $nextField => now()->addDay()->toDateTimeString(),
+                $nextField => now()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
             ])->save();
 
             return (int) $row->id;

@@ -1,0 +1,699 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\User\OrderHistoryController;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Inertia\Response as InertiaResponse;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+use Throwable;
+
+/**
+ * Uji aksi Cancel/Refill di halaman riwayat order user (/order/history):
+ *  - props list membawa flag kelayakan (is_refill, is_cancel, next_refill,
+ *    next_cancel, refill_available, cancel_available), sedangkan detail
+ *    show tetap tidak membocorkan field internal;
+ *  - POST /order/refill/{id} dan /order/cancel/{id} memakai
+ *    OrderActionService (refill default +24 jam, cancel user +120 menit),
+ *    memvalidasi kepemilikan/kelayakan, dan membalas JSON atau redirect+flash.
+ *
+ * WAJIB dijalankan dengan DB_DATABASE=fp_test_dev — tidak pernah menulis
+ * ke database lain. Data disposable berprefix `zz_orderact_test` (user,
+ * provider api + api_cancel/api_refill/api_request_param, order_list,
+ * cancel_list, refill_list) dibuat di setUp dan dibersihkan total di
+ * tearDown (terverifikasi 0 sisa). Provider dipanggil lewat Http::fake
+ * deterministik.
+ */
+class UserOrderActionsTest extends TestCase
+{
+    private const PREFIX = 'zz_orderact_test';
+
+    private const CANCEL_END_POINT = 'https://zz-orderact.test/api/cancel';
+
+    private const REFILL_END_POINT = 'https://zz-orderact.test/api/refill';
+
+    private const REFILL_FAILED = 'Gagal Melakukan Permintaan Refill (Waktu Refill Sebelumnya Belum Selesai)';
+
+    private const CANCEL_FAILED = 'Gagal Melakukan Permintaan cancel (Waktu cancel Sebelumnya Belum Selesai)';
+
+    private ?User $testUser = null;
+
+    private ?User $otherUser = null;
+
+    private int $apiId = 0;
+
+    private int $fakeSequence = 0;
+
+    private Carbon $frozenNow;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (env('DB_DATABASE') !== 'fp_test_dev') {
+            $this->markTestSkipped('User order action tests require DB_DATABASE=fp_test_dev.');
+        }
+
+        $selected = DB::selectOne('SELECT DATABASE() AS db')->db ?? null;
+        $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
+
+        foreach ([
+            'user',
+            'order_list',
+            'cancel_list',
+            'refill_list',
+            'api',
+            'api_cancel',
+            'api_refill',
+            'api_request_param',
+        ] as $table) {
+            if (! Schema::hasTable($table)) {
+                $this->markTestSkipped('User order action tests require the fp_test_dev ' . $table . ' table.');
+            }
+        }
+
+        $this->frozenNow = Carbon::now();
+        Carbon::setTestNow($this->frozenNow);
+
+        $this->fakeSequence = 0;
+        Http::fake(function ($request) {
+            $url = (string) $request->url();
+
+            if (str_contains($url, '/cancel')) {
+                $this->fakeSequence++;
+
+                return Http::response(['cancel' => 'zz-can-' . $this->fakeSequence], 200);
+            }
+
+            if (str_contains($url, '/refill')) {
+                $this->fakeSequence++;
+
+                return Http::response(['refill' => 'zz-ref-' . $this->fakeSequence], 200);
+            }
+
+            return Http::response(['status' => false], 404);
+        });
+
+        $this->cleanupTestData();
+        $this->testUser = $this->makeTestUser('main');
+        $this->otherUser = $this->makeTestUser('other');
+        $this->apiId = $this->createApiFixture(manual: false);
+    }
+
+    protected function tearDown(): void
+    {
+        $remainingUsers = null;
+        $remainingApis = null;
+
+        try {
+            $this->cleanupTestData();
+
+            if (env('DB_DATABASE') === 'fp_test_dev') {
+                try {
+                    $remainingUsers = DB::table('user')
+                        ->where('username', 'like', self::PREFIX . '%')
+                        ->count();
+                    $remainingApis = DB::table('api')
+                        ->where('name', 'like', self::PREFIX . '%')
+                        ->count();
+                } catch (Throwable) {
+                    $remainingUsers = null;
+                    $remainingApis = null;
+                }
+            }
+        } finally {
+            $this->testUser = null;
+            $this->otherUser = null;
+            $this->apiId = 0;
+
+            Carbon::setTestNow();
+
+            if ($remainingUsers !== null) {
+                $this->assertSame(0, $remainingUsers, 'Cleanup must leave zero zz_orderact_test users.');
+            }
+
+            if ($remainingApis !== null) {
+                $this->assertSame(0, $remainingApis, 'Cleanup must leave zero zz_orderact_test api rows.');
+            }
+
+            parent::tearDown();
+        }
+    }
+
+    public function test_index_exposes_action_fields_and_detail_keeps_internal_fields_hidden(): void
+    {
+        $past = now()->subDay()->toDateTimeString();
+        $future = now()->addHour()->toDateTimeString();
+
+        $readyId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'next_refill' => $past,
+            'next_cancel' => $future,
+        ]);
+        $freshId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 0,
+            'is_cancel' => 0,
+            'next_refill' => null,
+            'next_cancel' => null,
+        ]);
+
+        $props = $this->indexProps($this->testUser);
+        $rows = collect($props['orders']['data'] ?? [])->keyBy('id');
+
+        $this->assertTrue($rows->has($readyId));
+        $this->assertTrue($rows->has($freshId));
+
+        $ready = $rows[$readyId];
+        foreach ([
+            'id',
+            'service_id',
+            'service',
+            'target',
+            'quantity',
+            'price',
+            'status',
+            'start_count',
+            'remains',
+            'created_at',
+        ] as $legacyField) {
+            $this->assertArrayHasKey($legacyField, $ready, "List row must keep legacy field {$legacyField}.");
+        }
+
+        $this->assertTrue($ready['is_refill']);
+        $this->assertTrue($ready['is_cancel']);
+        $this->assertSame($past, $ready['next_refill']);
+        $this->assertSame($future, $ready['next_cancel']);
+        $this->assertTrue($ready['refill_available']);
+        $this->assertFalse($ready['cancel_available']);
+
+        $fresh = $rows[$freshId];
+        $this->assertFalse($fresh['is_refill']);
+        $this->assertFalse($fresh['is_cancel']);
+        $this->assertNull($fresh['next_refill']);
+        $this->assertNull($fresh['next_cancel']);
+        $this->assertTrue($fresh['refill_available']);
+        $this->assertTrue($fresh['cancel_available']);
+
+        // Detail (JSON) tetap hanya field aman lama.
+        $detail = $this->actingAs($this->testUser, 'web')
+            ->getJson('/order/history/' . $readyId)
+            ->assertOk()
+            ->json('order');
+
+        $this->assertIsArray($detail);
+        foreach ([
+            'is_refill',
+            'is_cancel',
+            'next_refill',
+            'next_cancel',
+            'refill_available',
+            'cancel_available',
+            'profit',
+            'total_refund',
+            'ip_address',
+            'api_id',
+            'api_order_id',
+            'api_log_order',
+            'api_log_status',
+        ] as $hidden) {
+            $this->assertArrayNotHasKey($hidden, $detail, "Detail order must not expose {$hidden}.");
+        }
+        $this->assertArrayHasKey('updated_at', $detail);
+        $this->assertArrayHasKey('custom_comments', $detail);
+        $this->assertArrayHasKey('is_api', $detail);
+        $this->assertArrayHasKey('is_refund', $detail);
+
+        // Detail via Inertia juga tidak membocorkan field internal/flag aksi.
+        $this->actingAs($this->testUser, 'web')
+            ->get('/order/history/' . $readyId)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('user/order/detail')
+                ->where('order.id', $readyId)
+                ->missing('order.is_refill')
+                ->missing('order.is_cancel')
+                ->missing('order.next_refill')
+                ->missing('order.next_cancel')
+                ->missing('order.refill_available')
+                ->missing('order.cancel_available'));
+    }
+
+    public function test_refill_success_and_cooldown_or_flag_rejection(): void
+    {
+        $orderId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 1,
+            'next_refill' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $response = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/refill/' . $orderId)
+            ->assertOk()
+            ->assertJson([
+                'status' => true,
+                'message' => 'Refill berhasil diproses',
+                'data' => ['order_id' => $orderId],
+            ]);
+
+        $payload = $response->json();
+        $this->assertSame(['refill_id', 'order_id'], array_keys($payload['data'] ?? []));
+        $this->assertIsInt($payload['data']['refill_id'] ?? null);
+        $refillId = (int) $payload['data']['refill_id'];
+        $this->assertGreaterThan(0, $refillId);
+
+        $this->assertDatabaseHas('refill_list', [
+            'id' => $refillId,
+            'user_id' => $this->testUser->id,
+            'order_id' => $orderId,
+            'api_id' => $this->apiId,
+            'status' => 'Pending',
+        ]);
+        $this->assertStringStartsWith(
+            'zz-ref-',
+            (string) DB::table('refill_list')->where('id', $refillId)->value('api_refill_id')
+        );
+        $this->assertSame(
+            now()->addDay()->toDateTimeString(),
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_refill')
+        );
+        Http::assertSent(fn ($request) => $request->url() === self::REFILL_END_POINT);
+        Http::assertSentCount(1);
+
+        // Cooldown: permintaan kedua ditolak 422 tanpa HTTP maupun insert.
+        $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/refill/' . $orderId)
+            ->assertStatus(422)
+            ->assertJson([
+                'status' => false,
+                'message' => self::REFILL_FAILED,
+            ]);
+        $this->assertSame(1, DB::table('refill_list')->where('order_id', $orderId)->count());
+        Http::assertSentCount(1);
+
+        // Flag is_refill != 1 ditolak sebelum memanggil service.
+        $disabledId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 0,
+            'next_refill' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/refill/' . $disabledId)
+            ->assertStatus(422)
+            ->assertJson([
+                'status' => false,
+                'message' => 'Refill belum bisa digunakan.',
+            ]);
+        $this->assertSame(0, DB::table('refill_list')->where('order_id', $disabledId)->count());
+        Http::assertSentCount(1);
+    }
+
+    public function test_cancel_success_cooldown_and_status_or_flag_rejection(): void
+    {
+        $past = now()->subDay()->toDateTimeString();
+        $orderId = $this->createOrderRow($this->testUser, [
+            'status' => 'Pending',
+            'is_cancel' => 1,
+            'next_cancel' => $past,
+        ]);
+
+        $response = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $orderId)
+            ->assertOk()
+            ->assertJson([
+                'status' => true,
+                'message' => 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit',
+                'data' => ['order_id' => $orderId],
+            ]);
+
+        $payload = $response->json();
+        $this->assertSame(['cancel_id', 'order_id'], array_keys($payload['data'] ?? []));
+        $this->assertIsInt($payload['data']['cancel_id'] ?? null);
+        $cancelId = (int) $payload['data']['cancel_id'];
+        $this->assertGreaterThan(0, $cancelId);
+
+        $this->assertDatabaseHas('cancel_list', [
+            'id' => $cancelId,
+            'user_id' => $this->testUser->id,
+            'order_id' => $orderId,
+            'api_id' => $this->apiId,
+        ]);
+        $this->assertStringStartsWith(
+            'zz-can-',
+            (string) DB::table('cancel_list')->where('id', $cancelId)->value('api_cancel_id')
+        );
+        $this->assertSame(
+            now()->addMinutes(120)->toDateTimeString(),
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel')
+        );
+        Http::assertSent(fn ($request) => $request->url() === self::CANCEL_END_POINT);
+        Http::assertSentCount(1);
+
+        // Cooldown 120 menit: permintaan kedua ditolak 422 tanpa HTTP/insert.
+        $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $orderId)
+            ->assertStatus(422)
+            ->assertJson([
+                'status' => false,
+                'message' => self::CANCEL_FAILED,
+            ]);
+        $this->assertSame(1, DB::table('cancel_list')->where('order_id', $orderId)->count());
+        Http::assertSentCount(1);
+
+        // Status Success (case-insensitive) atau is_cancel != 1 ditolak.
+        foreach ([
+            ['status' => 'Success', 'is_cancel' => 1],
+            ['status' => 'success', 'is_cancel' => 1],
+            ['status' => 'Pending', 'is_cancel' => 0],
+        ] as $case) {
+            $rejectedId = $this->createOrderRow($this->testUser, [
+                'status' => $case['status'],
+                'is_cancel' => $case['is_cancel'],
+                'next_cancel' => $past,
+            ]);
+
+            $this->actingAs($this->testUser, 'web')
+                ->postJson('/order/cancel/' . $rejectedId)
+                ->assertStatus(422)
+                ->assertJson([
+                    'status' => false,
+                    'message' => 'Pesanan tidak dapat dibatalkan.',
+                ]);
+            $this->assertSame(0, DB::table('cancel_list')->where('order_id', $rejectedId)->count());
+        }
+        Http::assertSentCount(1);
+    }
+
+    public function test_manual_provider_refill_and_cancel_run_without_http(): void
+    {
+        $manualApiId = $this->createApiFixture(manual: true);
+        $past = now()->subDay()->toDateTimeString();
+
+        $orderId = $this->createOrderRow($this->testUser, [
+            'api_id' => $manualApiId,
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'status' => 'Pending',
+            'next_refill' => $past,
+            'next_cancel' => $past,
+        ]);
+
+        $cancel = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $orderId)
+            ->assertOk();
+        $cancelId = (int) $cancel->json('data.cancel_id');
+        $this->assertGreaterThan(0, $cancelId);
+        $this->assertSame(
+            0,
+            (int) DB::table('cancel_list')->where('id', $cancelId)->value('api_cancel_id')
+        );
+        $this->assertSame(
+            now()->addMinutes(120)->toDateTimeString(),
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel')
+        );
+
+        $refill = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/refill/' . $orderId)
+            ->assertOk();
+        $refillId = (int) $refill->json('data.refill_id');
+        $this->assertGreaterThan(0, $refillId);
+        $this->assertSame(
+            0,
+            (int) DB::table('refill_list')->where('id', $refillId)->value('api_refill_id')
+        );
+        $this->assertSame(
+            now()->addDay()->toDateTimeString(),
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_refill')
+        );
+
+        Http::assertNothingSent();
+    }
+
+    public function test_foreign_order_returns_404_json_and_redirect_flash(): void
+    {
+        $otherOrderId = $this->createOrderRow($this->otherUser, [
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'next_refill' => now()->subDay()->toDateTimeString(),
+            'next_cancel' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/refill/' . $otherOrderId)
+            ->assertStatus(404)
+            ->assertExactJson([
+                'status' => false,
+                'message' => 'Pesanan tidak ditemukan',
+            ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $otherOrderId)
+            ->assertStatus(404)
+            ->assertExactJson([
+                'status' => false,
+                'message' => 'Pesanan tidak ditemukan',
+            ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/refill/' . $otherOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseError', 'Pesanan tidak ditemukan.');
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/cancel/' . $otherOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseError', 'Pesanan tidak ditemukan.');
+
+        $this->assertSame(0, DB::table('refill_list')->where('order_id', $otherOrderId)->count());
+        $this->assertSame(0, DB::table('cancel_list')->where('order_id', $otherOrderId)->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_non_json_requests_redirect_with_success_and_error_flash(): void
+    {
+        $past = now()->subDay()->toDateTimeString();
+
+        $refillOrderId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 1,
+            'next_refill' => $past,
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/refill/' . $refillOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseSuccess', 'Refill berhasil diproses');
+
+        // Cooldown exception pada request form juga menjadi flash responseError.
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/refill/' . $refillOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseError', self::REFILL_FAILED);
+
+        $cancelOrderId = $this->createOrderRow($this->testUser, [
+            'status' => 'Pending',
+            'is_cancel' => 1,
+            'next_cancel' => $past,
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/cancel/' . $cancelOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseSuccess', 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit');
+
+        $disabledRefillId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 0,
+            'next_refill' => $past,
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/refill/' . $disabledRefillId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseError', 'Refill belum bisa digunakan.');
+
+        $successOrderId = $this->createOrderRow($this->testUser, [
+            'status' => 'Success',
+            'is_cancel' => 1,
+            'next_cancel' => $past,
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/cancel/' . $successOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseError', 'Pesanan tidak dapat dibatalkan.');
+    }
+
+    public function test_inertia_header_with_json_accept_still_redirects_and_flashes(): void
+    {
+        $orderId = $this->createOrderRow($this->testUser, [
+            'is_refill' => 1,
+            'next_refill' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $response = $this->actingAs($this->testUser, 'web')
+            ->withHeaders([
+                'X-Inertia' => 'true',
+                'Accept' => 'application/json',
+            ])
+            ->post('/order/refill/' . $orderId);
+
+        $response->assertRedirect('/order/history');
+        $response->assertSessionHas('responseSuccess', 'Refill berhasil diproses');
+        $this->assertSame(1, DB::table('refill_list')->where('order_id', $orderId)->count());
+    }
+
+    private function indexProps(User $user): array
+    {
+        $request = Request::create('/order/history', 'GET', server: [
+            'HTTP_X_INERTIA' => 'true',
+        ]);
+        $request->setUserResolver(fn () => $user);
+
+        $response = app(OrderHistoryController::class)->index($request);
+        $this->assertInstanceOf(InertiaResponse::class, $response);
+
+        $payload = $response->toResponse($request)->getData(true);
+        $this->assertSame('user/order/history', $payload['component'] ?? null);
+
+        return $payload['props'] ?? [];
+    }
+
+    private function createOrderRow(User $user, array $overrides = []): int
+    {
+        $now = now()->toDateTimeString();
+
+        return DB::table('order_list')->insertGetId(array_merge([
+            'user_id' => $user->id,
+            'service_id' => 0,
+            'service' => 'zz orderact service',
+            'target' => 'https://example.test/' . self::PREFIX . '/' . Str::lower(Str::random(8)),
+            'quantity' => 1,
+            'price' => 0,
+            'profit' => 0,
+            'status' => 'Pending',
+            'is_api' => 1,
+            'is_refund' => 0,
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'total_refund' => 0,
+            'api_id' => $this->apiId,
+            'api_order_id' => 'zz-orderact-' . Str::lower(Str::random(8)),
+            'ip_address' => '127.0.0.1',
+            'next_refill' => null,
+            'next_cancel' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $overrides));
+    }
+
+    private function createApiFixture(bool $manual): int
+    {
+        $apiId = (int) DB::table('api')->insertGetId([
+            'name' => self::PREFIX . '_api_' . Str::lower(Str::random(8)),
+            'api_id' => 'zz-orderact-' . Str::lower(Str::random(8)),
+            'api_key' => Str::random(16),
+            'secret_key' => Str::random(16),
+            'is_manual' => $manual ? 1 : 0,
+            'status' => 1,
+        ]);
+
+        if ($manual) {
+            return $apiId;
+        }
+
+        DB::table('api_cancel')->insert([
+            'api_id' => $apiId,
+            'end_point' => self::CANCEL_END_POINT,
+            'success_response' => '{}',
+            'method' => 'POST',
+            'cancel_id_key' => 'cancel',
+        ]);
+        DB::table('api_refill')->insert([
+            'api_id' => $apiId,
+            'end_point' => self::REFILL_END_POINT,
+            'success_response' => '{}',
+            'method' => 'POST',
+            'refill_id_key' => 'refill',
+        ]);
+
+        foreach (['cancel', 'refill'] as $type) {
+            DB::table('api_request_param')->insert([
+                'param_key' => 'order_id',
+                'param_value' => 'order_id',
+                'param_type' => 'table_column',
+                'api_type' => $type,
+                'api_id' => $apiId,
+            ]);
+        }
+
+        return $apiId;
+    }
+
+    private function makeTestUser(string $suffix): User
+    {
+        $now = now()->toDateTimeString();
+        $username = self::PREFIX . '_' . $suffix . '_' . Str::lower(Str::random(8));
+
+        $user = new User;
+        $user->forceFill([
+            'username' => $username,
+            'password' => Hash::make('user-order-actions-test-password'),
+            'full_name' => 'User Order Actions Test',
+            'email' => $username . '@example.test',
+            'balance' => 1000000000,
+            'level' => 'Member',
+            'status' => 1,
+            'api_key' => Str::random(40),
+            'whatsapp_number' => '081200000003',
+            'pin' => 0,
+            'is_verif' => 0,
+            'is_read_popup' => 0,
+            'whitelist_ip' => '',
+            'mode' => 'false',
+            'layout' => 'preset-10',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $user->save();
+
+        return $user;
+    }
+
+    private function cleanupTestData(): void
+    {
+        $apiIds = DB::table('api')
+            ->where('name', 'like', self::PREFIX . '%')
+            ->pluck('id');
+
+        if ($apiIds->isNotEmpty()) {
+            DB::table('api_request_param')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api_cancel')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api_refill')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api')->whereIn('id', $apiIds)->delete();
+        }
+
+        $userIds = DB::table('user')
+            ->where('username', 'like', self::PREFIX . '%')
+            ->pluck('id');
+
+        if ($userIds->isEmpty()) {
+            return;
+        }
+
+        DB::table('refill_list')->whereIn('user_id', $userIds)->delete();
+        DB::table('cancel_list')->whereIn('user_id', $userIds)->delete();
+        DB::table('order_list')->whereIn('user_id', $userIds)->delete();
+
+        if (Schema::hasTable('log_balance_usage')) {
+            DB::table('log_balance_usage')->whereIn('user_id', $userIds)->delete();
+        }
+
+        DB::table('user')->whereIn('id', $userIds)->delete();
+    }
+}

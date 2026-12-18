@@ -28,6 +28,9 @@ use Throwable;
  *  - Dua pemanggilan search_key pertama CI (unset bila boolean)
  *    dipertahankan secara semantik: bila nilai status berupa bool,
  *    pencarian diulang — hasil akhirnya sama.
+ *  - Nilai start_count/remains dinormalisasi ke int atau null lewat
+ *    nullableInt() sebelum update agar string kosong dari provider
+ *    tidak ditolak kolom int MySQL strict.
  *
  * Memanggil API provider secara normal (perilaku CI). Bila
  * api_status/endpoint/param hilang atau HTTP gagal: item dilog &
@@ -183,8 +186,8 @@ class CronSyncOrderStatusCommand extends Command
         }
 
         if ($update !== null) {
-            $update['start_count'] = is_scalar($startCount) ? $startCount : null;
-            $update['remains'] = is_scalar($remains) ? $remains : null;
+            $update['start_count'] = $this->nullableInt($startCount);
+            $update['remains'] = $this->nullableInt($remains);
             $update['updated_at'] = $now;
 
             // CI mengupdate per api_order_id untuk cabang Success/
@@ -198,5 +201,45 @@ class CronSyncOrderStatusCommand extends Command
         }
 
         $this->info('ID : '.$value->id.' | Status: '.$status);
+    }
+
+    /**
+     * Normalisasi nilai numerik opsional dari provider (start_count/remains):
+     * int, float finite, atau string angka (termasuk pemisah ribuan koma yang
+     * wajar) -> int; string kosong, bool, null, array, objek, atau non-numerik
+     * -> null. Mencegah string '' dikirim mentah ke kolom int MySQL strict.
+     */
+    private function nullableInt(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_float($value)) {
+            return is_finite($value) ? (int) $value : null;
+        }
+
+        if (is_string($value)) {
+            $trimmed = trim($value);
+
+            if ($trimmed === '') {
+                return null;
+            }
+
+            // Format ribuan wajar, mis. "1,234" atau "-12,345.67".
+            if (preg_match('/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/', $trimmed) === 1) {
+                $trimmed = str_replace(',', '', $trimmed);
+            }
+
+            if (! is_numeric($trimmed)) {
+                return null;
+            }
+
+            $number = (float) $trimmed;
+
+            return is_finite($number) ? (int) $number : null;
+        }
+
+        return null;
     }
 }

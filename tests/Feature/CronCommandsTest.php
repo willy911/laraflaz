@@ -2,16 +2,22 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\Cron\CronSyncOrderStatusCommand;
 use App\Models\LogBalanceUsage;
 use App\Models\OrderList;
 use App\Models\Service;
 use App\Models\ServiceStatsCache;
 use App\Models\User;
+use App\Services\Cron\ProviderParamBuilder;
+use App\Services\Order\OrderPlacementService;
+use Illuminate\Console\OutputStyle;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /**
@@ -32,6 +38,10 @@ class CronCommandsTest extends TestCase
     private const TEST_USERNAME = 'zz_cron_refund_test';
 
     private const STATS_SERVICE_PREFIX = 'zz_cron_stats_';
+
+    private const STATUS_API_ID = 990001;
+
+    private const STATUS_ENDPOINT = 'https://zz-cron-status.test/status';
 
     /** @var list<string> */
     private const ALL_COMMANDS = [
@@ -293,9 +303,125 @@ class CronCommandsTest extends TestCase
         }
     }
 
+    public function test_sync_order_status_normalizes_empty_and_numeric_strings(): void
+    {
+        $this->makeStatusProviderFixture();
+
+        $order = $this->makeOrder([
+            'status' => 'Pending',
+            'api_id' => self::STATUS_API_ID,
+            'api_order_id' => 'zz-cron-status-'.Str::random(8),
+            'start_count' => 5,
+            'remains' => 5,
+        ]);
+
+        Http::fake([
+            self::STATUS_ENDPOINT => Http::response([
+                'status' => 'Completed',
+                'start_count' => '',
+                'remains' => '200',
+            ], 200),
+        ]);
+
+        $command = $this->makeStatusCommand();
+        $method = new \ReflectionMethod(CronSyncOrderStatusCommand::class, 'processOne');
+        $method->setAccessible(true);
+
+        $statusCache = [];
+        $args = [
+            $order,
+            $this->app->make(OrderPlacementService::class),
+            $this->app->make(ProviderParamBuilder::class),
+            &$statusCache,
+        ];
+
+        DB::beginTransaction();
+
+        try {
+            $method->invokeArgs($command, $args);
+
+            $order->refresh();
+
+            $this->assertSame('Success', $order->status);
+            $this->assertNull($order->start_count);
+            $this->assertSame(200, (int) $order->remains);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_nullable_int_normalizes_provider_values(): void
+    {
+        $command = $this->makeStatusCommand();
+        $method = new \ReflectionMethod(CronSyncOrderStatusCommand::class, 'nullableInt');
+        $method->setAccessible(true);
+
+        $cases = [
+            'empty string' => ['', null],
+            'whitespace string' => ['   ', null],
+            'numeric string' => ['150', 150],
+            'padded numeric string' => [' 200 ', 200],
+            'negative numeric string' => ['-5', -5],
+            'thousands separator' => ['1,234', 1234],
+            'multi thousands separator' => ['1,234,567', 1234567],
+            'decimal string' => ['12.9', 12],
+            'integer' => [42, 42],
+            'float' => [10.9, 10],
+            'true' => [true, null],
+            'false' => [false, null],
+            'null' => [null, null],
+            'array' => [['1'], null],
+            'object' => [(object) ['value' => 1], null],
+            'non numeric string' => ['abc', null],
+            'na string' => ['N/A', null],
+            'nan float' => [NAN, null],
+            'inf float' => [INF, null],
+        ];
+
+        foreach ($cases as $label => [$input, $expected]) {
+            $this->assertSame(
+                $expected,
+                $method->invoke($command, $input),
+                'Kasus '.$label.' tidak sesuai.'
+            );
+        }
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    private function makeStatusCommand(): CronSyncOrderStatusCommand
+    {
+        $command = $this->app->make(CronSyncOrderStatusCommand::class);
+        $command->setOutput(new OutputStyle(
+            new ArrayInput([]),
+            new BufferedOutput
+        ));
+
+        return $command;
+    }
+
+    private function makeStatusProviderFixture(): void
+    {
+        DB::table('api_status')->insert([
+            'api_id' => self::STATUS_API_ID,
+            'end_point' => self::STATUS_ENDPOINT,
+            'success_response' => 'Completed',
+            'method' => 'POST',
+            'status_key' => 'status',
+            'start_count_key' => 'start_count',
+            'remains_key' => 'remains',
+        ]);
+
+        DB::table('api_request_param')->insert([
+            'param_key' => 'api',
+            'param_value' => 'zz-key',
+            'param_type' => 'custom',
+            'api_type' => 'status',
+            'api_id' => self::STATUS_API_ID,
+        ]);
+    }
 
     private function skipWhenOtherRefundCandidatesExist(): void
     {
@@ -424,5 +550,8 @@ class CronCommandsTest extends TestCase
             DB::table('order_list')->whereIn('service_id', $serviceIds)->delete();
             DB::table('service')->whereIn('id', $serviceIds)->delete();
         }
+
+        DB::table('api_request_param')->where('api_id', self::STATUS_API_ID)->delete();
+        DB::table('api_status')->where('api_id', self::STATUS_API_ID)->delete();
     }
 }

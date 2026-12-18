@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { CheckCircle2, Clock, Copy, Filter, History, Info, Loader2, RotateCcw, X, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -19,6 +19,7 @@ import { Label } from '../../../components/ui/label.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
@@ -93,6 +94,76 @@ function resolveStatusKey(status) {
     return normalized;
 }
 
+/**
+ * Parse datetime dari backend. Format utama `YYYY-MM-DD HH:mm:ss`, tetapi
+ * toleran terhadap ISO string (dengan `T`/zona waktu) dan variasi spasi.
+ */
+function parseDateTime(value) {
+    if (value === null || value === undefined || value === '') {
+        return null;
+    }
+
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : value;
+    }
+
+    const raw = String(value).trim();
+
+    if (raw === '') {
+        return null;
+    }
+
+    const normalized = raw.includes('T') ? raw : raw.replace(/\s+/, 'T');
+    let parsed = new Date(normalized);
+
+    if (!Number.isNaN(parsed.getTime())) {
+        return parsed;
+    }
+
+    const match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+
+    if (!match) {
+        return null;
+    }
+
+    const [, year, month, day, hour, minute, second = '0'] = match;
+    parsed = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatCountdownText(label, nextValue) {
+    const target = parseDateTime(nextValue);
+
+    if (!target) {
+        return `${label} belum tersedia.`;
+    }
+
+    const diff = target.getTime() - Date.now();
+
+    if (diff <= 0) {
+        return `${label} belum tersedia.`;
+    }
+
+    const totalMinutes = Math.ceil(diff / 60000);
+    const days = Math.floor(totalMinutes / 1440);
+    const hours = Math.floor((totalMinutes % 1440) / 60);
+    const minutes = totalMinutes % 60;
+
+    return `${label} akan tersedia dalam ${days} Hari, ${hours} Jam, ${minutes} Menit.`;
+}
+
+function isActionAvailable(order, availableField, nextField) {
+    if (typeof order?.[availableField] === 'boolean') {
+        return order[availableField];
+    }
+
+    const target = parseDateTime(order?.[nextField]);
+
+    // Selaras dengan backend legacy: nilai kosong/tak terbaca dianggap lolos.
+    return target === null ? true : Date.now() > target.getTime();
+}
+
 function StatusBadge({ status, quantity, remains }) {
     const statusKey = resolveStatusKey(status);
     const meta = STATUS_META[statusKey];
@@ -142,6 +213,88 @@ function StatusBadge({ status, quantity, remains }) {
                 <Icon aria-hidden="true" />
                 {meta.label}
             </Badge>
+        </div>
+    );
+}
+
+function OrderActions({ order, actionLoading, onRefill, onCancel }) {
+    const showRefill = Boolean(order.is_refill);
+    const showCancel = Boolean(order.is_cancel) && resolveStatusKey(order.status) !== 'success';
+    const refillAvailable = isActionAvailable(order, 'refill_available', 'next_refill');
+    const cancelAvailable = isActionAvailable(order, 'cancel_available', 'next_cancel');
+    const refillLoading = actionLoading === `refill-${order.id}`;
+    const cancelLoading = actionLoading === `cancel-${order.id}`;
+    const rowBusy = refillLoading || cancelLoading;
+
+    if (!showRefill && !showCancel) {
+        return <span className="text-muted-foreground">-</span>;
+    }
+
+    return (
+        <div className="flex flex-wrap items-center gap-1.5">
+            {showRefill &&
+                (refillAvailable ? (
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="bg-sky-600 text-white hover:bg-sky-700"
+                        disabled={rowBusy}
+                        onClick={() => onRefill(order)}
+                    >
+                        {refillLoading ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <RotateCcw className="size-4" aria-hidden="true" />
+                        )}
+                        Refill
+                    </Button>
+                ) : (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <span className="inline-flex">
+                                <Button type="button" variant="secondary" size="sm" disabled>
+                                    <RotateCcw className="size-4" aria-hidden="true" />
+                                    Refill
+                                </Button>
+                            </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            <p>{formatCountdownText('Refill', order.next_refill)}</p>
+                        </TooltipContent>
+                    </Tooltip>
+                ))}
+
+            {showCancel &&
+                (cancelAvailable ? (
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="bg-sky-600 text-white hover:bg-sky-700"
+                        disabled={rowBusy}
+                        onClick={() => onCancel(order)}
+                    >
+                        {cancelLoading ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <XCircle className="size-4" aria-hidden="true" />
+                        )}
+                        Cancel
+                    </Button>
+                ) : (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <span className="inline-flex">
+                                <Button type="button" variant="secondary" size="sm" disabled>
+                                    <XCircle className="size-4" aria-hidden="true" />
+                                    Cancel
+                                </Button>
+                            </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            <p>{formatCountdownText('Cancel', order.next_cancel)}</p>
+                        </TooltipContent>
+                    </Tooltip>
+                ))}
         </div>
     );
 }
@@ -231,6 +384,7 @@ function PaginationLinks({ links }) {
 }
 
 export default function OrderHistory({ orders, filters }) {
+    const confirm = useConfirm();
     const rows = orders?.data ?? [];
     const links = orders?.links ?? [];
 
@@ -240,6 +394,7 @@ export default function OrderHistory({ orders, filters }) {
         debounce: SEARCH_DEBOUNCE_MS,
     });
 
+    const [actionLoading, setActionLoading] = useState(null);
     const [showFilter, setShowFilter] = useState(false);
     const [showRefillInfo, setShowRefillInfo] = useState(false);
     const [selected, setSelected] = useState([]);
@@ -278,6 +433,44 @@ export default function OrderHistory({ orders, filters }) {
 
     const copyTarget = async (target) => {
         await copyWithToast(target);
+    };
+
+    const submitOrderAction = (order, action, endpoint) => {
+        const loadingKey = `${action}-${order.id}`;
+        const isRefill = action === 'refill';
+
+        confirm({
+            title: isRefill ? 'Konfirmasi Refill' : 'Konfirmasi Cancel',
+            description: isRefill
+                ? `Ajukan refill untuk pesanan #${order.id}? Permintaan refill akan diproses oleh sistem.`
+                : `Batalkan pesanan #${order.id}? Pesanan tidak dapat dibatalkan setelah diproses.`,
+            confirmLabel: isRefill ? 'Refill' : 'Cancel',
+            cancelLabel: isRefill ? 'Tutup' : 'Batal',
+            confirmVariant: isRefill ? 'default' : 'destructive',
+            onConfirm: () =>
+                new Promise((resolve) => {
+                    setActionLoading(loadingKey);
+                    router.post(
+                        endpoint,
+                        {},
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setActionLoading((current) => (current === loadingKey ? null : current));
+                                resolve();
+                            },
+                        },
+                    );
+                }),
+        });
+    };
+
+    const confirmRefill = (order) => {
+        submitOrderAction(order, 'refill', `/order/refill/${order.id}`);
+    };
+
+    const confirmCancel = (order) => {
+        submitOrderAction(order, 'cancel', `/order/cancel/${order.id}`);
     };
 
     const openDetail = async (id) => {
@@ -369,7 +562,7 @@ export default function OrderHistory({ orders, filters }) {
                     <CardContent className="space-y-4">
                         <TableLoadingOverlay loading={loading}>
                             <div className="overflow-x-auto">
-                                <Table className="min-w-[900px]">
+                                <Table className="min-w-[1040px]">
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead className="w-10">
@@ -388,6 +581,7 @@ export default function OrderHistory({ orders, filters }) {
                                         <TableHead>JUMLAH</TableHead>
                                         <TableHead>HARGA</TableHead>
                                         <TableHead>STATUS</TableHead>
+                                        <TableHead>AKSI</TableHead>
                                         <TableHead>TANGGAL</TableHead>
                                         <TableHead>DETAIL</TableHead>
                                     </TableRow>
@@ -395,7 +589,7 @@ export default function OrderHistory({ orders, filters }) {
                                 <TableBody>
                                     {rows.length === 0 ? (
                                         <TableRow>
-                                            <TableCell colSpan={9} className="py-8 text-center text-sm text-muted-foreground">
+                                            <TableCell colSpan={10} className="py-8 text-center text-sm text-muted-foreground">
                                                 Belum ada riwayat order.
                                             </TableCell>
                                         </TableRow>
@@ -458,6 +652,14 @@ export default function OrderHistory({ orders, filters }) {
                                                         status={order.status}
                                                         quantity={order.quantity}
                                                         remains={order.remains}
+                                                    />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <OrderActions
+                                                        order={order}
+                                                        actionLoading={actionLoading}
+                                                        onRefill={confirmRefill}
+                                                        onCancel={confirmCancel}
                                                     />
                                                 </TableCell>
                                                 <TableCell className="whitespace-nowrap">

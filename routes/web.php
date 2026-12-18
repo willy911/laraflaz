@@ -120,6 +120,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/order/history/{id}', [OrderHistoryController::class, 'show'])
         ->whereNumber('id')
         ->name('user.order.history.show');
+    Route::post('/order/refill/{id}', [OrderHistoryController::class, 'refill'])
+        ->whereNumber('id')
+        ->name('user.order.refill');
+    Route::post('/order/cancel/{id}', [OrderHistoryController::class, 'cancel'])
+        ->whereNumber('id')
+        ->name('user.order.cancel');
 
     Route::get('/deposit/new', [DepositController::class, 'create'])->name('user.deposit.create');
     Route::post('/deposit', [DepositController::class, 'store'])->name('user.deposit.store');
