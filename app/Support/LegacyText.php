@@ -59,6 +59,11 @@ class LegacyText
             return $value;
         }
 
+        // Fast-path: teks ASCII murni tidak mungkin mengandung mojibake.
+        if (preg_match('/[^\x00-\x7F]/', $value) !== 1) {
+            return $value;
+        }
+
         $result = '';
         $chars = '';
         $bytes = '';
