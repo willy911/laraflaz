@@ -1,0 +1,272 @@
+<?php
+
+namespace App\Services\Legacy;
+
+use App\Models\ApiCancel;
+use App\Models\ApiProvider;
+use App\Models\ApiRefill;
+use App\Models\ApiRequestParam;
+use App\Models\CancelList;
+use App\Models\OrderList;
+use App\Models\RefillList;
+use App\Models\User;
+use App\Services\Order\OrderPlacementService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
+
+/**
+ * Permintaan cancel/refill API legacy setara CI:
+ *  - Api::cancel()  (data sukses: cancel_id, order_id, msg cancel)
+ *  - Api::refill()  (data sukses: refill_id, order_id, msg Refill)
+ *
+ * Urutan cabang per aksi (persis CI, kecuali gerbang waktu):
+ *  1. Order harus milik user; tidak ada -> 'Pesanan tidak ditemukan'.
+ *  2. Gerbang waktu next_cancel/next_refill: bila masih di masa depan,
+ *     exception pesan gagal. CATATAN deviasi yang disengaja: CI lama
+ *     tidak membalas apa pun di cabang ini (diam), di sini dibalas
+ *     eksplisit agar klien API mendapat jawaban.
+ *  3. Provider manual (ApiProvider.is_manual = 1): tanpa HTTP,
+ *     api_cancel_id/api_refill_id = 0 dan log = 0 (persis CI).
+ *  4. Non-manual: SATU-SATUNYA cabang HTTP di service ini. Config/
+ *     endpoint hilang, HTTP gagal, atau id provider kosong -> exception
+ *     pesan gagal, TANPA insert.
+ *
+ * Sukses: insert cancel_list/refill_list status 'Pending' dan update
+ * next_cancel/next_refill order = now + 1 hari dalam satu transaksi.
+ * Pencarian kunci id provider memakai searchKey() publik milik
+ * OrderPlacementService (port codew_helper search_key) — dipakai
+ * ulang, bukan diduplikasi.
+ */
+class OrderActionService
+{
+    private const CANCEL_FAILED = 'Gagal Melakukan Permintaan cancel (Waktu cancel Sebelumnya Belum Selesai)';
+
+    private const REFILL_FAILED = 'Gagal Melakukan Permintaan Refill (Waktu Refill Sebelumnya Belum Selesai)';
+
+    public function __construct(private OrderPlacementService $orderPlacementService)
+    {
+    }
+
+    /**
+     * @return array{cancel_id: int, order_id: int, msg: string}
+     *
+     * @throws LegacyOrderActionException
+     */
+    public function requestCancel(User $user, int $orderId): array
+    {
+        return $this->request($user, $orderId, 'cancel');
+    }
+
+    /**
+     * @return array{refill_id: int, order_id: int, msg: string}
+     *
+     * @throws LegacyOrderActionException
+     */
+    public function requestRefill(User $user, int $orderId): array
+    {
+        return $this->request($user, $orderId, 'refill');
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws LegacyOrderActionException
+     */
+    private function request(User $user, int $orderId, string $action): array
+    {
+        $isCancel = $action === 'cancel';
+        $failedMessage = $isCancel ? self::CANCEL_FAILED : self::REFILL_FAILED;
+        $nextField = $isCancel ? 'next_cancel' : 'next_refill';
+
+        $order = OrderList::query()
+            ->where('user_id', $user->id)
+            ->where('id', $orderId)
+            ->first();
+
+        if (! $order) {
+            throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+        }
+
+        if (! $this->timePassed($order->{$nextField} ?? null)) {
+            throw new LegacyOrderActionException($failedMessage);
+        }
+
+        [$providerId, $providerLog] = $this->resolveProviderAction($order, $action, $failedMessage);
+
+        $now = now();
+        $nowString = $now->toDateTimeString();
+        $apiId = (int) ($order->api_id ?? 0);
+
+        $insertId = DB::transaction(function () use ($isCancel, $user, $order, $apiId, $providerId, $providerLog, $nowString, $nextField) {
+            $attributes = [
+                'user_id' => $user->id,
+                'order_id' => (int) $order->id,
+                'api_id' => $apiId,
+                'service' => $order->service,
+                'target' => $order->target,
+                'created_at' => $nowString,
+                'updated_at' => $nowString,
+            ];
+
+            // cancel_list di skema fp_test/fp_test_dev tidak punya kolom
+            // status (refill_list punya) — hanya isi bila kolomnya ada,
+            // agar insert tidak gagal "unknown column" seperti CI lama.
+            $table = $isCancel ? 'cancel_list' : 'refill_list';
+            if (Schema::hasColumn($table, 'status')) {
+                $attributes['status'] = 'Pending';
+            }
+
+            if ($isCancel) {
+                $attributes['api_cancel_id'] = $providerId;
+                $attributes['api_log_cancel'] = $providerLog;
+
+                $row = CancelList::query()->create($attributes);
+            } else {
+                $attributes['api_refill_id'] = $providerId;
+                $attributes['api_log_refill'] = $providerLog;
+
+                $row = RefillList::query()->create($attributes);
+            }
+
+            $order->forceFill([
+                $nextField => now()->addDay()->toDateTimeString(),
+            ])->save();
+
+            return (int) $row->id;
+        });
+
+        if ($isCancel) {
+            return [
+                'cancel_id' => $insertId,
+                'order_id' => (int) $order->id,
+                'msg' => 'Berhasil melakukan permintaan cancel.',
+            ];
+        }
+
+        return [
+            'refill_id' => $insertId,
+            'order_id' => (int) $order->id,
+            'msg' => 'Berhasil melakukan permintaan Refill.',
+        ];
+    }
+
+    /**
+     * Semantik CI: time() > strtotime(next_*). Nilai kosong/tak terbaca
+     * diperlakukan CI sebagai lolos (strtotime gagal = false, time()
+     * selalu > 0) — dipertahankan di sini.
+     */
+    private function timePassed(mixed $value): bool
+    {
+        if ($value === null || (string) $value === '') {
+            return true;
+        }
+
+        $timestamp = strtotime((string) $value);
+
+        if ($timestamp === false) {
+            return true;
+        }
+
+        return time() > $timestamp;
+    }
+
+    /**
+     * Menentukan id + log provider untuk satu aksi.
+     *
+     * @return array{0: mixed, 1: mixed} [provider id, provider log]
+     *
+     * @throws LegacyOrderActionException pesan gagal aksi
+     */
+    private function resolveProviderAction(OrderList $order, string $action, string $failedMessage): array
+    {
+        $apiId = (int) ($order->api_id ?? 0);
+        $apiProvider = $apiId > 0 ? ApiProvider::query()->find($apiId) : null;
+
+        // Cabang manual ala CI: tanpa HTTP, id & log = 0.
+        if ($apiProvider !== null && (int) $apiProvider->is_manual === 1) {
+            return [0, 0];
+        }
+
+        // Bukan manual — satu-satunya jalur HTTP di sini.
+        if (! $apiProvider) {
+            throw new LegacyOrderActionException($failedMessage);
+        }
+
+        if ($action === 'cancel') {
+            $config = ApiCancel::query()->where('api_id', $apiId)->first();
+            $endPoint = $config?->end_point;
+            $idKey = $config?->cancel_id_key;
+        } else {
+            $config = ApiRefill::query()->where('api_id', $apiId)->first();
+            $endPoint = $config?->end_point;
+            $idKey = $config?->refill_id_key;
+        }
+
+        if (! $config || ! is_string($endPoint) || trim($endPoint) === ''
+            || ! is_string($idKey) || trim($idKey) === '') {
+            throw new LegacyOrderActionException($failedMessage);
+        }
+
+        $params = $this->buildProviderParams((int) $apiId, $action, $order);
+
+        try {
+            $response = Http::timeout(15)->asForm()->post($endPoint, $params);
+        } catch (Throwable $e) {
+            throw new LegacyOrderActionException($failedMessage, 0, $e);
+        }
+
+        if ($response->status() !== 200) {
+            throw new LegacyOrderActionException($failedMessage);
+        }
+
+        $body = $response->body();
+        $jsonResult = json_decode($body, true);
+
+        if (! is_array($jsonResult)) {
+            throw new LegacyOrderActionException($failedMessage);
+        }
+
+        $providerId = $this->orderPlacementService->searchKey($jsonResult, $idKey);
+
+        if (empty($providerId) || is_array($providerId) || is_object($providerId)) {
+            throw new LegacyOrderActionException($failedMessage);
+        }
+
+        // Kolom log hanya varchar(111): respons full CI dipotong aman.
+        $providerLog = mb_substr($body, 0, 100);
+
+        return [(string) $providerId, $providerLog];
+    }
+
+    /**
+     * Pemetaan api_request_param ala CI Api::cancel/refill:
+     * param_type 'custom' => param_value literal; selain itu hanya
+     * param_value 'order_id' => order.api_order_id.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildProviderParams(int $apiId, string $action, OrderList $order): array
+    {
+        $params = [];
+
+        $rows = ApiRequestParam::query()
+            ->where('api_id', $apiId)
+            ->where('api_type', $action)
+            ->get();
+
+        foreach ($rows as $row) {
+            $paramKey = (string) $row->param_key;
+            $paramValue = (string) $row->param_value;
+
+            if ($row->param_type === 'custom') {
+                $params[$paramKey] = $row->param_value;
+            } elseif ($paramValue === 'order_id') {
+                $params[$paramKey] = $order->api_order_id;
+            }
+        }
+
+        return $params;
+    }
+}

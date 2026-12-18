@@ -1,0 +1,434 @@
+import { useEffect, useRef, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Copy, Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { Alert } from '../../../components/ui/alert.jsx';
+import { Badge } from '../../../components/ui/badge.jsx';
+import { Button } from '../../../components/ui/button.jsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
+import { Input } from '../../../components/ui/input.jsx';
+import { Label } from '../../../components/ui/label.jsx';
+import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
+import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
+import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
+import { OrderDetailContent } from './Show.jsx';
+
+function displayValue(value) {
+    if (value === null || value === undefined || value === '') {
+        return '-';
+    }
+
+    return value;
+}
+
+function paginationLabel(label) {
+    return String(label ?? '')
+        .replace(/&laquo;/g, '«')
+        .replace(/&raquo;/g, '»');
+}
+
+// Mapping status_order (Lib.php CI) ke variant Badge token tema.
+const STATUS_BADGE_VARIANTS = {
+    Pending: 'amber',
+    Processing: 'blue',
+    'In progress': 'blue',
+    Success: 'green',
+    Error: 'red',
+    Partial: 'outline',
+};
+
+function StatusBadge({ status }) {
+    return (
+        <Badge variant={STATUS_BADGE_VARIANTS[status] ?? 'secondary'} className="uppercase">
+            {displayValue(status)}
+        </Badge>
+    );
+}
+
+function Pagination({ links }) {
+    if (!links || links.length === 0) {
+        return null;
+    }
+
+    return (
+        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination order">
+            {links.map((link, index) =>
+                link.url ? (
+                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
+                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
+                            {paginationLabel(link.label)}
+                        </Link>
+                    </Button>
+                ) : (
+                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
+                        {paginationLabel(link.label)}
+                    </Button>
+                ),
+            )}
+        </nav>
+    );
+}
+
+// Select native bergaya shadcn: form live-filter harus tetap mengirim field
+// `status`/`search`, termasuk opsi kosong "Semua status" yang tidak valid
+// sebagai SelectItem Radix.
+const SELECT_CLASS =
+    'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
+
+export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
+    const rows = orders?.data ?? [];
+    const links = orders?.links ?? [];
+
+    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+
+    const [detailOpen, setDetailOpen] = useState(false);
+    const [detailId, setDetailId] = useState(null);
+    const [detail, setDetail] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailError, setDetailError] = useState(null);
+
+    const [selectedIds, setSelectedIds] = useState([]);
+    const selectAllRef = useRef(null);
+
+    const rowIds = rows.map((order) => Number(order.id));
+    const selectedSet = new Set(selectedIds);
+    const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedSet.has(id));
+    const someSelected = rowIds.some((id) => selectedSet.has(id));
+
+    // Pilihan hanya berlaku untuk data halaman yang sedang tampil.
+    useEffect(() => {
+        setSelectedIds([]);
+    }, [orders]);
+
+    useEffect(() => {
+        if (selectAllRef.current) {
+            selectAllRef.current.indeterminate = someSelected && !allSelected;
+        }
+    }, [someSelected, allSelected]);
+
+    const toggleRowSelection = (id, checked) => {
+        setSelectedIds((previous) => {
+            if (checked) {
+                return previous.includes(id) ? previous : [...previous, id];
+            }
+
+            return previous.filter((selected) => selected !== id);
+        });
+    };
+
+    const toggleSelectAll = (checked) => {
+        setSelectedIds(checked ? [...rowIds] : []);
+    };
+
+    const copyText = async (text, successMessage, emptyMessage) => {
+        if (!text) {
+            toast.info(emptyMessage);
+
+            return;
+        }
+
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.success(successMessage);
+        } catch {
+            toast.error('Gagal menyalin ke clipboard.');
+        }
+    };
+
+    const selectedRows = rows.filter((order) => selectedSet.has(Number(order.id)));
+
+    const copySelectedIds = () => {
+        const values = selectedRows.map((order) => String(order.id));
+        void copyText(values.join('\n'), `${values.length} ID order disalin.`, 'Tidak ada order terpilih.');
+    };
+
+    const copySelectedPoids = () => {
+        const values = selectedRows
+            .map((order) => order.api_order_id)
+            .filter((value) => value !== null && value !== undefined)
+            .map((value) => String(value).trim())
+            .filter((value) => value !== '' && value !== '-');
+
+        void copyText(values.join('\n'), `${values.length} POID disalin.`, 'Order terpilih tidak memiliki POID.');
+    };
+
+    const copyTarget = (order) => {
+        const value = order.target === null || order.target === undefined ? '' : String(order.target).trim();
+        void copyText(value, 'Target disalin.', 'Target kosong.');
+    };
+
+    const handleDelete = (order) => {
+        if (window.confirm(`Hapus order #${order.id}?`)) {
+            router.delete(`/admin/order/${order.id}`, { preserveScroll: true });
+        }
+    };
+
+    const openDetail = async (id) => {
+        setDetailId(id);
+        setDetail(null);
+        setDetailError(null);
+        setDetailLoading(true);
+        setDetailOpen(true);
+
+        try {
+            const response = await fetch(`/admin/order/${id}`, {
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                credentials: 'same-origin',
+            });
+
+            if (!response.ok) {
+                throw new Error('Gagal memuat detail.');
+            }
+
+            const payload = await response.json();
+            setDetail(payload);
+        } catch (error) {
+            setDetailError('Gagal memuat detail.');
+        } finally {
+            setDetailLoading(false);
+        }
+    };
+
+    const handleDetailOpenChange = (open) => {
+        setDetailOpen(open);
+        if (!open) {
+            setDetailId(null);
+            setDetail(null);
+            setDetailError(null);
+            setDetailLoading(false);
+        }
+    };
+
+    return (
+        <AdminLayout>
+            <Head title="Order Admin" />
+
+            <div className="space-y-6">
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Pesanan</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        {orders?.total ? `${formatInteger(orders.total)} order ditemukan.` : 'Kelola seluruh order pengguna.'}
+                    </p>
+                </div>
+
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Filter Pesanan</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <form ref={formRef} onSubmit={onSubmit} onChange={onChange} className="flex flex-wrap items-end gap-3">
+                            <div className="grid w-48 gap-2">
+                                <Label htmlFor="order-status">Status</Label>
+                                <select id="order-status" name="status" defaultValue={filters.status ?? ''} className={SELECT_CLASS}>
+                                    <option value="">Semua status</option>
+                                    {statuses.map((status) => (
+                                        <option key={status} value={status}>
+                                            {status}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="grid w-64 gap-2">
+                                <Label htmlFor="order-search">Cari (ID / username / target)</Label>
+                                <Input
+                                    id="order-search"
+                                    name="search"
+                                    type="text"
+                                    defaultValue={filters.search ?? ''}
+                                    placeholder="Kata kunci"
+                                    autoComplete="off"
+                                />
+                            </div>
+                            <Button type="submit" size="sm">
+                                <Filter className="h-4 w-4" aria-hidden="true" />
+                                Filter
+                            </Button>
+                            <Button type="button" variant="outline" size="sm" asChild>
+                                <Link href="/admin/order">
+                                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                                    Reset
+                                </Link>
+                            </Button>
+                        </form>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Pesanan</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        {selectedIds.length > 0 && (
+                            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+                                <span className="mr-1 text-sm font-medium text-foreground">
+                                    {formatInteger(selectedIds.length)} order dipilih
+                                </span>
+                                <Button type="button" variant="outline" size="sm" onClick={copySelectedIds}>
+                                    <Copy className="h-4 w-4" aria-hidden="true" />
+                                    Salin ID
+                                </Button>
+                                <Button type="button" variant="outline" size="sm" onClick={copySelectedPoids}>
+                                    <Copy className="h-4 w-4" aria-hidden="true" />
+                                    Salin POID
+                                </Button>
+                            </div>
+                        )}
+
+                        <TableLoadingOverlay loading={loading}>
+                            <Table className="min-w-[1180px]">
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-10">
+                                            <input
+                                                ref={selectAllRef}
+                                                type="checkbox"
+                                                className="size-4 rounded border-input accent-primary"
+                                                checked={allSelected}
+                                                onChange={(event) => toggleSelectAll(event.target.checked)}
+                                                aria-label="Pilih semua order di halaman ini"
+                                                disabled={rows.length === 0}
+                                            />
+                                        </TableHead>
+                                        <TableHead>ID</TableHead>
+                                        <TableHead>POID</TableHead>
+                                        <TableHead>API</TableHead>
+                                        <TableHead>Tanggal/Waktu</TableHead>
+                                        <TableHead>Pengguna</TableHead>
+                                        <TableHead>Layanan</TableHead>
+                                        <TableHead>Target</TableHead>
+                                        <TableHead>Jumlah</TableHead>
+                                        <TableHead>Harga</TableHead>
+                                        <TableHead className="text-center">Status</TableHead>
+                                        <TableHead>Aksi</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {rows.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan="12" className="h-24 text-center text-muted-foreground">
+                                                Belum ada order.
+                                            </TableCell>
+                                        </TableRow>
+                                    ) : (
+                                        rows.map((order) => (
+                                            <TableRow key={order.id} className="align-top">
+                                                <TableCell>
+                                                    <input
+                                                        type="checkbox"
+                                                        className="size-4 rounded border-input accent-primary"
+                                                        checked={selectedSet.has(Number(order.id))}
+                                                        onChange={(event) =>
+                                                            toggleRowSelection(Number(order.id), event.target.checked)
+                                                        }
+                                                        aria-label={`Pilih order #${order.id}`}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="font-medium whitespace-nowrap">{order.id}</TableCell>
+                                                <TableCell className="whitespace-nowrap text-muted-foreground">{displayValue(order.api_order_id)}</TableCell>
+                                                <TableCell className="whitespace-nowrap text-muted-foreground">{displayValue(order.api_name)}</TableCell>
+                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(order.created_at)}</TableCell>
+                                                <TableCell className="whitespace-nowrap text-muted-foreground">
+                                                    {order.username ?? (order.user_id ? `#${order.user_id}` : '-')}
+                                                </TableCell>
+                                                <TableCell className="text-muted-foreground">{displayValue(order.service_name ?? order.service)}</TableCell>
+                                                <TableCell className="min-w-[220px] max-w-[280px] align-top text-muted-foreground">
+                                                    <div className="flex items-start gap-1.5">
+                                                        <div
+                                                            className="max-w-[240px] break-all whitespace-normal"
+                                                            title={order.target ?? undefined}
+                                                        >
+                                                            {displayValue(order.target)}
+                                                        </div>
+                                                        {order.target && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                className="size-6 shrink-0"
+                                                                onClick={() => copyTarget(order)}
+                                                                title="Salin target"
+                                                                aria-label={`Salin target order #${order.id}`}
+                                                            >
+                                                                <Copy className="h-4 w-4" aria-hidden="true" />
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatInteger(order.quantity)}</TableCell>
+                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatRupiah(order.price)}</TableCell>
+                                                <TableCell className="text-center whitespace-nowrap">
+                                                    <StatusBadge status={order.status} />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => openDetail(order.id)}
+                                                            title="Detail"
+                                                            aria-label="Detail"
+                                                        >
+                                                            <Eye className="h-4 w-4" aria-hidden="true" />
+                                                            Detail
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="destructive"
+                                                            size="sm"
+                                                            onClick={() => handleDelete(order)}
+                                                            title="Hapus"
+                                                        >
+                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                                            Hapus
+                                                        </Button>
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+                                <Pagination links={links} />
+                                {orders?.total !== undefined && (
+                                    <span className="text-sm text-muted-foreground">Total data: {formatInteger(orders.total)}</span>
+                                )}
+                            </div>
+                        </TableLoadingOverlay>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <Dialog open={detailOpen} onOpenChange={handleDetailOpenChange}>
+                <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Detail Order #{detailId}</DialogTitle>
+                        <DialogDescription className="sr-only">Rincian data order #{detailId}.</DialogDescription>
+                    </DialogHeader>
+
+                    {detailLoading ? (
+                        <p className="text-sm text-muted-foreground">Memuat detail...</p>
+                    ) : detailError ? (
+                        <Alert variant="destructive">{detailError}</Alert>
+                    ) : detail?.order ? (
+                        <OrderDetailContent
+                            key={detail.order.id}
+                            order={detail.order}
+                            statuses={detail.statuses ?? []}
+                            inDialog
+                        />
+                    ) : null}
+                </DialogContent>
+            </Dialog>
+        </AdminLayout>
+    );
+}

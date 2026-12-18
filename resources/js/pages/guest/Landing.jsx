@@ -1,0 +1,482 @@
+import { Head, Link, usePage } from '@inertiajs/react';
+import {
+    ArrowRight,
+    BadgeCheck,
+    ChevronDown,
+    Headphones,
+    LayoutDashboard,
+    LifeBuoy,
+    LogIn,
+    Quote,
+    UserPlus,
+} from 'lucide-react';
+import { useState } from 'react';
+import { Avatar, AvatarFallback, AvatarImage } from '../../components/ui/avatar.jsx';
+import { Button } from '../../components/ui/button.jsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
+import { Separator } from '../../components/ui/separator.jsx';
+import { cn } from '../../lib/utils.js';
+import GuestLayout from '../../Layouts/GuestLayout.jsx';
+
+const IMAGE_EXTENSION = /\.(png|jpe?g|webp|gif|avif|svg)([?#].*)?$/i;
+
+function textOf(value) {
+    return typeof value === 'string' ? value.trim() : '';
+}
+
+function applyPlaceholders(text, siteTitle) {
+    return text
+        .replaceAll('{{ WEBSITE_TITLE }}', siteTitle)
+        .replaceAll('{{ DATE_NOW }}', String(new Date().getFullYear()));
+}
+
+/**
+ * Render nilai config sebagai teks polos: tag HTML dibuang (bukan
+ * di-inject), placeholder {{ WEBSITE_TITLE }}/{{ DATE_NOW }} ala
+ * landing lama tetap diganti.
+ */
+function toPlainText(value, siteTitle) {
+    if (value === null || value === undefined) {
+        return '';
+    }
+
+    return applyPlaceholders(String(value), siteTitle)
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(p|div|li|h[1-6])\s*>/gi, '\n\n')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/&quot;/gi, '"')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&amp;/gi, '&')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+function parseList(value) {
+    if (Array.isArray(value)) {
+        return value.map((item) => String(item ?? ''));
+    }
+
+    if (typeof value !== 'string' || value.trim() === '') {
+        return [];
+    }
+
+    try {
+        const parsed = JSON.parse(value);
+
+        if (Array.isArray(parsed)) {
+            return parsed.map((item) => String(item ?? ''));
+        }
+
+        if (typeof parsed === 'string' && parsed.trim() !== '') {
+            return [parsed];
+        }
+
+        return [];
+    } catch {
+        return [value];
+    }
+}
+
+function configNumber(value) {
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    const cleaned = String(value).trim().replace(/[.,\s]/g, '');
+
+    if (!/^\d+$/.test(cleaned)) {
+        return null;
+    }
+
+    const parsed = Number.parseInt(cleaned, 10);
+
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function resolveStat(configValue, statValue) {
+    const fromConfig = configNumber(configValue);
+
+    if (fromConfig !== null) {
+        return fromConfig;
+    }
+
+    const fromStats = configNumber(statValue);
+
+    return fromStats ?? 0;
+}
+
+function formatNumber(value) {
+    return Number(value ?? 0).toLocaleString('id-ID');
+}
+
+function normalizeHeaderImage(value) {
+    const src = textOf(value);
+
+    if (src === '' || /[\s"'<>\\]/.test(src) || /^(javascript|data|blob):/i.test(src)) {
+        return null;
+    }
+
+    if (/^https?:\/\//i.test(src)) {
+        try {
+            new URL(src);
+        } catch {
+            return null;
+        }
+
+        return IMAGE_EXTENSION.test(src) ? src : null;
+    }
+
+    if (src.startsWith('//')) {
+        return null;
+    }
+
+    if (!IMAGE_EXTENSION.test(src)) {
+        return null;
+    }
+
+    // Path relatif warisan CI (mis. assets/upload/...) disajikan dari root.
+    return src.startsWith('/') ? src : `/${src}`;
+}
+
+/**
+ * Halaman beranda publik — presentasi Tailwind + shadcn (pola wuzzuser)
+ * dengan identitas Flazpedia. Seluruh isi tetap berasal dari props yang
+ * sudah ada: shared `websiteConfig` + `auth` dan props halaman `stats`
+ * (LandingController). Angka statistik mengikuti pola CI: prefix literal
+ * `27.`/`9.` + nilai config `landing_total_*` bila terisi, selain itu
+ * nilai `stats` dari controller.
+ */
+export default function Landing(pageProps = {}) {
+    // Shared props dibaca via usePage(); fallback ke props komponen agar
+    // halaman tetap bisa dirender terisolasi tanpa provider Inertia.
+    let sharedProps = {};
+
+    try {
+        sharedProps = usePage().props ?? {};
+    } catch {
+        sharedProps = {};
+    }
+
+    const websiteConfig = pageProps.websiteConfig ?? sharedProps.websiteConfig ?? {};
+    const auth = pageProps.auth ?? sharedProps.auth;
+    const stats = pageProps.stats ?? sharedProps.stats ?? {};
+    const [imageFailed, setImageFailed] = useState(false);
+    const [openFaq, setOpenFaq] = useState(0);
+
+    const siteTitle = textOf(websiteConfig.title) || 'Flazpedia';
+    const landingTitle = textOf(websiteConfig.landing_title) || siteTitle;
+    const slogan = toPlainText(websiteConfig.landing_slogan_text, siteTitle);
+    const headerImage = normalizeHeaderImage(websiteConfig.landing_header_img);
+    const aboutImage = normalizeHeaderImage(websiteConfig.meta_tags_image);
+    const heroColorRaw = textOf(websiteConfig.landing_color_bg);
+    const heroColor = /^#[0-9a-fA-F]{6}$/.test(heroColorRaw) ? heroColorRaw : null;
+
+    const userConfigRaw = textOf(websiteConfig.landing_total_user);
+    const orderConfigRaw = textOf(websiteConfig.landing_total_order);
+    const userStatDisplay =
+        configNumber(userConfigRaw) !== null
+            ? `27.${userConfigRaw}+`
+            : `${formatNumber(stats.totalUser ?? stats.total_user ?? stats.users ?? 0)}+`;
+    const orderStatDisplay =
+        configNumber(orderConfigRaw) !== null
+            ? `9.${orderConfigRaw}+`
+            : `${formatNumber(stats.totalOrder ?? stats.total_order ?? stats.orders ?? 0)}+`;
+    const serviceStatDisplay = `${formatNumber(
+        resolveStat(
+            websiteConfig.landing_total_service,
+            stats.totalService ?? stats.total_service ?? stats.services,
+        ),
+    )}+`;
+
+    const aboutText = toPlainText(websiteConfig.landing_about_us, siteTitle);
+
+    const faqQuestions = parseList(websiteConfig.landing_faq_question);
+    const faqAnswers = parseList(websiteConfig.landing_faq_answer);
+    const faqItems = faqQuestions
+        .map((question, index) => ({
+            question: toPlainText(question, siteTitle),
+            answer: toPlainText(faqAnswers[index] ?? '', siteTitle),
+        }))
+        .filter((item) => item.question !== '');
+
+    const testimonials = [
+        {
+            quote: `“${siteTitle} yang luar biasa !!! , lebih baik dari yang dijelaskan!! Akan digunakan lagi dan lagi!!”`,
+            name: 'Bayu fahri',
+            role: 'Reseller sosmed',
+        },
+        {
+            quote: `“Melebihi hasil yang diharapkan. Sangat disarankan jika Anda ingin meningkatkan penayangan video Anda di media sosial apa pun. Pasti akan menggunakan ${siteTitle} lagi.”`,
+            name: 'Doni hamzah',
+            role: 'Content Creator',
+        },
+        {
+            quote: '“udah 3 tahun pakai web ini dan sangan berguna dan saya mendapatkan penghasilan lebih!!!”',
+            name: 'Robby sanjaya',
+            role: 'Reseller sosmed',
+        },
+    ];
+
+    const features = [
+        {
+            icon: BadgeCheck,
+            title: 'Layanan berkualitas',
+            description: `${siteTitle} sudah di percaya menjadi Pusat smm panel indonesia sejak 2018 - Sekarang. Dengan memberikan layanan smm panel termurah dan terbaik di Indonesia.`,
+        },
+        {
+            icon: Headphones,
+            title: 'Pelayanan Bantuan',
+            description: `${siteTitle} - Pusat smm panel indonesia selalu siap membantu Anda jika Anda mengalami kesulitan atau tidak mengerti terkait layanan yang kami sediakan.`,
+        },
+        {
+            icon: LifeBuoy,
+            title: 'Pelayanan Terbaik',
+            description: `${siteTitle} memberikan pelayanan terbaik dan mengutamakan kepuasan pelanggan kami.`,
+        },
+    ];
+
+    const isLoggedIn = Boolean(auth?.user);
+
+    return (
+        <GuestLayout>
+            <Head title={landingTitle} />
+
+            <div className="bg-background">
+                {/* Hero */}
+                <section className="relative overflow-hidden border-b bg-gradient-to-b from-primary/10 via-background to-background">
+                    <div
+                        className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-primary/20 blur-3xl"
+                        style={heroColor ? { backgroundColor: heroColor, opacity: 0.18 } : undefined}
+                        aria-hidden="true"
+                    />
+                    <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 py-16 md:grid-cols-2 md:py-24">
+                        <div className="space-y-5">
+                            <p className="text-sm font-medium uppercase tracking-widest text-primary">
+                                {landingTitle}
+                            </p>
+                            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl">
+                                Pusat Smm Panel Indonesia Termurah
+                            </h1>
+                            {slogan !== '' && (
+                                <p className="max-w-xl text-base text-muted-foreground">{slogan}</p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-3 pt-1">
+                                {isLoggedIn ? (
+                                    <Button asChild size="lg">
+                                        <Link href="/dashboard">
+                                            <LayoutDashboard />
+                                            Ke Dashboard
+                                        </Link>
+                                    </Button>
+                                ) : (
+                                    <>
+                                        <Button asChild size="lg">
+                                            <Link href="/login">
+                                                <LogIn />
+                                                Masuk
+                                            </Link>
+                                        </Button>
+                                        <Button asChild size="lg" variant="outline">
+                                            <Link href="/register">
+                                                <UserPlus />
+                                                Register
+                                            </Link>
+                                        </Button>
+                                    </>
+                                )}
+                                <Button asChild size="lg" variant="ghost">
+                                    <Link href="/services">
+                                        Lihat Layanan
+                                        <ArrowRight />
+                                    </Link>
+                                </Button>
+                            </div>
+                        </div>
+                        {headerImage && !imageFailed && (
+                            <div className="flex justify-center md:justify-end">
+                                <img
+                                    className="w-full max-w-sm rounded-2xl border bg-card p-4 shadow-lg md:max-w-md"
+                                    src={headerImage}
+                                    alt={`Ilustrasi ${siteTitle}`}
+                                    onError={() => setImageFailed(true)}
+                                />
+                            </div>
+                        )}
+                    </div>
+                </section>
+
+                {/* Statistik */}
+                <section className="mx-auto w-full max-w-7xl px-4 py-10">
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <Card className="shadow-sm">
+                            <CardContent className="p-5 text-center">
+                                <p className="text-2xl font-semibold tracking-tight text-primary">
+                                    {userStatDisplay}
+                                </p>
+                                <p className="mt-1 text-sm text-muted-foreground">Pengguna Aktif</p>
+                            </CardContent>
+                        </Card>
+                        <Card className="shadow-sm">
+                            <CardContent className="p-5 text-center">
+                                <p className="text-2xl font-semibold tracking-tight text-primary">
+                                    {orderStatDisplay}
+                                </p>
+                                <p className="mt-1 text-sm text-muted-foreground">Pesanan Dikerjakan</p>
+                            </CardContent>
+                        </Card>
+                        <Card className="shadow-sm">
+                            <CardContent className="p-5 text-center">
+                                <p className="text-2xl font-semibold tracking-tight text-primary">
+                                    {serviceStatDisplay}
+                                </p>
+                                <p className="mt-1 text-sm text-muted-foreground">Layanan Tersedia</p>
+                            </CardContent>
+                        </Card>
+                    </div>
+                </section>
+
+                {/* Tentang */}
+                <section className="mx-auto w-full max-w-7xl px-4 py-10">
+                    <div className="grid items-center gap-8 md:grid-cols-[minmax(0,320px)_1fr]">
+                        {aboutImage && (
+                            <img
+                                src={aboutImage}
+                                className="mx-auto w-full max-w-xs rounded-2xl border bg-card object-contain p-3 shadow-sm"
+                                alt={`Tentang ${siteTitle}`}
+                            />
+                        )}
+                        <div className="space-y-4">
+                            <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">{siteTitle}</h2>
+                            {aboutText !== '' && (
+                                <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                                    {aboutText}
+                                </p>
+                            )}
+                            <Button asChild>
+                                <Link href="/page/kontak">Kontak Kami</Link>
+                            </Button>
+                        </div>
+                    </div>
+                </section>
+
+                {/* Keunggulan */}
+                <section className="border-y bg-primary/5">
+                    <div className="mx-auto w-full max-w-7xl px-4 py-14">
+                        <h2 className="mx-auto max-w-2xl text-center text-2xl font-semibold tracking-tight md:text-3xl">
+                            Kenapa Harus {siteTitle} - Pusat Smm Panel Indonesia?
+                        </h2>
+                        <div className="mt-8 grid gap-4 md:grid-cols-3">
+                            {features.map((feature) => (
+                                <Card key={feature.title} className="shadow-sm">
+                                    <CardHeader>
+                                        <CardTitle className="flex items-center gap-2 text-base">
+                                            <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                                <feature.icon className="size-5" aria-hidden="true" />
+                                            </span>
+                                            {feature.title}
+                                        </CardTitle>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <p className="text-sm leading-relaxed text-muted-foreground">
+                                            {feature.description}
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+
+                {/* Testimoni */}
+                <section className="mx-auto w-full max-w-7xl px-4 py-14">
+                    <h2 className="text-center text-2xl font-semibold tracking-tight md:text-3xl">
+                        Apa Kata Mereka?
+                    </h2>
+                    <div className="mt-8 grid gap-4 md:grid-cols-3">
+                        {testimonials.map((item) => (
+                            <Card key={item.name} className="shadow-sm">
+                                <CardContent className="space-y-4 p-5">
+                                    <Quote className="size-6 text-primary/60" aria-hidden="true" />
+                                    <p className="text-sm leading-relaxed text-muted-foreground">{item.quote}</p>
+                                    <Separator />
+                                    <div className="flex items-center gap-3">
+                                        <Avatar>
+                                            <AvatarImage
+                                                src="/flaz/landing/images/pusat-smm-panel-termurah.webp"
+                                                alt={`Pusat Smm Panel Indonesia - ${item.name}`}
+                                            />
+                                            <AvatarFallback>{item.name.charAt(0).toUpperCase()}</AvatarFallback>
+                                        </Avatar>
+                                        <div>
+                                            <p className="text-sm font-semibold">{item.name}</p>
+                                            <p className="text-xs text-muted-foreground">{item.role}</p>
+                                        </div>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </div>
+                </section>
+
+                {/* FAQ */}
+                <section className="border-t bg-gradient-to-t from-primary/5 to-background">
+                    <div className="mx-auto w-full max-w-7xl px-4 py-14">
+                        <div className="grid gap-8 md:grid-cols-[minmax(0,320px)_1fr]">
+                            <div className="space-y-2">
+                                <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">Pertanyaan Umum</h2>
+                                <p className="text-sm text-muted-foreground">
+                                    Berikut telah kami rangkum beberapa pertanyaan yang sering ditanyakan client
+                                    terkait layanan kami.
+                                </p>
+                            </div>
+                            <div className="space-y-3">
+                                {faqItems.length > 0 ? (
+                                    faqItems.map((item, index) => {
+                                        const isOpen = openFaq === index;
+
+                                        return (
+                                            <Card key={`${item.question}-${index}`} className="shadow-sm">
+                                                <button
+                                                    type="button"
+                                                    className="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-3 text-left"
+                                                    aria-expanded={isOpen ? 'true' : 'false'}
+                                                    aria-controls={`faq-answer-${index}`}
+                                                    onClick={() => setOpenFaq(isOpen ? -1 : index)}
+                                                >
+                                                    <span className="text-sm font-medium">{item.question}</span>
+                                                    <ChevronDown
+                                                        className={cn(
+                                                            'size-4 shrink-0 text-muted-foreground transition-transform',
+                                                            isOpen && 'rotate-180',
+                                                        )}
+                                                        aria-hidden="true"
+                                                    />
+                                                </button>
+                                                {isOpen && item.answer !== '' && (
+                                                    <div
+                                                        id={`faq-answer-${index}`}
+                                                        className="border-t px-4 py-3 text-sm whitespace-pre-line text-muted-foreground"
+                                                    >
+                                                        {item.answer}
+                                                    </div>
+                                                )}
+                                            </Card>
+                                        );
+                                    })
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        Tidak ada pertanyaan dan jawaban yang tersedia saat ini.
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </GuestLayout>
+    );
+}

@@ -1,0 +1,19 @@
+/*
+ * theme-home.css — bundle CSS tema landing "/" (stack UserLayout + landing).
+ * Daftar lengkap sendiri (tanpa menggandakan): lima CSS app + flickity +
+ * landing, urutan lokal mengikuti daftar <link> /flaz lama persis
+ * (array_merge stack user lalu stack landing di Blade lama).
+ * DEVIASI: dua @import CDN select2 aslinya di tengah stack (di akhir stack
+ * user, sebelum flickity/landing); CSS mewajibkan @import eksternal di
+ * paling atas, jadi keduanya diletakkan di atas (urutan relatif keduanya
+ * tetap), lalu lokal mengikuti urutan asli.
+ */
+@import url('https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css');
+@import url('https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css');
+@import './theme/selfs/app/css/bootstrap.min.css';
+@import './theme/selfs/app/css/icons.min.css';
+@import './theme/selfs/app/libs/sweetalert2/sweetalert2.min.css';
+@import './theme/selfs/HoldOn.min.css';
+@import './theme/selfs/app/css/app.min.css';
+@import './theme/selfs/flickity.css';
+@import './theme/selfs/landing.css';

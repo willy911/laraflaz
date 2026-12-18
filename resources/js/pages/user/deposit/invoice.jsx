@@ -1,0 +1,342 @@
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Copy, Wallet } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import { Badge } from '../../../components/ui/badge.jsx';
+import { Button } from '../../../components/ui/button.jsx';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '../../../components/ui/dialog.jsx';
+import { Input } from '../../../components/ui/input.jsx';
+import { Label } from '../../../components/ui/label.jsx';
+import { Separator } from '../../../components/ui/separator.jsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
+import UserLayout from '../../../Layouts/UserLayout.jsx';
+import { formatRupiah } from '../../../lib/utils.js';
+
+function displayValue(value) {
+    if (value === null || value === undefined || value === '') {
+        return '-';
+    }
+
+    return value;
+}
+
+// Warna badge mengikuti Lib::status_deposit CI.
+const STATUS_VARIANTS = {
+    Pending: 'amber',
+    Success: 'green',
+    Canceled: 'red',
+};
+
+async function copyText(value) {
+    const text = String(value ?? '');
+
+    if (text === '') {
+        return false;
+    }
+
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+
+            return true;
+        }
+    } catch {
+        // Clipboard API bisa ditolak browser; jatuh ke textarea legacy.
+    }
+
+    const helper = document.createElement('textarea');
+    helper.value = text;
+    helper.setAttribute('readonly', 'readonly');
+    document.body.appendChild(helper);
+
+    try {
+        helper.select();
+
+        return document.execCommand('copy');
+    } catch {
+        return false;
+    } finally {
+        document.body.removeChild(helper);
+    }
+}
+
+export default function DepositInvoice({ deposit, redirect_url: redirectUrlProp, qrcode_url: qrcodeUrlProp }) {
+    const { websiteConfig, auth } = usePage().props;
+
+    const [showQr, setShowQr] = useState(false);
+
+    const { data, setData, post, processing, errors } = useForm({
+        password: '',
+    });
+
+    if (!deposit) {
+        return (
+            <UserLayout>
+                <Head title="Invoice Deposit" />
+                <Card>
+                    <CardContent className="py-10 text-center text-sm">
+                        Deposit tidak ditemukan.{' '}
+                        <Link href="/deposit/history" className="font-medium text-primary underline-offset-4 hover:underline">
+                            Kembali ke riwayat deposit
+                        </Link>
+                    </CardContent>
+                </Card>
+            </UserLayout>
+        );
+    }
+
+    const redirectUrl = deposit.redirect_url ?? redirectUrlProp ?? null;
+    const qrcodeUrl = deposit.qrcode_url ?? qrcodeUrlProp ?? null;
+    const method = deposit.method ?? null;
+    const isPending = deposit.status === 'Pending';
+    const siteTitle = websiteConfig?.title || 'Flazpedia';
+    const statusVariant = STATUS_VARIANTS[deposit.status] ?? 'secondary';
+
+    const submitCancel = (event) => {
+        event.preventDefault();
+        post(`/deposit/${deposit.id}/cancel`);
+    };
+
+    const copyValue = async (value) => {
+        const text = String(value ?? '');
+
+        if (text === '') {
+            toast.error('Gagal!', { description: 'Tidak ada data untuk disalin.' });
+
+            return;
+        }
+
+        const copied = await copyText(text);
+
+        if (copied) {
+            toast.success('Berhasil!', { description: 'Data berhasil disalin.' });
+        } else {
+            toast.error('Gagal!', { description: 'Gagal menyalin ke clipboard.' });
+        }
+    };
+
+    return (
+        <UserLayout>
+            <Head title={`Invoice Deposit #${deposit.id}`} />
+
+            <div className="space-y-6">
+                <Card>
+                    <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="space-y-1">
+                            <CardTitle className="text-2xl font-bold text-primary">{siteTitle}</CardTitle>
+                            <CardDescription>Invoice deposit</CardDescription>
+                        </div>
+                        <div className="space-y-1 sm:text-right">
+                            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">Invoice</p>
+                            <p className="text-sm">No : #{deposit.id}</p>
+                            <p className="text-sm text-muted-foreground">{displayValue(deposit.created_at)}</p>
+                            <p className="text-xl font-semibold text-emerald-600">{formatRupiah(deposit.amount)}</p>
+                            <div id="status-deposit" className="pt-1">
+                                <Badge variant={statusVariant} className="uppercase">
+                                    {String(displayValue(deposit.status)).toUpperCase()}
+                                </Badge>
+                            </div>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                        <Separator />
+
+                        <div className="grid gap-4 sm:grid-cols-3">
+                            <div className="space-y-1">
+                                <p className="text-sm font-medium">Dari</p>
+                                <p className="text-sm text-muted-foreground">Admin {siteTitle}</p>
+                                <p className="text-sm">{siteTitle}</p>
+                            </div>
+                            <div className="space-y-1">
+                                <p className="text-sm font-medium">Kepada</p>
+                                <p className="text-sm text-muted-foreground">{displayValue(auth?.user?.full_name)}</p>
+                                <p className="text-sm">{displayValue(auth?.user?.email)}</p>
+                            </div>
+                            <div className="rounded-lg border bg-muted/30 p-4 text-center">
+                                <p className="text-sm font-medium">Metode Pembayaran</p>
+                                <Wallet className="mx-auto my-2 size-8 text-primary" aria-hidden="true" />
+                                <p className="text-sm font-semibold">{displayValue(method?.name)}</p>
+
+                                {qrcodeUrl && (
+                                    <>
+                                        <p className="mt-3 text-xs text-muted-foreground">SCAN QRIS INI :</p>
+                                        <button
+                                            type="button"
+                                            className="mt-1 mx-auto block cursor-pointer"
+                                            onClick={() => setShowQr(true)}
+                                            aria-label={`Perbesar QR pembayaran deposit ${deposit.id}`}
+                                        >
+                                            <img
+                                                src={qrcodeUrl}
+                                                className="mx-auto w-full max-w-[304px] rounded-md border"
+                                                alt={`QR pembayaran deposit ${deposit.id}`}
+                                                width="304"
+                                                height="236"
+                                            />
+                                        </button>
+                                    </>
+                                )}
+
+                                {redirectUrl && (
+                                    <Button asChild className="mt-3">
+                                        <a href={redirectUrl} target="_blank" rel="noopener noreferrer">
+                                            <Wallet className="size-4" aria-hidden="true" />
+                                            Bayar Sekarang
+                                        </a>
+                                    </Button>
+                                )}
+
+                                <p className="mt-3 flex flex-wrap items-center justify-center gap-1 text-xs break-all">
+                                    Reference: {displayValue(deposit.reference)}
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="secondary"
+                                        className="size-6"
+                                        aria-label="Salin reference"
+                                        onClick={() => copyValue(deposit.reference)}
+                                    >
+                                        <Copy className="size-3" aria-hidden="true" />
+                                    </Button>
+                                </p>
+                                <p className="flex flex-wrap items-center justify-center gap-1 text-xs">
+                                    Jumlah: {formatRupiah(deposit.amount)}
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="secondary"
+                                        className="size-6"
+                                        aria-label="Salin jumlah"
+                                        onClick={() => copyValue(deposit.amount)}
+                                    >
+                                        <Copy className="size-3" aria-hidden="true" />
+                                    </Button>
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>ID</TableHead>
+                                        <TableHead>Jumlah</TableHead>
+                                        <TableHead>Saldo Didapat</TableHead>
+                                        <TableHead className="text-right">Total</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    <TableRow>
+                                        <TableCell className="font-medium">{deposit.id}</TableCell>
+                                        <TableCell>{formatRupiah(deposit.amount)}</TableCell>
+                                        <TableCell>{formatRupiah(deposit.balance)}</TableCell>
+                                        <TableCell className="text-right">{formatRupiah(deposit.amount)}</TableCell>
+                                    </TableRow>
+                                </TableBody>
+                            </Table>
+                        </div>
+
+                        <div className="flex flex-col gap-4 border-t pt-4 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="space-y-1">
+                                <Badge variant="secondary">{siteTitle}</Badge>
+                                <p className="pt-2 text-sm font-medium">Catatan:</p>
+                                <p className="text-sm whitespace-pre-line text-muted-foreground">
+                                    {method?.description ? `${method.description}.` : '-'}
+                                </p>
+                            </div>
+                            <div className="w-full space-y-1 text-sm sm:max-w-xs">
+                                <div className="flex items-center justify-between gap-4">
+                                    <span className="text-muted-foreground">Sub Total :</span>
+                                    <span>{formatRupiah(deposit.amount)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4 text-base font-semibold">
+                                    <span>Jumlah yang harus dibayar :</span>
+                                    <span>{formatRupiah(deposit.amount)}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <Separator />
+
+                        <p className="text-center text-sm text-muted-foreground">Terima kasih.</p>
+                    </CardContent>
+                </Card>
+
+                {isPending && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="text-base">Batalkan Deposit</CardTitle>
+                            <CardDescription>
+                                Masukkan password akun Anda untuk membatalkan permintaan deposit Pending ini.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <form method="post" onSubmit={submitCancel} className="space-y-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="cancel-password" isRequired>
+                                        Password
+                                    </Label>
+                                    <Input
+                                        type="password"
+                                        id="cancel-password"
+                                        name="password"
+                                        value={data.password}
+                                        onChange={(event) => setData('password', event.target.value)}
+                                        autoComplete="current-password"
+                                    />
+                                    {errors.password && (
+                                        <p className="text-sm text-destructive">{errors.password}</p>
+                                    )}
+                                    {errors.deposit && (
+                                        <p className="text-sm text-destructive">{errors.deposit}</p>
+                                    )}
+                                </div>
+
+                                <div className="flex flex-wrap justify-end gap-2">
+                                    <Button
+                                        type="reset"
+                                        variant="destructive"
+                                        onClick={() => setData('password', '')}
+                                    >
+                                        Reset
+                                    </Button>
+                                    <Button type="submit" variant="destructive" disabled={processing}>
+                                        {processing ? 'Mohon Tunggu...' : 'Batalkan Deposit'}
+                                    </Button>
+                                </div>
+                            </form>
+                        </CardContent>
+                    </Card>
+                )}
+
+                <Button asChild variant="link" className="h-auto p-0">
+                    <Link href="/deposit/history">Lihat riwayat deposit</Link>
+                </Button>
+            </div>
+
+            {qrcodeUrl && (
+                <Dialog open={showQr} onOpenChange={setShowQr}>
+                    <DialogContent className="sm:max-w-md">
+                        <DialogHeader>
+                            <DialogTitle>QRIS Pembayaran</DialogTitle>
+                            <DialogDescription>
+                                Scan QRIS berikut untuk menyelesaikan pembayaran deposit #{deposit.id}.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="flex justify-center">
+                            <img src={qrcodeUrl} alt="QRIS" className="max-h-[70vh] w-auto rounded-lg border" />
+                        </div>
+                    </DialogContent>
+                </Dialog>
+            )}
+        </UserLayout>
+    );
+}

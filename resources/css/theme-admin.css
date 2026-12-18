@@ -1,0 +1,21 @@
+/*
+ * theme-admin.css — bundle CSS tema area admin (stack AdminLayout).
+ * Urutan lokal mengikuti daftar <link> /flaz lama di app.blade.php persis:
+ * codemirror, select2 (plugins), vertical-timeline, vertical/bootstrap,
+ * vertical/icons, flag-icon, vertical/style.
+ * DEVIASI: tiga @import CDN aslinya tersebar di tengah/akhir stack
+ * (summernote setelah codemirror, dropify setelah summernote, morris
+ * paling akhir); CSS mewajibkan @import eksternal di paling atas sebelum
+ * rule lain, jadi ketiganya diletakkan di atas dengan urutan relatif yang
+ * sama (summernote, dropify, morris), lalu lokal mengikuti urutan asli.
+ */
+@import url('https://cdn.jsdelivr.net/npm/summernote@0.8.18/dist/summernote-bs4.min.css');
+@import url('https://cdnjs.cloudflare.com/ajax/libs/Dropify/0.2.2/css/dropify.min.css');
+@import url('https://cdnjs.cloudflare.com/ajax/libs/morris.js/0.5.1/morris.css');
+@import './theme/admin/plugins/code-mirror/codemirror.css';
+@import './theme/admin/plugins/select2/select2.min.css';
+@import './theme/admin/plugins/vertical-timeline/vertical-timeline.css';
+@import './theme/admin/vertical/bootstrap.min.css';
+@import './theme/admin/vertical/icons.css';
+@import './theme/admin/vertical/flag-icon.min.css';
+@import './theme/admin/vertical/style.css';
