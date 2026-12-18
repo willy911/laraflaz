@@ -16,7 +16,6 @@ import {
     RotateCcw,
     ShoppingBag,
     ShoppingCart,
-    Star,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -183,6 +182,8 @@ const PLATFORM_FILTERS = [
     { keyword: 'telegram', label: 'Telegram', icon: AtSign },
     { keyword: '', label: 'Semua', icon: ListOrdered },
 ];
+
+const FAVORITES_CATEGORY = '__favorites__';
 
 function ErrorText({ children }) {
     if (!children) {
@@ -418,23 +419,19 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const [categoryName, setCategoryName] = useState(preselectedService?.category_name ?? '');
     const [platformKeyword, setPlatformKeyword] = useState('');
-    const [favoritesOnly, setFavoritesOnly] = useState(false);
     const [showTargetModal, setShowTargetModal] = useState(false);
 
-    // Saat filter Favorit aktif, seluruh turunan filter (kategori, layanan,
-    // dan pencarian ID/nama) hanya memakai layanan favorit milik user.
     const favoriteServices = services.filter((service) => Boolean(service.is_favorite));
-    const servicesForFilters = favoritesOnly ? favoriteServices : services;
-    const hasNoFavorites = favoritesOnly && favoriteServices.length === 0;
+    const hasNoFavorites = favoriteServices.length === 0;
 
-    const categories = [...new Set(servicesForFilters.map((service) => service.category_name).filter(Boolean))];
+    const categories = [...new Set(services.map((service) => service.category_name).filter(Boolean))];
 
     // Platform yang aktif menyaring daftar kategori (bukan hanya daftar
     // layanan), meniru tombol group platform di wuzzuser.
     const platformCategories = platformKeyword
         ? [
               ...new Set(
-                  servicesForFilters
+                  services
                       .filter((service) =>
                           String(service.category_name ?? '')
                               .toLowerCase()
@@ -446,17 +443,27 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
           ]
         : categories;
 
-    const visibleServices = servicesForFilters.filter((service) => {
-        const matchCategory = !categoryName || service.category_name === categoryName;
+    const isFavoritesCategory = categoryName === FAVORITES_CATEGORY;
+
+    const visibleServices = services.filter((service) => {
+        const matchCategory =
+            !categoryName || isFavoritesCategory ? true : service.category_name === categoryName;
+        const matchFavorite = !isFavoritesCategory || Boolean(service.is_favorite);
         const matchPlatform =
             !platformKeyword || String(service.category_name ?? '').toLowerCase().includes(platformKeyword);
 
-        return matchCategory && matchPlatform;
+        return matchCategory && matchFavorite && matchPlatform;
     });
 
-    const categoryOptions = platformCategories.map((category) => ({ value: category, label: category }));
+    const categoryOptions = [
+        {
+            value: FAVORITES_CATEGORY,
+            label: favoriteServices.length > 0 ? `Favorit (${favoriteServices.length})` : 'Favorit',
+        },
+        ...platformCategories.map((category) => ({ value: category, label: category })),
+    ];
 
-    const searchServiceOptions = servicesForFilters.map((service) => ({
+    const searchServiceOptions = services.map((service) => ({
         value: String(service.id),
         label: `#${service.id} · ${service.category_name ?? 'Tanpa kategori'} · ${service.name}`,
     }));
@@ -487,7 +494,13 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
     });
 
     const applyService = (service) => {
-        setCategoryName(service?.category_name ?? '');
+        // Bila memilih layanan dari daftar Favorit, pertahankan kategori
+        // Favorit agar daftar layanan tetap berisi favorit user.
+        setCategoryName(
+            isFavoritesCategory && Boolean(service?.is_favorite)
+                ? FAVORITES_CATEGORY
+                : (service?.category_name ?? ''),
+        );
         setData((current) => ({
             ...current,
             ...emptyServiceFields(service ? String(service.id) : '', initialQuantityFor(service)),
@@ -518,12 +531,6 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const pickPlatform = (keyword) => {
         setPlatformKeyword(keyword);
-        setCategoryName('');
-        setData((current) => ({ ...current, ...emptyServiceFields('', '') }));
-    };
-
-    const toggleFavoritesOnly = () => {
-        setFavoritesOnly((current) => !current);
         setCategoryName('');
         setData((current) => ({ ...current, ...emptyServiceFields('', '') }));
     };
@@ -634,31 +641,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                                     </Button>
                                                 );
                                             })}
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant={favoritesOnly ? 'default' : 'outline'}
-                                                className="w-full justify-start"
-                                                aria-pressed={favoritesOnly}
-                                                onClick={toggleFavoritesOnly}
-                                            >
-                                                <Star
-                                                    className={cn(favoritesOnly && 'fill-current')}
-                                                    aria-hidden="true"
-                                                />
-                                                Favorit
-                                            </Button>
                                         </div>
-                                        {hasNoFavorites && (
-                                            <p className="text-xs text-muted-foreground">
-                                                Belum ada layanan favorit. Tandai layanan dengan ikon bintang di
-                                                halaman{' '}
-                                                <Link href="/services" className="text-primary underline">
-                                                    Harga
-                                                </Link>
-                                                .
-                                            </p>
-                                        )}
                                     </div>
 
                                     <div className="space-y-2">
@@ -686,16 +669,20 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                             options={categoryOptions}
                                             value={categoryName}
                                             onChange={pickCategory}
-                                            placeholder={
-                                                hasNoFavorites ? 'Tidak ada layanan favorit' : 'Pilih kategori'
-                                            }
+                                            placeholder="Pilih kategori"
                                             searchPlaceholder="Cari kategori..."
-                                            emptyText={
-                                                hasNoFavorites
-                                                    ? 'Belum ada layanan favorit.'
-                                                    : 'Tidak ada data ditemukan.'
-                                            }
+                                            emptyText="Tidak ada data ditemukan."
                                         />
+                                        {isFavoritesCategory && hasNoFavorites && (
+                                            <p className="text-xs text-muted-foreground">
+                                                Belum ada layanan favorit. Tandai layanan dengan ikon bintang di
+                                                halaman{' '}
+                                                <Link href="/services" className="text-primary underline">
+                                                    Harga
+                                                </Link>
+                                                .
+                                            </p>
+                                        )}
                                     </div>
 
                                     <div className="space-y-2">
@@ -719,7 +706,11 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
                                                     : 'Pilih kategori dahulu...'
                                             }
                                             searchPlaceholder="Cari layanan..."
-                                            emptyText="Tidak ada data ditemukan."
+                                            emptyText={
+                                                isFavoritesCategory && hasNoFavorites
+                                                    ? 'Belum ada layanan favorit.'
+                                                    : 'Tidak ada data ditemukan.'
+                                            }
                                         />
                                         <ErrorText>{errors.service_id}</ErrorText>
                                     </div>
