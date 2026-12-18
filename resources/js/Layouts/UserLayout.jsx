@@ -700,7 +700,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                         desktopSidebarOpen && 'md:rounded-tl-[32px] md:rounded-bl-[32px]',
                     )}
                 >
-                    <header className="sticky top-3 z-30 flex h-14 items-center gap-3 rounded-2xl border bg-background/95 px-3 shadow-sm backdrop-blur md:top-4 md:px-4">
+                    <header className="sticky top-3 z-30 flex h-14 items-center gap-3 rounded-2xl bg-transparent md:top-4">
                         <Button
                             variant="outline"
                             className="h-9 gap-2 rounded-xl px-3 md:hidden"
@@ -736,7 +736,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                         </div>
                     </header>
 
-                    <main className="flex-1 px-1 py-4 md:py-6">
+                    <main className="flex-1 py-4 md:py-6">
                         <div className="w-full">{children}</div>
                     </main>
                 </div>
