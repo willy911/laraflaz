@@ -298,6 +298,7 @@ function BannerCarousel({ banners }) {
 
 function ServiceCard({ service }) {
     const serviceId = service?.id ?? service?.service_id;
+    const averageTime = String(service?.average_time ?? service?.time ?? '').trim();
 
     return (
         <Link
@@ -322,9 +323,9 @@ function ServiceCard({ service }) {
                         <Badge variant="outline" className="rounded-sm text-[10px]">
                             {service?.type || 'Default'}
                         </Badge>
-                        {String(service?.time ?? '').trim() !== '' && (
+                        {averageTime !== '' && (
                             <Badge variant="blue" className="rounded-sm text-[10px]">
-                                {service.time}
+                                {averageTime}
                             </Badge>
                         )}
                         {service?.is_refill && (

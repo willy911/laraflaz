@@ -4,6 +4,7 @@ namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Support\LegacyText;
+use App\Support\ServiceAverage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -36,7 +37,10 @@ use Inertia\Response as InertiaResponse;
  *    marquee dashboard ala wuzzuser; hanya username + nama layanan
  *    (tanpa target/id/field sensitif).
  *  - recomended & top diperkaya field layanan publik (price, type,
- *    time, is_refill, is_cancel, min, max) untuk kartu layanan.
+ *    time, average_time, is_refill, is_cancel, min, max) untuk kartu
+ *    layanan. `time` tetap nilai mentah service.time; `average_time`
+ *    memakai service_stats_cache.average_time_text bila terisi dengan
+ *    fallback ke service.time (lihat App\Support\ServiceAverage).
  *
  * Keamanan: hanya field aman yang dikirim. password/pin/api_key/token
  * dan field sensitif lain tidak pernah disertakan; saldo/widget
@@ -80,6 +84,7 @@ class DashboardController extends Controller
             ],
             'recomended' => DB::table('service_recommended')
                 ->join('service', 'service.id', '=', 'service_recommended.service_id')
+                ->leftJoin('service_stats_cache', 'service_stats_cache.service_id', '=', 'service.id')
                 ->where('service.status', 1)
                 ->orderBy('service.name')
                 ->limit(50)
@@ -89,6 +94,7 @@ class DashboardController extends Controller
                     'service.price',
                     'service.type',
                     'service.time',
+                    'service_stats_cache.average_time_text',
                     'service.is_refill',
                     'service.is_cancel',
                     'service.min',
@@ -101,6 +107,7 @@ class DashboardController extends Controller
                     'price' => (float) ($row->price ?? 0),
                     'type' => $row->type !== null ? (string) $row->type : 'Default',
                     'time' => $row->time !== null ? (string) $row->time : '',
+                    'average_time' => ServiceAverage::resolve($row->average_time_text ?? null, $row->time ?? null),
                     'is_refill' => (bool) $row->is_refill,
                     'is_cancel' => (bool) $row->is_cancel,
                     'min' => (int) ($row->min ?? 0),
@@ -109,6 +116,7 @@ class DashboardController extends Controller
                 ->all(),
             'top' => DB::table('service')
                 ->rightJoin('order_list', 'order_list.service_id', '=', 'service.id')
+                ->leftJoin('service_stats_cache', 'service_stats_cache.service_id', '=', 'service.id')
                 ->where('service.status', 1)
                 ->whereMonth('order_list.created_at', $now->month)
                 ->whereYear('order_list.created_at', $now->year)
@@ -118,6 +126,7 @@ class DashboardController extends Controller
                     'service.price',
                     'service.type',
                     'service.time',
+                    'service_stats_cache.average_time_text',
                     'service.is_refill',
                     'service.is_cancel',
                     'service.min',
@@ -131,6 +140,7 @@ class DashboardController extends Controller
                     'service.price',
                     'service.type',
                     'service.time',
+                    'service_stats_cache.average_time_text',
                     'service.is_refill',
                     'service.is_cancel',
                     'service.min',
@@ -145,6 +155,7 @@ class DashboardController extends Controller
                     'price' => (float) ($row->price ?? 0),
                     'type' => $row->type !== null ? (string) $row->type : 'Default',
                     'time' => $row->time !== null ? (string) $row->time : '',
+                    'average_time' => ServiceAverage::resolve($row->average_time_text ?? null, $row->time ?? null),
                     'is_refill' => (bool) $row->is_refill,
                     'is_cancel' => (bool) $row->is_cancel,
                     'min' => (int) ($row->min ?? 0),

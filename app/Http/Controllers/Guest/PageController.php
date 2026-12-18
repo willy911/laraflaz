@@ -11,6 +11,7 @@ use App\Models\ServiceFavorit;
 use App\Models\ServiceStatsCache;
 use App\Models\WebsiteConfig;
 use App\Support\LegacyText;
+use App\Support\ServiceAverage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -118,9 +119,7 @@ class PageController extends Controller
                 'type' => $service->type,
                 'is_refill' => (bool) $service->is_refill,
                 'is_cancel' => (bool) $service->is_cancel,
-                'average_time' => $cache && $cache->average_time_text !== ''
-                    ? $cache->average_time_text
-                    : $service->time,
+                'average_time' => ServiceAverage::resolve($cache?->average_time_text, $service->time),
                 'stats' => $this->serviceStats($cache),
                 'recent_success' => $this->recentSuccess($cache),
             ],
@@ -205,9 +204,7 @@ class PageController extends Controller
             'max' => (int) $service->max,
             'type' => $service->type,
             'is_refill' => (bool) $service->is_refill,
-            'average_time' => $service->average_time_text !== null && $service->average_time_text !== ''
-                ? $service->average_time_text
-                : $service->time,
+            'average_time' => ServiceAverage::resolve($service->average_time_text, $service->time),
             'is_favorite' => isset($favoriteLookup[(int) $service->id]),
         ]);
 

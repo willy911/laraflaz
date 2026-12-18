@@ -9,6 +9,7 @@ use App\Models\ServiceCategory;
 use App\Models\ServiceFavorit;
 use App\Models\ServiceStatsCache;
 use App\Services\Pricing\CustomPriceCalculator;
+use App\Support\ServiceAverage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -641,11 +642,7 @@ class LegacyServiceAjaxController extends Controller
     {
         $cache = $this->statsCache($service->id);
 
-        if ($cache && ! empty($cache->average_time_text)) {
-            return (string) $cache->average_time_text;
-        }
-
-        return (string) ($service->time ?? '');
+        return ServiceAverage::resolve($cache?->average_time_text, $service->time ?? '');
     }
 
     /**

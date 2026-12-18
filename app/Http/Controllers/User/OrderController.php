@@ -7,6 +7,7 @@ use App\Models\Service;
 use App\Models\ServiceFavorit;
 use App\Services\Order\OrderPlacementException;
 use App\Services\Order\OrderPlacementService;
+use App\Support\ServiceAverage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -227,9 +228,7 @@ class OrderController extends Controller
                 'time' => (string) ($service->time ?? ''),
                 // Waktu rata-rata dari cache statistik (paritas /price-list);
                 // fallback ke kolom `time` bila cache belum ada.
-                'average_time' => $service->average_time_text !== null && $service->average_time_text !== ''
-                    ? (string) $service->average_time_text
-                    : (string) ($service->time ?? ''),
+                'average_time' => ServiceAverage::resolve($service->average_time_text, $service->time),
                 'description' => (string) ($service->description ?? ''),
                 'is_refill' => $service->is_refill === null ? '' : (string) $service->is_refill,
                 'is_cancel' => $service->is_cancel === null ? '' : (string) $service->is_cancel,

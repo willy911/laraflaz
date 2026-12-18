@@ -113,6 +113,8 @@ class UserDashboardTest extends TestCase
             $this->assertArrayHasKey('is_cancel', $item);
             $this->assertIsNumeric($item['price']);
             $this->assertIsString($item['type']);
+            $this->assertArrayHasKey('average_time', $item);
+            $this->assertIsString($item['average_time']);
             $this->assertIsBool($item['is_refill']);
             $this->assertIsBool($item['is_cancel']);
             $this->assertSame(
@@ -150,9 +152,69 @@ class UserDashboardTest extends TestCase
             $this->assertIsNumeric($item['rupiah']);
             $this->assertIsNumeric($item['price']);
             $this->assertIsString($item['type']);
+            $this->assertArrayHasKey('average_time', $item);
+            $this->assertIsString($item['average_time']);
             $this->assertIsBool($item['is_refill']);
             $this->assertIsBool($item['is_cancel']);
         }
+    }
+
+    public function test_recomended_and_top_average_time_prefer_stats_cache(): void
+    {
+        $props = $this->dashboardProps();
+
+        $this->assertArrayHasKey('recomended', $props);
+        foreach ($props['recomended'] as $item) {
+            $this->assertArrayHasKey('average_time', $item);
+            $this->assertIsString($item['average_time']);
+
+            $serviceId = (int) $item['service_id'];
+            $serviceTime = DB::table('service')->where('id', $serviceId)->value('time');
+            $cachedAverage = DB::table('service_stats_cache')
+                ->where('service_id', $serviceId)
+                ->value('average_time_text');
+
+            $this->assertSame(
+                $this->expectedAverageTime($cachedAverage, $serviceTime),
+                $item['average_time'],
+                "Recomended service {$serviceId} average_time mismatch."
+            );
+        }
+
+        $this->assertArrayHasKey('top', $props);
+        if ($props['top'] === []) {
+            $this->markTestSkipped('fp_test_dev has no top services this month.');
+        }
+
+        $cachedCount = 0;
+        foreach ($props['top'] as $item) {
+            $this->assertArrayHasKey('average_time', $item);
+            $this->assertIsString($item['average_time']);
+
+            $serviceId = (int) $item['id'];
+            $serviceTime = DB::table('service')->where('id', $serviceId)->value('time');
+            $cachedAverage = DB::table('service_stats_cache')
+                ->where('service_id', $serviceId)
+                ->value('average_time_text');
+
+            $this->assertSame(
+                $this->expectedAverageTime($cachedAverage, $serviceTime),
+                $item['average_time'],
+                "Top service {$serviceId} average_time mismatch."
+            );
+
+            if (is_scalar($cachedAverage) && trim((string) $cachedAverage) !== '') {
+                $cachedCount++;
+                $this->assertSame(trim((string) $cachedAverage), $item['average_time']);
+                $this->assertNotSame('New Service', $item['average_time']);
+            }
+        }
+
+        $this->assertGreaterThan(
+            0,
+            $cachedCount,
+            'Expected at least one top service with a non-empty average_time_text cache.'
+        );
     }
 
     public function test_last_orders_only_expose_user_and_service_strings(): void
@@ -248,6 +310,22 @@ class UserDashboardTest extends TestCase
         }
 
         return $props;
+    }
+
+    /**
+     * Harapan average_time: cache stats non-empty (ter-trim) menang,
+     * selain itu fallback ke service.time mentah.
+     */
+    private function expectedAverageTime(mixed $cachedAverage, mixed $serviceTime): string
+    {
+        if (is_scalar($cachedAverage)) {
+            $trimmed = trim((string) $cachedAverage);
+            if ($trimmed !== '') {
+                return $trimmed;
+            }
+        }
+
+        return is_scalar($serviceTime) ? (string) $serviceTime : '';
     }
 
     /**
