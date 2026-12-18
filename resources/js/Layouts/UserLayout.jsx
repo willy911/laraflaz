@@ -696,8 +696,8 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
 
                 <div
                     className={cn(
-                        'flex min-h-screen min-w-0 flex-1 flex-col bg-muted/30 px-3 pt-3 pb-4 dark:bg-background md:px-4 md:pt-4',
-                        desktopSidebarOpen && 'md:rounded-tl-[32px]',
+                        'flex min-h-screen min-w-0 flex-1 flex-col bg-muted px-3 pt-3 pb-4 dark:bg-background md:sticky md:top-0 md:h-screen md:overflow-y-auto md:px-4 md:pt-4',
+                        desktopSidebarOpen && 'md:rounded-tl-[32px] md:rounded-bl-[32px]',
                     )}
                 >
                     <header className="sticky top-3 z-30 flex h-14 items-center gap-3 rounded-2xl border bg-background/95 px-3 shadow-sm backdrop-blur md:top-4 md:px-4">
