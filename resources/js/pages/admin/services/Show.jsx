@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -50,6 +51,7 @@ function yesNo(value) {
 }
 
 export function ServiceDetailContent({ service, orderStats = {}, inDialog = false }) {
+    const confirm = useConfirm();
     const basePath = `/admin/service/${service?.id}`;
 
     const rows = [
@@ -78,15 +80,29 @@ export function ServiceDetailContent({ service, orderStats = {}, inDialog = fals
     ];
 
     const toggleStatus = () => {
-        if (window.confirm(`Ubah status layanan ${service?.name}?`)) {
-            router.post(`${basePath}/status`, {}, { preserveScroll: true });
-        }
+        const isCurrentlyActive = Number(service?.status) === 1;
+
+        confirm({
+            title: isCurrentlyActive ? 'Nonaktifkan Layanan' : 'Aktifkan Layanan',
+            description: `Ubah status layanan ${service?.name}?`,
+            confirmLabel: isCurrentlyActive ? 'Nonaktifkan' : 'Aktifkan',
+            confirmVariant: isCurrentlyActive ? 'destructive' : 'default',
+            onConfirm: () => {
+                router.post(`${basePath}/status`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const destroy = () => {
-        if (window.confirm(`Hapus layanan ${service?.name}? Tindakan ini tidak dapat dibatalkan.`)) {
-            router.delete(basePath);
-        }
+        confirm({
+            title: 'Hapus Layanan',
+            description: `Hapus layanan ${service?.name}? Tindakan ini tidak dapat dibatalkan.`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(basePath);
+            },
+        });
     };
 
     return (

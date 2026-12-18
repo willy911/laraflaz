@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Image as ImageIcon, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -73,6 +74,7 @@ function Pagination({ links }) {
 
 export default function BannersIndex({ banners, filters = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/banner').split('?')[0];
     const rows = banners?.data ?? [];
     const links = banners?.links ?? [];
@@ -83,9 +85,15 @@ export default function BannersIndex({ banners, filters = {} }) {
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const destroy = (banner) => {
-        if (window.confirm(`Hapus banner #${banner.id}?`)) {
-            router.delete(`${basePath}/${banner.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Banner',
+            description: `Hapus banner #${banner.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${banner.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

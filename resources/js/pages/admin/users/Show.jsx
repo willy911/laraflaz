@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, KeyRound, Pencil, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -50,6 +51,7 @@ function yesNo(value) {
 }
 
 export function UserDetailContent({ user, totalOrder = {}, apiKeySet = false, inDialog = false }) {
+    const confirm = useConfirm();
     const basePath = `/admin/user/${user?.id}`;
 
     const rows = [
@@ -69,27 +71,55 @@ export function UserDetailContent({ user, totalOrder = {}, apiKeySet = false, in
     ];
 
     const toggleStatus = () => {
-        if (window.confirm(`Ubah status user ${user?.username}?`)) {
-            router.post(`${basePath}/status`, {}, { preserveScroll: true });
-        }
+        const isCurrentlyActive = Number(user?.status) === 1;
+
+        confirm({
+            title: isCurrentlyActive ? 'Nonaktifkan Pengguna' : 'Aktifkan Pengguna',
+            description: `Ubah status user ${user?.username}?`,
+            confirmLabel: isCurrentlyActive ? 'Nonaktifkan' : 'Aktifkan',
+            confirmVariant: isCurrentlyActive ? 'destructive' : 'default',
+            onConfirm: () => {
+                router.post(`${basePath}/status`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const toggleVerif = () => {
-        if (window.confirm(`Ubah status verifikasi user ${user?.username}?`)) {
-            router.post(`${basePath}/verif`, {}, { preserveScroll: true });
-        }
+        const isCurrentlyVerified = Number(user?.is_verif) === 1;
+
+        confirm({
+            title: isCurrentlyVerified ? 'Nonaktifkan Verifikasi' : 'Aktifkan Verifikasi',
+            description: `Ubah status verifikasi user ${user?.username}?`,
+            confirmLabel: isCurrentlyVerified ? 'Nonaktifkan' : 'Aktifkan',
+            confirmVariant: isCurrentlyVerified ? 'destructive' : 'default',
+            onConfirm: () => {
+                router.post(`${basePath}/verif`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const generateApiKey = () => {
-        if (window.confirm(`Buat ulang API key user ${user?.username}? Key lama langsung tidak berlaku.`)) {
-            router.post(`${basePath}/generate-api-key`, {}, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Buat Ulang API Key',
+            description: `Buat ulang API key user ${user?.username}? Key lama langsung tidak berlaku.`,
+            confirmLabel: 'Buat Ulang',
+            confirmVariant: 'default',
+            onConfirm: () => {
+                router.post(`${basePath}/generate-api-key`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const destroy = () => {
-        if (window.confirm(`Hapus user ${user?.username}? Order, deposit, dan tiket milik user ini juga ikut terhapus.`)) {
-            router.delete(basePath);
-        }
+        confirm({
+            title: 'Hapus Pengguna',
+            description: `Hapus user ${user?.username}? Order, deposit, dan tiket milik user ini juga ikut terhapus.`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(basePath);
+            },
+        });
     };
 
     return (

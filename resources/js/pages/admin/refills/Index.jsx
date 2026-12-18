@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import { Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -74,6 +75,7 @@ const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export default function RefillIndex({ refills, filters = {}, statuses = [], filter_statuses = [] }) {
+    const confirm = useConfirm();
     const rows = refills?.data ?? [];
     const links = refills?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
@@ -85,9 +87,15 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
     const [detailError, setDetailError] = useState(null);
 
     const handleDelete = (refill) => {
-        if (window.confirm(`Hapus refill #${refill.id}?`)) {
-            router.delete(`/admin/refill/${refill.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Refill',
+            description: `Hapus refill #${refill.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/refill/${refill.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     const openDetail = async (id) => {

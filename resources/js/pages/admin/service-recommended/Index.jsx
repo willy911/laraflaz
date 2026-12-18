@@ -3,6 +3,7 @@ import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -60,6 +61,7 @@ function Pagination({ links }) {
 
 export default function ServiceRecommendedIndex({ recommendations, filters = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service-recommended').split('?')[0];
     const rows = recommendations?.data ?? [];
     const links = recommendations?.links ?? [];
@@ -89,9 +91,15 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
     const errorMessage = flashMessage(firstError);
 
     const destroy = (entry) => {
-        if (window.confirm(`Hapus layanan rekomendasi #${entry.id} (${entry.service_name ?? entry.service_id})?`)) {
-            router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Layanan Rekomendasi',
+            description: `Hapus layanan rekomendasi #${entry.id} (${entry.service_name ?? entry.service_id})?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     const toggleAll = (checked) => {
@@ -113,24 +121,28 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
             return;
         }
 
-        if (!window.confirm(`Hapus ${selectedIds.length} layanan rekomendasi terpilih?`)) {
-            return;
-        }
-
-        router.post(
-            '/admin/service-recommended/bulk-delete',
-            { ids: selectedIds },
-            {
-                preserveScroll: true,
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-                onSuccess: () => setSelectedIds([]),
-                onError: (errors) => {
-                    const first = Object.values(errors ?? {})[0];
-                    toast.error(typeof first === 'string' ? first : 'Gagal menghapus layanan rekomendasi terpilih.');
-                },
+        confirm({
+            title: 'Hapus Layanan Rekomendasi',
+            description: `Hapus ${selectedIds.length} layanan rekomendasi terpilih?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.post(
+                    '/admin/service-recommended/bulk-delete',
+                    { ids: selectedIds },
+                    {
+                        preserveScroll: true,
+                        onStart: () => setProcessing(true),
+                        onFinish: () => setProcessing(false),
+                        onSuccess: () => setSelectedIds([]),
+                        onError: (errors) => {
+                            const first = Object.values(errors ?? {})[0];
+                            toast.error(typeof first === 'string' ? first : 'Gagal menghapus layanan rekomendasi terpilih.');
+                        },
+                    },
+                );
             },
-        );
+        });
     };
 
     return (

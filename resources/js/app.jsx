@@ -4,6 +4,7 @@ import './bootstrap';
 import { createInertiaApp } from '@inertiajs/react';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
+import { ConfirmDialogProvider } from './components/confirm-dialog.jsx';
 import { withFlashToasts } from './components/flash-toasts';
 import { withLiveProps } from './components/live-props';
 import { Toaster } from './components/ui/sonner';
@@ -28,10 +29,10 @@ createInertiaApp({
     },
     setup({ el, App, props }) {
         createRoot(el).render(
-            <>
+            <ConfirmDialogProvider>
                 <App {...props} />
                 <Toaster />
-            </>,
+            </ConfirmDialogProvider>,
         );
     },
     progress: {

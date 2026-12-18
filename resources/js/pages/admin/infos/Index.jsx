@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -68,6 +69,7 @@ function Pagination({ links }) {
 
 export default function InfosIndex({ infos, filters = {}, options = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/info').split('?')[0];
     const rows = infos?.data ?? [];
     const links = infos?.links ?? [];
@@ -79,9 +81,15 @@ export default function InfosIndex({ infos, filters = {}, options = {} }) {
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const destroy = (info) => {
-        if (window.confirm(`Hapus informasi #${info.id}?`)) {
-            router.delete(`${basePath}/${info.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Informasi',
+            description: `Hapus informasi #${info.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${info.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -73,14 +74,21 @@ export default function ApiStatusIndex({ items, filters = {} }) {
     const rows = items?.data ?? [];
     const links = items?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ action: basePath });
+    const confirm = useConfirm();
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
 
     const destroy = (item) => {
-        if (window.confirm(`Hapus mapping #${item.id} (${item.api_name ?? ''})? Parameter request-nya juga ikut terhapus.`)) {
-            router.delete(`${basePath}/${item.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Mapping API Status',
+            description: `Hapus mapping #${item.id} (${item.api_name ?? ''})? Parameter request-nya juga ikut terhapus.`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${item.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

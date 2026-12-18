@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -62,6 +63,7 @@ function Pagination({ links }) {
 
 export default function CustomPricesIndex({ customPrices, filters = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
 
@@ -70,9 +72,15 @@ export default function CustomPricesIndex({ customPrices, filters = {} }) {
     const rows = customPrices?.data ?? [];
 
     function destroy(item) {
-        if (window.confirm(`Hapus harga khusus #${item.id} (${item.username} / ${item.service_name})?`)) {
-            router.delete(`/admin/custom-prices/${item.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Harga Khusus',
+            description: `Hapus harga khusus #${item.id} (${item.username} / ${item.service_name})?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/custom-prices/${item.id}`, { preserveScroll: true });
+            },
+        });
     }
 
     return (

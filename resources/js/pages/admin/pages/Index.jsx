@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -64,6 +65,7 @@ function Pagination({ links }) {
 
 export default function PagesIndex({ pages, filters = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/page').split('?')[0];
     const rows = pages?.data ?? [];
     const links = pages?.links ?? [];
@@ -74,9 +76,15 @@ export default function PagesIndex({ pages, filters = {} }) {
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const destroy = (entry) => {
-        if (window.confirm(`Hapus halaman "${entry.title}"?`)) {
-            router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Halaman',
+            description: `Hapus halaman "${entry.title}"?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

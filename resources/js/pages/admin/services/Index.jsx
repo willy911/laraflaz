@@ -3,10 +3,11 @@ import { Copy, Eye, Loader2, Pencil, Plus, Power, PowerOff, RotateCcw, Trash2 } 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
@@ -96,6 +97,7 @@ export default function ServicesIndex({
     openEditId = null,
 }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service').split('?')[0];
     const rows = services?.data ?? [];
     const links = services?.links ?? [];
@@ -125,8 +127,6 @@ export default function ServicesIndex({
 
     const [selectedIds, setSelectedIds] = useState([]);
     const [bulkLoading, setBulkLoading] = useState(null);
-    const [confirmDialog, setConfirmDialog] = useState(null);
-    const [confirmLoading, setConfirmLoading] = useState(false);
     const selectAllRef = useRef(null);
 
     const rowIds = rows.map((service) => Number(service.id));
@@ -327,18 +327,10 @@ export default function ServicesIndex({
         void openEdit(id);
     }, [openEditId]);
 
-    const closeConfirmDialog = () => {
-        if (confirmLoading) {
-            return;
-        }
-
-        setConfirmDialog(null);
-    };
-
     const toggleStatus = (service) => {
         const isCurrentlyActive = Number(service.status) === 1;
 
-        setConfirmDialog({
+        confirm({
             title: isCurrentlyActive ? 'Nonaktifkan Layanan' : 'Aktifkan Layanan',
             description: isCurrentlyActive
                 ? `Nonaktifkan layanan ${service.name}? Layanan tidak bisa digunakan sampai diaktifkan kembali.`
@@ -346,46 +338,21 @@ export default function ServicesIndex({
             confirmLabel: isCurrentlyActive ? 'Nonaktifkan' : 'Aktifkan',
             confirmVariant: isCurrentlyActive ? 'destructive' : 'default',
             onConfirm: () => {
-                router.post(
-                    `${basePath}/${service.id}/status`,
-                    {},
-                    {
-                        preserveScroll: true,
-                        onFinish: () => {
-                            setConfirmLoading(false);
-                            setConfirmDialog(null);
-                        },
-                    },
-                );
+                router.post(`${basePath}/${service.id}/status`, {}, { preserveScroll: true });
             },
         });
     };
 
     const destroy = (service) => {
-        setConfirmDialog({
+        confirm({
             title: 'Hapus Layanan',
             description: `Hapus layanan ${service.name}? Tindakan ini tidak dapat dibatalkan.`,
             confirmLabel: 'Hapus',
             confirmVariant: 'destructive',
             onConfirm: () => {
-                router.delete(`${basePath}/${service.id}`, {
-                    preserveScroll: true,
-                    onFinish: () => {
-                        setConfirmLoading(false);
-                        setConfirmDialog(null);
-                    },
-                });
+                router.delete(`${basePath}/${service.id}`, { preserveScroll: true });
             },
         });
-    };
-
-    const handleConfirm = () => {
-        if (!confirmDialog || confirmLoading) {
-            return;
-        }
-
-        setConfirmLoading(true);
-        confirmDialog.onConfirm?.();
     };
 
     const toggleRowSelection = (id, checked) => {
@@ -436,7 +403,7 @@ export default function ServicesIndex({
     };
 
     const runBulkAction = (action) => {
-        if (selectedIds.length === 0 || bulkLoading || confirmLoading) {
+        if (selectedIds.length === 0 || bulkLoading) {
             return;
         }
 
@@ -466,7 +433,7 @@ export default function ServicesIndex({
             };
         }
 
-        setConfirmDialog({
+        confirm({
             ...dialogConfig,
             onConfirm: () => {
                 setBulkLoading(action);
@@ -483,8 +450,6 @@ export default function ServicesIndex({
                         },
                         onFinish: () => {
                             setBulkLoading(null);
-                            setConfirmLoading(false);
-                            setConfirmDialog(null);
                         },
                     },
                 );
@@ -780,38 +745,6 @@ export default function ServicesIndex({
                     </CardContent>
                 </Card>
             </div>
-
-            <Dialog
-                open={confirmDialog !== null}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        closeConfirmDialog();
-                    }
-                }}
-            >
-                {confirmDialog && (
-                    <DialogContent showCloseButton={!confirmLoading}>
-                        <DialogHeader>
-                            <DialogTitle>{confirmDialog.title}</DialogTitle>
-                            <DialogDescription>{confirmDialog.description}</DialogDescription>
-                        </DialogHeader>
-                        <DialogFooter>
-                            <Button type="button" variant="outline" onClick={closeConfirmDialog} disabled={confirmLoading}>
-                                Batal
-                            </Button>
-                            <Button
-                                type="button"
-                                variant={confirmDialog.confirmVariant ?? 'default'}
-                                onClick={handleConfirm}
-                                disabled={confirmLoading}
-                            >
-                                {confirmLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                                {confirmDialog.confirmLabel ?? 'Konfirmasi'}
-                            </Button>
-                        </DialogFooter>
-                    </DialogContent>
-                )}
-            </Dialog>
 
             <Dialog
                 open={detailOpen}

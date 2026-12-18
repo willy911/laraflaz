@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -84,11 +85,18 @@ export default function AdminsIndex({ admins, filters = {}, queries = {} }) {
     const errorMessage = flashMessage(firstError);
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+    const confirm = useConfirm();
 
     const destroy = (admin) => {
-        if (window.confirm(`Hapus akun admin ${admin.username}? Akun yang sedang login tidak dapat dihapus.`)) {
-            router.delete(`${basePath}/${admin.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Akun Admin',
+            description: `Hapus akun admin ${admin.username}? Akun yang sedang login tidak dapat dihapus.`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${admin.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -47,6 +48,7 @@ const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export function RefillDetailContent({ refill, statuses = [], inDialog = false }) {
+    const confirm = useConfirm();
     const { data, setData, post, processing, errors } = useForm({
         status: refill?.status ?? '',
     });
@@ -61,11 +63,17 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
     };
 
     const handleDelete = () => {
-        if (window.confirm(`Hapus refill #${refill.id}?`)) {
-            router.delete(`/admin/refill/${refill.id}`, {
-                onSuccess: () => router.visit('/admin/refill'),
-            });
-        }
+        confirm({
+            title: 'Hapus Refill',
+            description: `Hapus refill #${refill.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/refill/${refill.id}`, {
+                    onSuccess: () => router.visit('/admin/refill'),
+                });
+            },
+        });
     };
 
     return (

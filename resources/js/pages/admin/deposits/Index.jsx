@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import { Check, Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -74,6 +75,7 @@ const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export default function DepositIndex({ deposits, filters = {}, statuses = [] }) {
+    const confirm = useConfirm();
     const rows = deposits?.data ?? [];
     const links = deposits?.links ?? [];
 
@@ -135,15 +137,27 @@ export default function DepositIndex({ deposits, filters = {}, statuses = [] }) 
     };
 
     const handleConfirm = (deposit) => {
-        if (window.confirm(`Konfirmasi deposit #${deposit.id} sebesar ${formatRupiah(deposit.balance)}?`)) {
-            router.post(`/admin/deposit/${deposit.id}/confirm`, {}, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Konfirmasi Deposit',
+            description: `Konfirmasi deposit #${deposit.id} sebesar ${formatRupiah(deposit.balance)}?`,
+            confirmLabel: 'Konfirmasi',
+            confirmVariant: 'default',
+            onConfirm: () => {
+                router.post(`/admin/deposit/${deposit.id}/confirm`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const handleDelete = (deposit) => {
-        if (window.confirm(`Hapus deposit #${deposit.id}?`)) {
-            router.delete(`/admin/deposit/${deposit.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Deposit',
+            description: `Hapus deposit #${deposit.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/deposit/${deposit.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

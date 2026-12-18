@@ -2,6 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Eye, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -71,6 +72,7 @@ function Pagination({ links }) {
 }
 
 export default function ProvidersIndex({ providers, filters = {} }) {
+    const confirm = useConfirm();
     const page = usePage();
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -174,9 +176,15 @@ export default function ProvidersIndex({ providers, filters = {} }) {
     }
 
     function destroy(provider) {
-        if (window.confirm(`Hapus provider #${provider.id} (${provider.name})?`)) {
-            router.delete(`/admin/api-providers/${provider.id}`);
-        }
+        confirm({
+            title: 'Hapus Provider',
+            description: `Hapus provider #${provider.id} (${provider.name})?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/api-providers/${provider.id}`);
+            },
+        });
     }
 
     return (

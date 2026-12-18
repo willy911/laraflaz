@@ -2,6 +2,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Ban, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -47,6 +48,7 @@ function StatusBadge({ status }) {
 }
 
 export function OrderDetailContent({ order, statuses = [], inDialog = false }) {
+    const confirm = useConfirm();
     const { data, setData, post, processing, errors } = useForm({
         status: order?.status ?? '',
     });
@@ -61,21 +63,39 @@ export function OrderDetailContent({ order, statuses = [], inDialog = false }) {
     };
 
     const handleForceRefill = () => {
-        if (window.confirm(`Force refill order #${order.id}?`)) {
-            router.post(`/admin/order/${order.id}/force-refill`, {}, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Force Refill',
+            description: `Force refill order #${order.id}?`,
+            confirmLabel: 'Force Refill',
+            confirmVariant: 'default',
+            onConfirm: () => {
+                router.post(`/admin/order/${order.id}/force-refill`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const handleForceCancel = () => {
-        if (window.confirm(`Force cancel order #${order.id}?`)) {
-            router.post(`/admin/order/${order.id}/force-cancel`, {}, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Force Cancel',
+            description: `Force cancel order #${order.id}?`,
+            confirmLabel: 'Force Cancel',
+            confirmVariant: 'default',
+            onConfirm: () => {
+                router.post(`/admin/order/${order.id}/force-cancel`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const handleDelete = () => {
-        if (window.confirm(`Hapus order #${order.id}?`)) {
-            router.delete(`/admin/order/${order.id}`);
-        }
+        confirm({
+            title: 'Hapus Order',
+            description: `Hapus order #${order.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/order/${order.id}`);
+            },
+        });
     };
 
     const handleCopyTarget = async () => {

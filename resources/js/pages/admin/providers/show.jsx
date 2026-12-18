@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -36,6 +37,8 @@ function formatAmount(value) {
 }
 
 export function ProviderDetailContent({ provider, profileConfig = null, inDialog = false }) {
+    const confirm = useConfirm();
+
     function toggleStatus() {
         router.post(`/admin/api-providers/${provider.id}/status`, {}, { preserveScroll: true });
     }
@@ -45,9 +48,15 @@ export function ProviderDetailContent({ provider, profileConfig = null, inDialog
     }
 
     function destroy() {
-        if (window.confirm(`Hapus provider #${provider.id} (${provider.name})?`)) {
-            router.delete(`/admin/api-providers/${provider.id}`);
-        }
+        confirm({
+            title: 'Hapus Provider',
+            description: `Hapus provider #${provider.id} (${provider.name})?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/api-providers/${provider.id}`);
+            },
+        });
     }
 
     const rows = [

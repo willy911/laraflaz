@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Check, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -43,6 +44,7 @@ function StatusBadge({ status }) {
 }
 
 export function DepositDetailContent({ deposit, statuses = [], inDialog = false }) {
+    const confirm = useConfirm();
     const { data, setData, post, processing, errors } = useForm({
         status: deposit?.status ?? '',
     });
@@ -59,15 +61,27 @@ export function DepositDetailContent({ deposit, statuses = [], inDialog = false 
     };
 
     const handleConfirm = () => {
-        if (window.confirm(`Konfirmasi deposit #${deposit.id} sebesar ${formatRupiah(deposit.balance)}?`)) {
-            router.post(`/admin/deposit/${deposit.id}/confirm`, {}, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Konfirmasi Deposit',
+            description: `Konfirmasi deposit #${deposit.id} sebesar ${formatRupiah(deposit.balance)}?`,
+            confirmLabel: 'Konfirmasi',
+            confirmVariant: 'default',
+            onConfirm: () => {
+                router.post(`/admin/deposit/${deposit.id}/confirm`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const handleDelete = () => {
-        if (window.confirm(`Hapus deposit #${deposit.id}?`)) {
-            router.delete(`/admin/deposit/${deposit.id}`);
-        }
+        confirm({
+            title: 'Hapus Deposit',
+            description: `Hapus deposit #${deposit.id}?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/deposit/${deposit.id}`);
+            },
+        });
     };
 
     return (

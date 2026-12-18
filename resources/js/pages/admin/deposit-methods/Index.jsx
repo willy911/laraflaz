@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Filter, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
@@ -76,6 +77,7 @@ export default function DepositMethodIndex({ methods, filters = {}, options = {}
     const rows = methods?.data ?? [];
     const links = methods?.links ?? [];
     const categories = options?.categories ?? [];
+    const confirm = useConfirm();
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
@@ -84,9 +86,15 @@ export default function DepositMethodIndex({ methods, filters = {}, options = {}
     };
 
     const handleDelete = (method) => {
-        if (window.confirm(`Hapus metode deposit "${method.name}"?`)) {
-            router.delete(`/admin/deposit-method/${method.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Metode Deposit',
+            description: `Hapus metode deposit "${method.name}"?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/deposit-method/${method.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     return (

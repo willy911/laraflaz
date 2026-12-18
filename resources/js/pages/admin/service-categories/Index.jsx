@@ -3,6 +3,7 @@ import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -71,6 +72,7 @@ function Pagination({ links }) {
 
 export default function ServiceCategoriesIndex({ categories, filters = {}, queries = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service-category').split('?')[0];
     const rows = categories?.data ?? [];
     const links = categories?.links ?? [];
@@ -100,9 +102,15 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
     const errorMessage = flashMessage(firstError);
 
     const destroy = (category) => {
-        if (window.confirm(`Hapus kategori ${category.name}? Semua layanan dalam kategori ini juga ikut terhapus.`)) {
-            router.delete(`${basePath}/${category.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Kategori Layanan',
+            description: `Hapus kategori ${category.name}? Semua layanan dalam kategori ini juga ikut terhapus.`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${category.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     const toggleAll = (checked) => {
@@ -124,28 +132,28 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
             return;
         }
 
-        if (
-            !window.confirm(
-                `Hapus ${selectedIds.length} kategori terpilih? Semua layanan dalam kategori ini juga ikut terhapus.`,
-            )
-        ) {
-            return;
-        }
-
-        router.post(
-            '/admin/service-category/bulk-delete',
-            { ids: selectedIds },
-            {
-                preserveScroll: true,
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-                onSuccess: () => setSelectedIds([]),
-                onError: (errors) => {
-                    const first = Object.values(errors ?? {})[0];
-                    toast.error(typeof first === 'string' ? first : 'Gagal menghapus kategori terpilih.');
-                },
+        confirm({
+            title: 'Hapus Kategori Layanan',
+            description: `Hapus ${selectedIds.length} kategori terpilih? Semua layanan dalam kategori ini juga ikut terhapus.`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.post(
+                    '/admin/service-category/bulk-delete',
+                    { ids: selectedIds },
+                    {
+                        preserveScroll: true,
+                        onStart: () => setProcessing(true),
+                        onFinish: () => setProcessing(false),
+                        onSuccess: () => setSelectedIds([]),
+                        onError: (errors) => {
+                            const first = Object.values(errors ?? {})[0];
+                            toast.error(typeof first === 'string' ? first : 'Gagal menghapus kategori terpilih.');
+                        },
+                    },
+                );
             },
-        );
+        });
     };
 
     return (

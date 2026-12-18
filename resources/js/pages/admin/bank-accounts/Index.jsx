@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -88,6 +89,7 @@ export default function BankAccountsIndex({
     filters = {},
 }) {
     const page = usePage();
+    const confirm = useConfirm();
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
 
@@ -101,9 +103,15 @@ export default function BankAccountsIndex({
     const cekProviders = cekMutasi.providers ?? [];
 
     function destroy(account) {
-        if (window.confirm(`Hapus akun bank #${account.id} (${account.name})?`)) {
-            router.delete(`/admin/bank-accounts/${account.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Akun Bank',
+            description: `Hapus akun bank #${account.id} (${account.name})?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`/admin/bank-accounts/${account.id}`, { preserveScroll: true });
+            },
+        });
     }
 
     function submitBorneo(event) {

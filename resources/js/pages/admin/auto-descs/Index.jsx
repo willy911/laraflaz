@@ -3,6 +3,7 @@ import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -66,6 +67,7 @@ function Pagination({ links }) {
 
 export default function AutoDescsIndex({ autoDescs, filters = {} }) {
     const page = usePage();
+    const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/auto-desc').split('?')[0];
     const rows = autoDescs?.data ?? [];
     const links = autoDescs?.links ?? [];
@@ -96,9 +98,15 @@ export default function AutoDescsIndex({ autoDescs, filters = {} }) {
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const destroy = (entry) => {
-        if (window.confirm(`Hapus auto desc "${entry.name}"?`)) {
-            router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
-        }
+        confirm({
+            title: 'Hapus Auto Desc',
+            description: `Hapus auto desc "${entry.name}"?`,
+            confirmLabel: 'Hapus',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
+            },
+        });
     };
 
     const toggleAll = (checked) => {
@@ -120,24 +128,28 @@ export default function AutoDescsIndex({ autoDescs, filters = {} }) {
             return;
         }
 
-        if (!window.confirm(`Hapus ${selectedIds.length} auto desc terpilih?`)) {
-            return;
-        }
-
-        router.post(
-            '/admin/auto-desc/bulk-delete',
-            { ids: selectedIds },
-            {
-                preserveScroll: true,
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-                onSuccess: () => setSelectedIds([]),
-                onError: (errors) => {
-                    const first = Object.values(errors ?? {})[0];
-                    toast.error(typeof first === 'string' ? first : 'Gagal menghapus auto desc terpilih.');
-                },
+        confirm({
+            title: 'Hapus Auto Desc Terpilih',
+            description: `Hapus ${selectedIds.length} auto desc terpilih?`,
+            confirmLabel: 'Hapus Terpilih',
+            confirmVariant: 'destructive',
+            onConfirm: () => {
+                router.post(
+                    '/admin/auto-desc/bulk-delete',
+                    { ids: selectedIds },
+                    {
+                        preserveScroll: true,
+                        onStart: () => setProcessing(true),
+                        onFinish: () => setProcessing(false),
+                        onSuccess: () => setSelectedIds([]),
+                        onError: (errors) => {
+                            const first = Object.values(errors ?? {})[0];
+                            toast.error(typeof first === 'string' ? first : 'Gagal menghapus auto desc terpilih.');
+                        },
+                    },
+                );
             },
-        );
+        });
     };
 
     return (
