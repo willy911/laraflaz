@@ -5,6 +5,7 @@ import {
     Banknote,
     Check,
     ChevronDown,
+    ChevronRight,
     Code,
     Crown,
     FileText,
@@ -15,9 +16,9 @@ import {
     LogIn,
     LogOut,
     Megaphone,
-    Menu,
     Moon,
     Newspaper,
+    PanelLeft,
     RefreshCw,
     Server,
     Settings,
@@ -50,7 +51,6 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.jsx';
-import { Separator } from '../components/ui/separator.jsx';
 import { brandThemeStyle, cn, formatDateTime, formatRupiah } from '../lib/utils.js';
 
 /**
@@ -168,9 +168,9 @@ function ThemeToggle() {
 
     return (
         <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
-            className="size-9"
+            className="size-9 rounded-xl"
             aria-label={isDark ? 'Mode terang' : 'Mode gelap'}
             title={isDark ? 'Mode terang' : 'Mode gelap'}
             onClick={() => setTheme(isDark ? 'light' : 'dark')}
@@ -312,15 +312,15 @@ function NavItem({ item, currentUrl, unreadTicket, onNavigate }) {
     const badge = item.badge ? Number(unreadTicket ?? 0) : 0;
 
     const className = cn(
-        'flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
+        'flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors',
         active
-            ? 'bg-primary font-medium text-primary-foreground shadow-sm'
-            : 'text-sidebar-foreground/80 hover:bg-primary/10 hover:text-primary dark:hover:bg-white/10 dark:hover:text-white',
+            ? 'bg-white/15 font-medium text-white shadow-sm'
+            : 'text-white/80 hover:bg-white/10 hover:text-white',
     );
 
     if (!item.href) {
         return (
-            <span className={cn(className, 'cursor-not-allowed text-muted-foreground opacity-60')} aria-disabled="true" title="Halaman belum tersedia">
+            <span className={cn(className, 'cursor-not-allowed text-white/50 opacity-60')} aria-disabled="true" title="Halaman belum tersedia">
                 {Icon && <Icon className="size-4 shrink-0" />}
                 <span className="truncate">{item.label}</span>
             </span>
@@ -352,10 +352,10 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                 aria-expanded={open}
                 onClick={() => onToggleGroup(group.label, !open)}
                 className={cn(
-                    'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
+                    'flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors',
                     childActive
-                        ? 'bg-primary font-medium text-primary-foreground shadow-sm'
-                        : 'text-sidebar-foreground/80 hover:bg-primary/10 hover:text-primary dark:hover:bg-white/10 dark:hover:text-white',
+                        ? 'bg-white/15 font-medium text-white shadow-sm'
+                        : 'text-white/80 hover:bg-white/10 hover:text-white',
                 )}
             >
                 {Icon && <Icon className="size-4 shrink-0" />}
@@ -371,7 +371,7 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                             return (
                                 <span
                                     key={`${child.label}-none`}
-                                    className="block rounded-lg px-3 py-1.5 text-sm text-muted-foreground opacity-60"
+                                    className="block rounded-xl px-3 py-1.5 text-sm text-white/50 opacity-60"
                                     aria-disabled="true"
                                     title="Halaman belum tersedia"
                                 >
@@ -387,10 +387,10 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                                 onClick={onNavigate}
                                 aria-current={childIsActive ? 'page' : undefined}
                                 className={cn(
-                                    'block rounded-lg px-3 py-1.5 text-sm transition-colors',
+                                    'block rounded-xl px-3 py-1.5 text-sm transition-colors',
                                     childIsActive
-                                        ? 'bg-primary/10 font-medium text-primary dark:bg-white/10 dark:text-white'
-                                        : 'text-sidebar-foreground/80 hover:bg-primary/10 hover:text-primary dark:hover:bg-white/10 dark:hover:text-white',
+                                        ? 'bg-white/15 font-medium text-white'
+                                        : 'text-white/80 hover:bg-white/10 hover:text-white',
                                 )}
                             >
                                 {child.label}
@@ -409,7 +409,7 @@ function SidebarNav({ menu, currentUrl, unreadTicket, openGroups, onToggleGroup,
             {menu.map((section, sectionIndex) => (
                 <Fragment key={section.label ?? `guest-${sectionIndex}`}>
                     {section.label && (
-                        <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase first:mt-0">
+                        <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-white/60 uppercase first:mt-0">
                             {section.label}
                         </p>
                     )}
@@ -464,6 +464,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     const themeStyle = brandThemeStyle(websiteConfig.landing_color_bg);
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
     const [openGroups, setOpenGroups] = useState({});
     const [popupDismissed, setPopupDismissed] = useState(false);
     const [savingPopup, setSavingPopup] = useState(false);
@@ -551,27 +552,27 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
         <Link
             href={dashboardHref}
             onClick={closeSidebar}
-            className="flex min-w-0 items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-sidebar-accent"
+            className="flex min-w-0 items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/10"
             aria-label={siteTitle}
         >
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 p-1.5 ring-1 ring-primary/15">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/10 p-1.5 ring-1 ring-white/15">
                 <LogoImage src={logoSmall} alt={brandText} />
             </span>
             <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{brandText}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">{brandSubtitle}</span>
+                <span className="block truncate text-[11px] text-white/70">{brandSubtitle}</span>
             </span>
         </Link>
     );
 
     const sidebarContent = (
         <>
-            <div className="flex min-h-16 shrink-0 items-center gap-2 border-b border-sidebar-border px-3 py-3">
+            <div className="flex min-h-16 shrink-0 items-center gap-2 px-3 py-3">
                 {sidebarBrand}
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="ml-auto md:hidden"
+                    className="ml-auto text-white hover:bg-white/15 hover:text-white md:hidden"
                     aria-label="Tutup menu"
                     onClick={closeSidebar}
                 >
@@ -588,8 +589,8 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                 onNavigate={closeSidebar}
             />
 
-            <div className="shrink-0 border-t border-sidebar-border px-4 py-3">
-                <p className="text-xs text-muted-foreground">
+            <div className="shrink-0 px-4 py-3">
+                <p className="text-xs text-white/70">
                     &copy; {year} {brandText}
                 </p>
             </div>
@@ -599,7 +600,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     const balanceChip = user ? (
         <Link
             href="/deposit/new"
-            className="hidden items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent sm:flex"
+            className="hidden items-center gap-1.5 rounded-xl border bg-muted/40 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent sm:flex"
             title="Sisa saldo — buka halaman deposit"
         >
             <Wallet className="size-3.5 text-muted-foreground" />
@@ -611,7 +612,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     const userMenu = user ? (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-9 gap-2 px-1.5">
+                <Button variant="outline" className="h-9 gap-2 rounded-xl px-1.5">
                     <Avatar className="size-8">
                         <AvatarFallback className="text-xs font-semibold">{initial}</AvatarFallback>
                     </Avatar>
@@ -682,39 +683,55 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     );
 
     return (
-        <div className="min-h-screen bg-background" style={themeStyle}>
+        <div className="min-h-screen bg-muted/30 dark:bg-background" style={themeStyle}>
             <div className="flex">
-                <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex">
+                <aside
+                    className={cn(
+                        'user-sidebar sticky top-0 hidden h-screen w-64 shrink-0 flex-col text-white md:flex',
+                        !desktopSidebarOpen && 'md:hidden',
+                    )}
+                >
                     {sidebarContent}
                 </aside>
 
-                <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-                    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
+                <div className="flex min-h-screen min-w-0 flex-1 flex-col px-3 pt-3 pb-4 md:px-4 md:pt-4">
+                    <header className="sticky top-3 z-30 flex h-14 items-center gap-3 rounded-2xl border bg-background/95 px-3 shadow-sm backdrop-blur md:top-4 md:px-4">
                         <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-9 md:hidden"
+                            variant="outline"
+                            className="h-9 gap-2 rounded-xl px-3 md:hidden"
                             aria-label="Buka menu"
                             aria-expanded={sidebarOpen}
                             onClick={() => setSidebarOpen(true)}
                         >
-                            <Menu />
+                            <PanelLeft className="size-4" />
+                            <span className="hidden sm:inline">Menu</span>
                         </Button>
 
-                        <div className="min-w-0">
+                        <Button
+                            variant="outline"
+                            className="hidden h-9 gap-2 rounded-xl px-3 md:inline-flex"
+                            aria-label={desktopSidebarOpen ? 'Sembunyikan menu' : 'Tampilkan menu'}
+                            aria-expanded={desktopSidebarOpen}
+                            onClick={() => setDesktopSidebarOpen((open) => !open)}
+                        >
+                            <PanelLeft className="size-4" />
+                            <span>Menu</span>
+                        </Button>
+
+                        <div className="flex min-w-0 items-center gap-1.5 text-sm">
+                            <span className="hidden truncate text-muted-foreground sm:inline">{siteTitle}</span>
+                            <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
                             <h1 className="truncate text-sm font-semibold">{pageTitle}</h1>
-                            <p className="hidden truncate text-xs text-muted-foreground sm:block">{siteTitle}</p>
                         </div>
 
                         <div className="ml-auto flex items-center gap-2">
                             {balanceChip}
                             <ThemeToggle />
-                            <Separator orientation="vertical" className="hidden h-6 sm:block" />
                             {userMenu}
                         </div>
                     </header>
 
-                    <main className="p-4 md:p-6">
+                    <main className="flex-1 px-1 py-4 md:py-6">
                         <div className="w-full">{children}</div>
                     </main>
                 </div>
@@ -724,7 +741,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                 <div className="fixed inset-0 z-40 md:hidden">
                     <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={closeSidebar} />
                     <div
-                        className="fixed inset-y-0 left-0 flex w-64 max-w-[80vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl"
+                        className="user-sidebar fixed inset-y-0 left-0 flex w-64 max-w-[80vw] flex-col text-white shadow-2xl"
                         role="dialog"
                         aria-modal="true"
                         aria-label="Menu pengguna"
