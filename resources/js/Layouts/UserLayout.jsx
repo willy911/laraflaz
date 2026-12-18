@@ -75,7 +75,7 @@ const THEME_KEY = 'flz-theme';
 
 // Ukuran logo dibatasi inline style: preflight Tailwind mengabaikan atribut
 // height/width HTML sehingga tanpa ini logo bisa tampil jumbo.
-const LOGO_STYLE = { height: 36, width: 'auto', maxWidth: 140, objectFit: 'contain' };
+const LOGO_STYLE = { height: 28, width: 'auto', maxWidth: 28, objectFit: 'contain' };
 
 function isActive(currentUrl, href) {
     if (!currentUrl || !href) {
@@ -312,15 +312,15 @@ function NavItem({ item, currentUrl, unreadTicket, onNavigate }) {
     const badge = item.badge ? Number(unreadTicket ?? 0) : 0;
 
     const className = cn(
-        'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
+        'flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
         active
-            ? 'bg-white/15 font-medium text-white'
-            : 'text-white/80 hover:bg-white/10 hover:text-white',
+            ? 'bg-primary font-medium text-primary-foreground shadow-sm'
+            : 'text-sidebar-foreground/80 hover:bg-primary/10 hover:text-primary dark:hover:bg-white/10 dark:hover:text-white',
     );
 
     if (!item.href) {
         return (
-            <span className={cn(className, 'cursor-not-allowed text-white/50 opacity-60')} aria-disabled="true" title="Halaman belum tersedia">
+            <span className={cn(className, 'cursor-not-allowed text-muted-foreground opacity-60')} aria-disabled="true" title="Halaman belum tersedia">
                 {Icon && <Icon className="size-4 shrink-0" />}
                 <span className="truncate">{item.label}</span>
             </span>
@@ -352,10 +352,10 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                 aria-expanded={open}
                 onClick={() => onToggleGroup(group.label, !open)}
                 className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
+                    'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
                     childActive
-                        ? 'bg-white/15 font-medium text-white'
-                        : 'text-white/80 hover:bg-white/10 hover:text-white',
+                        ? 'bg-primary font-medium text-primary-foreground shadow-sm'
+                        : 'text-sidebar-foreground/80 hover:bg-primary/10 hover:text-primary dark:hover:bg-white/10 dark:hover:text-white',
                 )}
             >
                 {Icon && <Icon className="size-4 shrink-0" />}
@@ -363,7 +363,7 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                 <ChevronDown className={cn('size-4 shrink-0 transition-transform', open && 'rotate-180')} />
             </button>
             {open && (
-                <div className="mt-1 ml-4 space-y-1 border-l border-white/20 pl-2">
+                <div className="mt-1 ml-4 space-y-1 pl-2">
                     {group.children.map((child) => {
                         const childIsActive = isActive(currentUrl, child.href);
 
@@ -371,7 +371,7 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                             return (
                                 <span
                                     key={`${child.label}-none`}
-                                    className="block rounded-md px-3 py-1.5 text-sm text-white/50 opacity-60"
+                                    className="block rounded-lg px-3 py-1.5 text-sm text-muted-foreground opacity-60"
                                     aria-disabled="true"
                                     title="Halaman belum tersedia"
                                 >
@@ -387,10 +387,10 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
                                 onClick={onNavigate}
                                 aria-current={childIsActive ? 'page' : undefined}
                                 className={cn(
-                                    'block rounded-md px-3 py-1.5 text-sm transition-colors',
+                                    'block rounded-lg px-3 py-1.5 text-sm transition-colors',
                                     childIsActive
-                                        ? 'bg-white/15 font-medium text-white'
-                                        : 'text-white/80 hover:bg-white/10 hover:text-white',
+                                        ? 'bg-primary/10 font-medium text-primary dark:bg-white/10 dark:text-white'
+                                        : 'text-sidebar-foreground/80 hover:bg-primary/10 hover:text-primary dark:hover:bg-white/10 dark:hover:text-white',
                                 )}
                             >
                                 {child.label}
@@ -405,11 +405,11 @@ function NavGroup({ group, currentUrl, unreadTicket, openGroups, onToggleGroup, 
 
 function SidebarNav({ menu, currentUrl, unreadTicket, openGroups, onToggleGroup, onNavigate }) {
     return (
-        <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="Menu pengguna">
+        <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Menu pengguna">
             {menu.map((section, sectionIndex) => (
                 <Fragment key={section.label ?? `guest-${sectionIndex}`}>
                     {section.label && (
-                        <p className="mt-3 mb-1 px-3 text-xs font-semibold tracking-wider text-white/60 uppercase first:mt-0">
+                        <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase first:mt-0">
                             {section.label}
                         </p>
                     )}
@@ -451,6 +451,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     const currentUrl = page.url ?? '';
     const siteTitle = websiteConfig.title || websiteConfig.short_title || 'Flazpedia';
     const brandText = websiteConfig.short_title || websiteConfig.title || 'Flazpedia';
+    const brandSubtitle = 'SMM Panel Termurah Indonesia';
     const displayName = user?.full_name || user?.username || 'Pengguna';
     const initial = displayName.charAt(0).toUpperCase();
     const rawBalance = formatRupiah(user?.balance);
@@ -550,22 +551,27 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
         <Link
             href={dashboardHref}
             onClick={closeSidebar}
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-white/10"
+            className="flex min-w-0 items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-sidebar-accent"
             aria-label={siteTitle}
         >
-            <LogoImage src={logoSmall} alt={brandText} />
-            <span className="truncate text-sm font-semibold text-white">{brandText}</span>
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 p-1.5 ring-1 ring-primary/15">
+                <LogoImage src={logoSmall} alt={brandText} />
+            </span>
+            <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{brandText}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">{brandSubtitle}</span>
+            </span>
         </Link>
     );
 
     const sidebarContent = (
         <>
-            <div className="flex h-16 shrink-0 items-center gap-2 border-b border-white/15 px-3">
+            <div className="flex min-h-16 shrink-0 items-center gap-2 border-b border-sidebar-border px-3 py-3">
                 {sidebarBrand}
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="ml-auto text-white hover:bg-white/15 hover:text-white md:hidden"
+                    className="ml-auto md:hidden"
                     aria-label="Tutup menu"
                     onClick={closeSidebar}
                 >
@@ -582,8 +588,8 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                 onNavigate={closeSidebar}
             />
 
-            <div className="shrink-0 border-t border-white/15 px-4 py-3">
-                <p className="text-xs text-white/70">
+            <div className="shrink-0 border-t border-sidebar-border px-4 py-3">
+                <p className="text-xs text-muted-foreground">
                     &copy; {year} {brandText}
                 </p>
             </div>
@@ -678,7 +684,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     return (
         <div className="min-h-screen bg-background" style={themeStyle}>
             <div className="flex">
-                <aside className="user-sidebar sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/10 text-white md:flex">
+                <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex">
                     {sidebarContent}
                 </aside>
 
@@ -718,7 +724,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                 <div className="fixed inset-0 z-40 md:hidden">
                     <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={closeSidebar} />
                     <div
-                        className="user-sidebar fixed inset-y-0 left-0 flex w-64 max-w-[80vw] flex-col border-r border-white/15 text-white shadow-xl"
+                        className="fixed inset-y-0 left-0 flex w-64 max-w-[80vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl"
                         role="dialog"
                         aria-modal="true"
                         aria-label="Menu pengguna"

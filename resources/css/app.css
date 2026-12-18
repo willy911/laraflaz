@@ -292,11 +292,9 @@ button {
     animation: landing-float 5s ease-in-out infinite;
 }
 
-/* Hero landing & sidebar menu area user memakai warna dari
-   websiteConfig.landing_color_bg (--landing-color di-set inline pada
-   wrapper Landing.jsx / root UserLayout.jsx). */
-.landing-hero,
-.user-sidebar {
+/* Hero landing memakai warna dari websiteConfig.landing_color_bg
+   (--landing-color di-set inline pada wrapper Landing.jsx). */
+.landing-hero {
     background-color: var(--landing-color, var(--primary));
     background-image:
         radial-gradient(
