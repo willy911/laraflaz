@@ -72,8 +72,9 @@ export default function DepositInvoice({ deposit, redirect_url: redirectUrlProp,
     const { websiteConfig, auth } = usePage().props;
 
     const [showQr, setShowQr] = useState(false);
+    const [cancelOpen, setCancelOpen] = useState(false);
 
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, processing, errors, clearErrors } = useForm({
         password: '',
     });
 
@@ -100,9 +101,22 @@ export default function DepositInvoice({ deposit, redirect_url: redirectUrlProp,
     const siteTitle = websiteConfig?.title || 'Flazpedia';
     const statusVariant = STATUS_VARIANTS[deposit.status] ?? 'secondary';
 
+    const handleCancelOpenChange = (open) => {
+        setCancelOpen(open);
+
+        if (!open) {
+            setData('password', '');
+            clearErrors();
+        }
+    };
+
     const submitCancel = (event) => {
         event.preventDefault();
-        post(`/deposit/${deposit.id}/cancel`);
+        post(`/deposit/${deposit.id}/cancel`, {
+            preserveScroll: true,
+            onError: () => setCancelOpen(true),
+            onSuccess: () => setCancelOpen(false),
+        });
     };
 
     const copyValue = async (value) => {
@@ -266,61 +280,73 @@ export default function DepositInvoice({ deposit, redirect_url: redirectUrlProp,
 
                         <Separator />
 
-                        <p className="text-center text-sm text-muted-foreground">Terima kasih.</p>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-center text-sm text-muted-foreground sm:text-left">
+                                Terima kasih.
+                            </p>
+                            {isPending && (
+                                <Button
+                                    type="button"
+                                    variant="destructive"
+                                    className="w-full sm:w-auto"
+                                    onClick={() => setCancelOpen(true)}
+                                >
+                                    Batalkan Deposit
+                                </Button>
+                            )}
+                        </div>
                     </CardContent>
                 </Card>
-
-                {isPending && (
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="text-base">Batalkan Deposit</CardTitle>
-                            <CardDescription>
-                                Masukkan password akun Anda untuk membatalkan permintaan deposit Pending ini.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <form method="post" onSubmit={submitCancel} className="space-y-4">
-                                <div className="space-y-2">
-                                    <Label htmlFor="cancel-password" isRequired>
-                                        Password
-                                    </Label>
-                                    <Input
-                                        type="password"
-                                        id="cancel-password"
-                                        name="password"
-                                        value={data.password}
-                                        onChange={(event) => setData('password', event.target.value)}
-                                        autoComplete="current-password"
-                                    />
-                                    {errors.password && (
-                                        <p className="text-sm text-destructive">{errors.password}</p>
-                                    )}
-                                    {errors.deposit && (
-                                        <p className="text-sm text-destructive">{errors.deposit}</p>
-                                    )}
-                                </div>
-
-                                <div className="flex flex-wrap justify-end gap-2">
-                                    <Button
-                                        type="reset"
-                                        variant="destructive"
-                                        onClick={() => setData('password', '')}
-                                    >
-                                        Reset
-                                    </Button>
-                                    <Button type="submit" variant="destructive" disabled={processing}>
-                                        {processing ? 'Mohon Tunggu...' : 'Batalkan Deposit'}
-                                    </Button>
-                                </div>
-                            </form>
-                        </CardContent>
-                    </Card>
-                )}
-
-                <Button asChild variant="link" className="h-auto p-0">
-                    <Link href="/deposit/history">Lihat riwayat deposit</Link>
-                </Button>
             </div>
+
+            {isPending && (
+                <Dialog open={cancelOpen} onOpenChange={handleCancelOpenChange}>
+                    <DialogContent className="sm:max-w-md">
+                        <DialogHeader>
+                            <DialogTitle>Batalkan Deposit #{deposit.id}</DialogTitle>
+                            <DialogDescription>
+                                Masukkan password akun Anda untuk membatalkan permintaan deposit Pending ini.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <form onSubmit={submitCancel} className="space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="cancel-password" isRequired>
+                                    Password
+                                </Label>
+                                <Input
+                                    type="password"
+                                    id="cancel-password"
+                                    name="password"
+                                    value={data.password}
+                                    onChange={(event) => setData('password', event.target.value)}
+                                    autoComplete="current-password"
+                                    autoFocus
+                                />
+                                {errors.password && (
+                                    <p className="text-sm text-destructive">{errors.password}</p>
+                                )}
+                                {errors.deposit && (
+                                    <p className="text-sm text-destructive">{errors.deposit}</p>
+                                )}
+                            </div>
+
+                            <div className="flex flex-wrap justify-end gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    onClick={() => handleCancelOpenChange(false)}
+                                    disabled={processing}
+                                >
+                                    Tutup
+                                </Button>
+                                <Button type="submit" variant="destructive" disabled={processing}>
+                                    {processing ? 'Mohon Tunggu...' : 'Batalkan Deposit'}
+                                </Button>
+                            </div>
+                        </form>
+                    </DialogContent>
+                </Dialog>
+            )}
 
             {qrcodeUrl && (
                 <Dialog open={showQr} onOpenChange={setShowQr}>

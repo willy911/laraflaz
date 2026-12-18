@@ -14,13 +14,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class DepositController extends Controller
 {
     public function __construct(
         private readonly DepositCreationService $depositCreationService,
-    ) {
-    }
+    ) {}
 
     public function create(Request $request): InertiaResponse
     {
@@ -79,7 +79,7 @@ class DepositController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): RedirectResponse|SymfonyResponse
     {
         $validated = $request->validate([
             'method_id' => ['required', 'numeric'],
@@ -100,8 +100,17 @@ class DepositController extends Controller
                 ->withInput();
         }
 
-        return redirect('/deposit/' . $result['deposit']->id . '/invoice')
-            ->with('responseSuccess', 'Deposit berhasil dibuat. Silakan selesaikan pembayaran.');
+        $message = 'Deposit berhasil dibuat. Silakan selesaikan pembayaran.';
+        $redirectUrl = $result['redirect_url'] ?? null;
+
+        if ($this->isHttpUrl($redirectUrl)) {
+            session()->flash('responseSuccess', $message);
+
+            return Inertia::location(trim((string) $redirectUrl));
+        }
+
+        return redirect('/deposit/'.$result['deposit']->id.'/invoice')
+            ->with('responseSuccess', $message);
     }
 
     public function invoice(Request $request, int|string $id): InertiaResponse

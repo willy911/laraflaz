@@ -135,7 +135,7 @@ class DepositCreationTest extends TestCase
             ]);
             $this->fail('Expected DepositCreationException for a second Pending deposit.');
         } catch (DepositCreationException $e) {
-            $this->assertStringContainsString('Anda memiliki deposit Pending #' . $first['deposit']->id, $e->getMessage());
+            $this->assertStringContainsString('Anda memiliki deposit Pending #'.$first['deposit']->id, $e->getMessage());
             $this->assertStringContainsString('selesaikan atau batalkan terlebih dahulu', $e->getMessage());
         }
 
@@ -202,6 +202,91 @@ class DepositCreationTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_store_redirects_to_gateway_url_when_redirect_url_present(): void
+    {
+        $method = $this->activeNonDirectMethod();
+        $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
+        $this->assertSame('paydisini', trim((string) $method->payment_gateway));
+
+        $uniqueCode = 'zz-dep-'.Str::lower(Str::random(10));
+        $gatewayUrl = 'https://pay.example.test/checkout/zz-gateway';
+
+        Http::fake([
+            'https://flazpay.id/*' => Http::response([
+                'status' => true,
+                'data' => [
+                    'unique_code' => $uniqueCode,
+                    'redirect_url' => $gatewayUrl,
+                ],
+            ], 200),
+        ]);
+
+        $amount = max((float) $method->min_deposit, 10000.0);
+
+        $response = $this->actingAs($this->testUser)->post('/deposit', [
+            'method_id' => $method->id,
+            'amount' => $amount,
+            'phone_number' => '081200000000',
+        ]);
+
+        $response->assertRedirect($gatewayUrl);
+        $response->assertSessionHas('responseSuccess', 'Deposit berhasil dibuat. Silakan selesaikan pembayaran.');
+
+        $deposit = DB::table('deposit')
+            ->where('user_id', $this->testUser->id)
+            ->orderByDesc('id')
+            ->first();
+
+        $this->assertNotNull($deposit, 'deposit row must exist after POST /deposit.');
+        $this->assertSame('Pending', $deposit->status);
+        $this->assertSame((int) $method->id, (int) $deposit->deposit_method_id);
+        $this->assertSame($uniqueCode, (string) $deposit->reference);
+    }
+
+    public function test_store_returns_inertia_location_for_gateway_redirect(): void
+    {
+        $method = $this->activeNonDirectMethod();
+        $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
+        $this->assertSame('paydisini', trim((string) $method->payment_gateway));
+
+        $uniqueCode = 'zz-dep-'.Str::lower(Str::random(10));
+        $gatewayUrl = 'https://pay.example.test/checkout/zz-gateway';
+
+        Http::fake([
+            'https://flazpay.id/*' => Http::response([
+                'status' => true,
+                'data' => [
+                    'unique_code' => $uniqueCode,
+                    'redirect_url' => $gatewayUrl,
+                ],
+            ], 200),
+        ]);
+
+        $amount = max((float) $method->min_deposit, 10000.0);
+
+        $response = $this->actingAs($this->testUser)
+            ->withHeaders(['X-Inertia' => 'true'])
+            ->post('/deposit', [
+                'method_id' => $method->id,
+                'amount' => $amount,
+                'phone_number' => '081200000000',
+            ]);
+
+        $response->assertStatus(409);
+        $response->assertHeader('X-Inertia-Location', $gatewayUrl);
+        $response->assertSessionHas('responseSuccess', 'Deposit berhasil dibuat. Silakan selesaikan pembayaran.');
+
+        $deposit = DB::table('deposit')
+            ->where('user_id', $this->testUser->id)
+            ->orderByDesc('id')
+            ->first();
+
+        $this->assertNotNull($deposit, 'deposit row must exist after POST /deposit.');
+        $this->assertSame('Pending', $deposit->status);
+        $this->assertSame((int) $method->id, (int) $deposit->deposit_method_id);
+        $this->assertSame($uniqueCode, (string) $deposit->reference);
+    }
+
     private function activeNonDirectMethod(): ?DepositMethod
     {
         return DepositMethod::query()
@@ -220,7 +305,7 @@ class DepositCreationTest extends TestCase
             'username' => self::TEST_USERNAME,
             'password' => Hash::make('deposit-test-password'),
             'full_name' => 'Deposit Test',
-            'email' => self::TEST_USERNAME . '@example.test',
+            'email' => self::TEST_USERNAME.'@example.test',
             'balance' => 0,
             'level' => 'Member',
             'status' => 1,
