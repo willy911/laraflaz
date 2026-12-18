@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\User\DashboardController;
 use App\Models\User;
+use App\Support\UsernameMask;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -234,7 +235,21 @@ class UserDashboardTest extends TestCase
             $this->assertIsString($item['service']);
             $this->assertNotSame('', $item['user']);
             $this->assertSame([], array_values(array_intersect($sensitive, array_keys($item))));
+
+            // Username mentah tidak boleh dikirim; nilai non-fallback harus ter-mask.
+            $this->assertNotSame(self::TEST_USERNAME, $item['user']);
+            if ($item['user'] !== 'User') {
+                $this->assertStringContainsString('***', $item['user']);
+            }
         }
+
+        // Order disposable adalah yang terbaru, jadi masked username user test
+        // harus muncul di feed.
+        $maskedUsername = UsernameMask::mask(self::TEST_USERNAME);
+        $this->assertSame('zz_***st', $maskedUsername);
+        $users = array_column($props['lastOrders'], 'user');
+        $this->assertContains($maskedUsername, $users);
+        $this->assertNotContains(self::TEST_USERNAME, $users);
     }
 
     public function test_infos_are_latest_five(): void

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\User;
 use App\Http\Controllers\Controller;
 use App\Support\LegacyText;
 use App\Support\ServiceAverage;
+use App\Support\UsernameMask;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -34,8 +35,10 @@ use Inertia\Response as InertiaResponse;
  *    dipakai view dashboard/template header; tetap dikirim sebagai
  *    prop aman sesuai kontrak unit ini.
  *  - lastOrders: 10 order terbaru (order_list LEFT JOIN user) untuk
- *    marquee dashboard ala wuzzuser; hanya username + nama layanan
- *    (tanpa target/id/field sensitif).
+ *    marquee dashboard ala wuzzuser; hanya username yang di-mask
+ *    server-side (App\Support\UsernameMask, fallback 'User' saat kosong)
+ *    + nama layanan (tanpa target/id/field sensitif; username mentah
+ *    tidak pernah dikirim ke browser).
  *  - recomended & top diperkaya field layanan publik (price, type,
  *    time, average_time, is_refill, is_cancel, min, max) untuk kartu
  *    layanan. `time` tetap nilai mentah service.time; `average_time`
@@ -167,12 +170,14 @@ class DashboardController extends Controller
                 ->orderByDesc('order_list.id')
                 ->limit(10)
                 ->get(['order_list.service', 'user.username'])
-                ->map(fn ($row): array => [
-                    'user' => $row->username !== null && trim((string) $row->username) !== ''
-                        ? (string) $row->username
-                        : 'User',
-                    'service' => (string) LegacyText::repairName((string) ($row->service ?? '')),
-                ])
+                ->map(function ($row): array {
+                    $masked = UsernameMask::mask($row->username !== null ? (string) $row->username : null);
+
+                    return [
+                        'user' => $masked !== '' ? $masked : 'User',
+                        'service' => (string) LegacyText::repairName((string) ($row->service ?? '')),
+                    ];
+                })
                 ->all(),
             'banners' => DB::table('banner')
                 ->orderBy('id')
