@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { CheckCircle2, Clock, Copy, Filter, History, Info, Loader2, RotateCcw, X, XCircle } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { CheckCircle2, Clock, Copy, History, Info, Loader2, RotateCcw, Search, X, XCircle } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
@@ -34,9 +34,10 @@ import { OrderDetailContent } from './detail.jsx';
  * Kontrak dipertahankan persis dari versi CI:
  * - props { orders, filters }; data baris dari orders.data, links dari
  *   orders.links, jumlah dari orders.total.
- * - Filter status memakai `useLiveFilterForm` ke /order/history dengan
- *   name="status" (debounce, `preserveUrl: true`, defaultValue dari
- *   filters.status, saran via datalist), reset ke /order/history tanpa query.
+ * - Filter inline (search + status) memakai `useLiveFilterForm` ke
+ *   /order/history dengan name="search" dan name="status" (live debounce,
+ *   defaultValue dari filters.search/filters.status, saran status via
+ *   datalist). Reset mengosongkan kedua input lalu submitNow.
  * - Copy ID per baris, copy ID terpilih, dan tombol copy target eksplisit
  *   (clipboard API + fallback textarea).
  * - Tombol detail menuju /order/history/{id}.
@@ -45,7 +46,7 @@ import { OrderDetailContent } from './detail.jsx';
  *   Badge berikon dengan label status.
  */
 
-const SEARCH_DEBOUNCE_MS = 200;
+const SEARCH_DEBOUNCE_MS = 300;
 
 const STATUS_SUGGESTIONS = ['Pending', 'Processing', 'In Progress', 'Success', 'Partial', 'Error', 'Canceled'];
 
@@ -389,13 +390,34 @@ export default function OrderHistory({ orders, filters }) {
     const links = orders?.links ?? [];
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
-    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({
+    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({
         action: '/order/history',
         debounce: SEARCH_DEBOUNCE_MS,
     });
 
+    const searchInputRef = useRef(null);
+    const statusInputRef = useRef(null);
+
+    const handleFilterKeyDown = (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            submitNow();
+        }
+    };
+
+    const resetFilters = () => {
+        if (searchInputRef.current) {
+            searchInputRef.current.value = '';
+        }
+
+        if (statusInputRef.current) {
+            statusInputRef.current.value = '';
+        }
+
+        submitNow();
+    };
+
     const [actionLoading, setActionLoading] = useState(null);
-    const [showFilter, setShowFilter] = useState(false);
     const [showRefillInfo, setShowRefillInfo] = useState(false);
     const [selected, setSelected] = useState([]);
     const [detailOpen, setDetailOpen] = useState(false);
@@ -526,10 +548,6 @@ export default function OrderHistory({ orders, filters }) {
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        <Button onClick={() => setShowFilter(true)}>
-                            <Filter className="size-4" aria-hidden="true" />
-                            Filter Data
-                        </Button>
                         <Button
                             variant="default"
                             className="bg-amber-500 text-white hover:bg-amber-600"
@@ -560,6 +578,59 @@ export default function OrderHistory({ orders, filters }) {
                         </div>
                     </CardHeader>
                     <CardContent className="space-y-4">
+                        <form
+                            ref={formRef}
+                            onSubmit={onSubmit}
+                            onChange={onChange}
+                            className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_auto] md:items-end"
+                        >
+                            <div className="space-y-2">
+                                <Label htmlFor="order-search">Cari Pesanan</Label>
+                                <div className="relative">
+                                    <Search
+                                        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                                        aria-hidden="true"
+                                    />
+                                    <Input
+                                        id="order-search"
+                                        name="search"
+                                        type="text"
+                                        ref={searchInputRef}
+                                        className="pl-9"
+                                        defaultValue={filters?.search ?? ''}
+                                        placeholder="Cari ID, layanan, atau target..."
+                                        autoComplete="off"
+                                        onKeyDown={handleFilterKeyDown}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="order-status">Status</Label>
+                                <Input
+                                    id="order-status"
+                                    name="status"
+                                    type="text"
+                                    ref={statusInputRef}
+                                    list="order-status-suggestions"
+                                    defaultValue={filters?.status ?? ''}
+                                    placeholder="Semua status"
+                                    autoComplete="off"
+                                    onKeyDown={handleFilterKeyDown}
+                                />
+                                <datalist id="order-status-suggestions">
+                                    {STATUS_SUGGESTIONS.map((status) => (
+                                        <option key={status} value={status} />
+                                    ))}
+                                </datalist>
+                            </div>
+
+                            <Button type="button" variant="destructive" onClick={resetFilters}>
+                                <RotateCcw className="size-4" aria-hidden="true" />
+                                Reset
+                            </Button>
+                        </form>
+
                         <TableLoadingOverlay loading={loading}>
                             <div className="overflow-x-auto">
                                 <Table className="min-w-[1040px]">
@@ -692,57 +763,6 @@ export default function OrderHistory({ orders, filters }) {
                     </CardContent>
                 </Card>
             </div>
-
-            <Dialog open={showFilter} onOpenChange={setShowFilter}>
-                <DialogContent className="sm:max-w-lg">
-                    <form ref={formRef} onSubmit={onSubmit} onChange={onChange} className="space-y-4">
-                        <DialogHeader>
-                            <DialogTitle className="flex items-center gap-2">
-                                <Filter className="size-4" aria-hidden="true" />
-                                Filter Data
-                            </DialogTitle>
-                            <DialogDescription>Pilih status pesanan yang ingin ditampilkan.</DialogDescription>
-                        </DialogHeader>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="order-status">Filter Status</Label>
-                            <Input
-                                id="order-status"
-                                name="status"
-                                type="text"
-                                list="order-status-suggestions"
-                                defaultValue={filters?.status ?? ''}
-                                placeholder="Semua status"
-                                autoComplete="off"
-                            />
-                            <datalist id="order-status-suggestions">
-                                {STATUS_SUGGESTIONS.map((status) => (
-                                    <option key={status} value={status} />
-                                ))}
-                            </datalist>
-                        </div>
-
-                        <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
-                            <Button asChild variant="destructive">
-                                <Link href="/order/history">
-                                    <RotateCcw className="size-4" aria-hidden="true" />
-                                    Reset
-                                </Link>
-                            </Button>
-                            <div className="flex gap-2 sm:justify-end">
-                                <Button variant="outline" onClick={() => setShowFilter(false)}>
-                                    <X className="size-4" aria-hidden="true" />
-                                    Tutup
-                                </Button>
-                                <Button type="submit">
-                                    <Filter className="size-4" aria-hidden="true" />
-                                    Filter
-                                </Button>
-                            </div>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
 
             <Dialog open={showRefillInfo} onOpenChange={setShowRefillInfo}>
                 <DialogContent className="sm:max-w-2xl">

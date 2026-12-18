@@ -31,12 +31,24 @@ class OrderHistoryController extends Controller
     public function index(Request $request): InertiaResponse
     {
         $status = $request->query('status');
+        $search = $this->searchTerm($request->query('search', ''));
+        $like = '%'.addcslashes($search, '\\%_').'%';
 
         $orders = OrderList::query()
             ->where('user_id', $request->user()->id)
             ->when(
                 is_string($status) && $status !== '',
                 fn (Builder $query) => $query->where('status', $status)
+            )
+            ->when(
+                $search !== '',
+                function (Builder $query) use ($like): void {
+                    $query->where(function (Builder $inner) use ($like): void {
+                        $inner->where('order_list.id', 'like', $like)
+                            ->orWhere('order_list.target', 'like', $like)
+                            ->orWhere('order_list.service', 'like', $like);
+                    });
+                }
             )
             ->orderByDesc('id')
             ->paginate(15)
@@ -47,8 +59,18 @@ class OrderHistoryController extends Controller
             'orders' => $orders,
             'filters' => [
                 'status' => is_string($status) ? $status : '',
+                'search' => $search,
             ],
         ]);
+    }
+
+    private function searchTerm(mixed $value): string
+    {
+        if (! is_string($value)) {
+            return '';
+        }
+
+        return trim($value);
     }
 
     public function show(Request $request, int|string $id): InertiaResponse|JsonResponse
