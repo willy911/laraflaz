@@ -753,6 +753,37 @@ class WebsiteConfigController extends Controller
     }
 
     /**
+     * Uji koneksi CDN memakai nilai form seksi cdn (fallback ke secret
+     * tersimpan di DB bila field secret dikosongkan). Secret tidak pernah
+     * ditulis ke flash/log.
+     */
+    public function cdnTest(Request $request): RedirectResponse
+    {
+        try {
+            $values = $request->input('values', []);
+            $flat = is_array($values) ? $this->flattenValues($values) : [];
+
+            $overrides = [];
+            foreach (self::TABS['cdn'] as $key) {
+                if (array_key_exists($key, $flat) && ! is_array($flat[$key])) {
+                    $overrides[$key] = $flat[$key] === null ? '' : (string) $flat[$key];
+                }
+            }
+
+            $result = $this->imageUpload->testConnection($overrides);
+            $message = (string) ($result['message'] ?? '');
+
+            if (($result['ok'] ?? false) === true) {
+                return back()->with('responseSuccess', $message !== '' ? $message : 'Koneksi CDN berhasil.');
+            }
+
+            return back()->with('responseError', $message !== '' ? $message : 'Koneksi CDN gagal.');
+        } catch (Throwable) {
+            return back()->with('responseError', 'Koneksi CDN gagal diuji.');
+        }
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function item(string $key, mixed $stored, bool $exists, bool $hiddenExtra = false): array

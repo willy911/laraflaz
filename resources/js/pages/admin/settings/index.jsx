@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
-import { Check, Info, KeyRound, Mail, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Info, KeyRound, Loader2, Mail, Plus, RotateCcw, Trash2, Wifi } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
@@ -69,6 +69,15 @@ const LANDING_ARRAY_KEYS = [
 
 const WIDGET_KEYS = ['landing_widget_icon', 'landing_widget_header', 'landing_widget_body'];
 const FAQ_KEYS = ['landing_faq_question', 'landing_faq_answer'];
+
+const CDN_REQUIRED_KEYS = [
+    'cdn_url',
+    'cdn_endpoint',
+    'cdn_bucket',
+    'cdn_region',
+    'cdn_access_key_id',
+    'cdn_secret_access_key',
+];
 
 // Field informasi halaman & register yang memakai editor rich-text TinyMCE.
 const RICH_TEXT_FIELDS = ['order_info', 'deposit_info', 'register_tos'];
@@ -482,6 +491,7 @@ export default function SettingsIndex({ tabs = {} }) {
     const [formError, setFormError] = useState(null);
     const [processing, setProcessing] = useState(false);
     const [testingSmtp, setTestingSmtp] = useState(false);
+    const [testingCdn, setTestingCdn] = useState(false);
 
     useEffect(() => {
         setServerTabs(tabs);
@@ -766,6 +776,36 @@ export default function SettingsIndex({ tabs = {} }) {
             preserveState: true,
             onFinish: () => setTestingSmtp(false),
         });
+    }
+
+    function isCdnComplete() {
+        return CDN_REQUIRED_KEYS.every((name) => {
+            const item = itemMap[name];
+            const value = String(currentValues[name] ?? '').trim();
+
+            if (value !== '') {
+                return true;
+            }
+
+            return Boolean(item?.secret && item?.filled === true);
+        });
+    }
+
+    function handleCdnTest() {
+        if (testingCdn || processing) {
+            return;
+        }
+
+        setTestingCdn(true);
+        router.post(
+            '/admin/website-config/cdn-test',
+            { values: { cdn: currentValues } },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onFinish: () => setTestingCdn(false),
+            }
+        );
     }
 
     function renderField(name) {
@@ -1165,6 +1205,30 @@ export default function SettingsIndex({ tabs = {} }) {
                             Jika konfigurasi CDN belum lengkap atau unggahan ke CDN gagal, gambar akan otomatis
                             disimpan ke storage lokal.
                         </p>
+                        {isCdnComplete() && (
+                            <div className="grid gap-2">
+                                <div>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={handleCdnTest}
+                                        disabled={testingCdn || processing}
+                                    >
+                                        {testingCdn ? (
+                                            <Loader2 className="animate-spin" aria-hidden="true" />
+                                        ) : (
+                                            <Wifi aria-hidden="true" />
+                                        )}
+                                        {testingCdn ? 'Menguji...' : 'Test Koneksi'}
+                                    </Button>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    Test koneksi mengunggah lalu menghapus objek uji kecil memakai konfigurasi form
+                                    saat ini. Bila field secret dikosongkan, secret tersimpan di database yang
+                                    dipakai.
+                                </p>
+                            </div>
+                        )}
                     </div>
                 );
 

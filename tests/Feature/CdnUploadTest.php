@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -390,6 +391,301 @@ class CdnUploadTest extends TestCase
         $this->assertTrue(Storage::disk('public')->exists($methodImage));
 
         Http::assertNothingSent();
+    }
+
+    public function test_connection_test_uploads_probe_then_deletes_it_with_sigv4(): void
+    {
+        $this->configureCdn();
+        $service = app(ImageUploadService::class);
+
+        Http::fake(function (ClientRequest $request) {
+            return $request->method() === 'DELETE'
+                ? Http::response('', 204)
+                : Http::response('', 200);
+        });
+
+        $result = $service->testConnection();
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('Koneksi CDN berhasil.', $result['message']);
+        $this->assertStringNotContainsString('zz-cdn-secret', $result['message']);
+
+        $putRequests = [];
+        $deleteRequests = [];
+
+        Http::assertSent(function (ClientRequest $request) use (&$putRequests, &$deleteRequests): bool {
+            if ($request->method() === 'PUT') {
+                $putRequests[] = $request;
+            } elseif ($request->method() === 'DELETE') {
+                $deleteRequests[] = $request;
+            }
+
+            return true;
+        });
+
+        $this->assertCount(1, $putRequests, 'Test koneksi harus mengirim tepat satu PUT.');
+        $this->assertCount(1, $deleteRequests, 'Test koneksi harus mengirim tepat satu DELETE.');
+
+        $put = $putRequests[0];
+        $delete = $deleteRequests[0];
+
+        $this->assertMatchesRegularExpression(
+            '#^https://r2\.test/bucket-cdn/assets/upload/\.connection-test-[a-f0-9]+\.txt$#',
+            $put->url(),
+            'PUT harus path-style ke endpoint/bucket/key objek uji.'
+        );
+
+        $putAuthorization = $put->header('Authorization')[0] ?? '';
+        $this->assertStringStartsWith('AWS4-HMAC-SHA256 Credential=AKIAZZTEST/', $putAuthorization);
+        $this->assertStringContainsString('/auto/s3/aws4_request', $putAuthorization);
+        $this->assertStringContainsString(
+            'SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date',
+            $putAuthorization
+        );
+        $this->assertStringContainsString('Signature=', $putAuthorization);
+
+        $this->assertSame('DELETE', $delete->method());
+        $this->assertSame($put->url(), $delete->url(), 'DELETE harus memakai URL objek uji yang sama.');
+
+        $deleteAuthorization = $delete->header('Authorization')[0] ?? '';
+        $this->assertStringStartsWith('AWS4-HMAC-SHA256 Credential=AKIAZZTEST/', $deleteAuthorization);
+        $this->assertStringContainsString('/auto/s3/aws4_request', $deleteAuthorization);
+        $this->assertStringContainsString('Signature=', $deleteAuthorization);
+    }
+
+    public function test_connection_test_reports_http_status_failure_without_throwing(): void
+    {
+        $this->configureCdn();
+        $service = app(ImageUploadService::class);
+
+        Http::fake(['*' => Http::response('AccessDenied', 403)]);
+
+        $result = $service->testConnection();
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('403', $result['message']);
+        $this->assertStringNotContainsString('zz-cdn-secret', $result['message']);
+        Http::assertSentCount(1);
+    }
+
+    public function test_connection_test_accepts_complete_overrides_without_db_config(): void
+    {
+        $service = app(ImageUploadService::class);
+
+        Http::fake(function (ClientRequest $request) {
+            return $request->method() === 'DELETE'
+                ? Http::response('', 204)
+                : Http::response('', 200);
+        });
+
+        $result = $service->testConnection([
+            'cdn_url' => 'https://cdn-override.test',
+            'cdn_endpoint' => 'https://r2-override.test',
+            'cdn_bucket' => 'bucket-override',
+            'cdn_region' => '',
+            'cdn_access_key_id' => 'AKIAZZOVERRIDE',
+            'cdn_secret_access_key' => 'zz-override-secret',
+        ]);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('Koneksi CDN berhasil.', $result['message']);
+        $this->assertStringNotContainsString('zz-override-secret', $result['message']);
+
+        $putRequests = [];
+        $deleteRequests = [];
+
+        Http::assertSent(function (ClientRequest $request) use (&$putRequests, &$deleteRequests): bool {
+            if ($request->method() === 'PUT') {
+                $putRequests[] = $request;
+            } elseif ($request->method() === 'DELETE') {
+                $deleteRequests[] = $request;
+            }
+
+            return true;
+        });
+
+        $this->assertCount(1, $putRequests);
+        $this->assertCount(1, $deleteRequests);
+
+        $put = $putRequests[0];
+        $this->assertStringStartsWith(
+            'https://r2-override.test/bucket-override/assets/upload/.connection-test-',
+            $put->url()
+        );
+        $this->assertStringEndsWith('.txt', $put->url());
+
+        $authorization = $put->header('Authorization')[0] ?? '';
+        $this->assertStringStartsWith('AWS4-HMAC-SHA256 Credential=AKIAZZOVERRIDE/', $authorization);
+        $this->assertStringContainsString('/auto/s3/aws4_request', $authorization);
+        $this->assertSame($put->url(), $deleteRequests[0]->url());
+    }
+
+    public function test_connection_test_uses_stored_secret_when_override_secret_is_empty(): void
+    {
+        $storedSecret = 'zz-stored-secret-value';
+        $this->configureCdn(['cdn_secret_access_key' => $storedSecret]);
+        $service = app(ImageUploadService::class);
+
+        Http::fake(function (ClientRequest $request) {
+            return $request->method() === 'DELETE'
+                ? Http::response('', 204)
+                : Http::response('', 200);
+        });
+
+        $result = $service->testConnection([
+            'cdn_url' => 'https://cdn.test',
+            'cdn_endpoint' => 'https://r2.test',
+            'cdn_bucket' => 'bucket-from-form',
+            'cdn_region' => 'auto',
+            'cdn_access_key_id' => 'AKIAZZTEST',
+            'cdn_secret_access_key' => '',
+        ]);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('Koneksi CDN berhasil.', $result['message']);
+        $this->assertStringNotContainsString($storedSecret, $result['message']);
+
+        Http::assertSent(function (ClientRequest $request): bool {
+            if ($request->method() !== 'PUT') {
+                return false;
+            }
+
+            $this->assertStringStartsWith(
+                'https://r2.test/bucket-from-form/assets/upload/.connection-test-',
+                $request->url()
+            );
+
+            return true;
+        });
+        Http::assertSentCount(2);
+    }
+
+    public function test_connection_test_rejects_incomplete_or_invalid_config_without_http(): void
+    {
+        $service = app(ImageUploadService::class);
+        Http::fake();
+
+        $missing = $service->testConnection();
+        $this->assertFalse($missing['ok']);
+        $this->assertSame('Konfigurasi CDN belum lengkap.', $missing['message']);
+
+        $this->configureCdn();
+
+        // Override non-secret kosong dipakai apa adanya (tidak fallback DB).
+        $emptyOverride = $service->testConnection(['cdn_bucket' => '']);
+        $this->assertFalse($emptyOverride['ok']);
+        $this->assertSame('Konfigurasi CDN belum lengkap.', $emptyOverride['message']);
+
+        foreach (['not-a-url', 'ftp://r2.test'] as $endpoint) {
+            $this->configureCdn(['cdn_endpoint' => $endpoint]);
+
+            $invalid = $service->testConnection();
+            $this->assertFalse($invalid['ok']);
+            $this->assertSame('Endpoint CDN tidak valid.', $invalid['message']);
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_admin_cdn_test_route_reports_failure_and_success_without_leaking_secret(): void
+    {
+        $this->assertTrue(Route::has('admin.website-config.cdn-test'));
+
+        Http::fake(function (ClientRequest $request) {
+            return $request->method() === 'DELETE'
+                ? Http::response('', 204)
+                : Http::response('', 200);
+        });
+
+        $missing = $this->post('/admin/website-config/cdn-test');
+        $missing->assertRedirect();
+        $missing->assertSessionHas('responseError', 'Konfigurasi CDN belum lengkap.');
+        Http::assertNothingSent();
+
+        $secret = 'zz-controller-secret';
+        $this->configureCdn(['cdn_secret_access_key' => $secret]);
+
+        $invalid = $this->post('/admin/website-config/cdn-test', [
+            'values' => [
+                'cdn' => [
+                    'cdn_url' => 'https://cdn.test',
+                    'cdn_endpoint' => 'bukan-url',
+                    'cdn_bucket' => 'bucket-cdn',
+                    'cdn_region' => 'auto',
+                    'cdn_access_key_id' => 'AKIAZZTEST',
+                    'cdn_secret_access_key' => '',
+                ],
+            ],
+        ]);
+        $invalid->assertRedirect();
+        $invalid->assertSessionHas('responseError', 'Endpoint CDN tidak valid.');
+        Http::assertNothingSent();
+
+        $success = $this->post('/admin/website-config/cdn-test', [
+            'values' => [
+                'cdn' => [
+                    'cdn_url' => 'https://cdn.test',
+                    'cdn_endpoint' => 'https://r2.test',
+                    'cdn_bucket' => 'bucket-from-form',
+                    'cdn_region' => 'auto',
+                    'cdn_access_key_id' => 'AKIAZZTEST',
+                    'cdn_secret_access_key' => '',
+                ],
+            ],
+        ]);
+
+        $success->assertRedirect();
+        $success->assertSessionHas('responseSuccess', 'Koneksi CDN berhasil.');
+        $this->assertStringNotContainsString($secret, json_encode(session()->all()));
+
+        Http::assertSent(function (ClientRequest $request): bool {
+            if ($request->method() !== 'PUT') {
+                return false;
+            }
+
+            $this->assertStringStartsWith(
+                'https://r2.test/bucket-from-form/assets/upload/.connection-test-',
+                $request->url()
+            );
+            $authorization = $request->header('Authorization')[0] ?? '';
+            $this->assertStringStartsWith('AWS4-HMAC-SHA256 Credential=AKIAZZTEST/', $authorization);
+            $this->assertStringContainsString('/auto/s3/aws4_request', $authorization);
+
+            return true;
+        });
+
+        // Form lengkap tanpa config DB (secret baru dari form).
+        DB::table('website_config')->whereIn('name', self::CDN_KEYS)->delete();
+
+        $formSecret = 'zz-form-only-secret';
+        $formOnly = $this->post('/admin/website-config/cdn-test', [
+            'values' => [
+                'cdn' => [
+                    'cdn_url' => 'https://cdn-form.test',
+                    'cdn_endpoint' => 'https://r2-form.test',
+                    'cdn_bucket' => 'bucket-form-only',
+                    'cdn_region' => '',
+                    'cdn_access_key_id' => 'AKIAZZFORM',
+                    'cdn_secret_access_key' => $formSecret,
+                ],
+            ],
+        ]);
+
+        $formOnly->assertRedirect();
+        $formOnly->assertSessionHas('responseSuccess', 'Koneksi CDN berhasil.');
+        $this->assertStringNotContainsString($formSecret, json_encode(session()->all()));
+
+        Http::assertSent(function (ClientRequest $request): bool {
+            if ($request->method() !== 'PUT') {
+                return false;
+            }
+
+            $authorization = $request->header('Authorization')[0] ?? '';
+
+            return str_starts_with($request->url(), 'https://r2-form.test/bucket-form-only/assets/upload/.connection-test-')
+                && str_starts_with($authorization, 'AWS4-HMAC-SHA256 Credential=AKIAZZFORM/')
+                && str_contains($authorization, '/auto/s3/aws4_request');
+        });
     }
 
     /** @param array<string, string> $overrides */

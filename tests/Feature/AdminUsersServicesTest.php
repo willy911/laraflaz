@@ -197,6 +197,62 @@ class AdminUsersServicesTest extends TestCase
         );
     }
 
+    public function test_service_show_json_returns_service_and_order_stats(): void
+    {
+        $service = $this->existingServiceRow();
+
+        $response = $this->getJson("/admin/service/{$service->id}");
+
+        $response->assertOk();
+        $response->assertJsonStructure([
+            'service' => ['id', 'name'],
+            'orderStats' => ['total', 'revenue'],
+        ]);
+        $this->assertSame((int) $service->id, (int) $response->json('service.id'));
+    }
+
+    public function test_service_show_browser_redirects_to_index_detail_modal(): void
+    {
+        $service = $this->existingServiceRow();
+
+        $this->get("/admin/service/{$service->id}")
+            ->assertRedirect("/admin/service?detail={$service->id}");
+    }
+
+    public function test_service_edit_json_returns_service_with_base_price_categories_providers(): void
+    {
+        $service = $this->existingServiceRow();
+
+        $response = $this->getJson("/admin/service/{$service->id}/edit");
+
+        $response->assertOk();
+        $response->assertJsonStructure([
+            'service' => ['id', 'base_price'],
+            'categories',
+            'providers',
+        ]);
+
+        $payload = $response->json();
+        $this->assertIsArray($payload['categories'] ?? null);
+        $this->assertIsArray($payload['providers'] ?? null);
+
+        $expectedBasePrice = round((float) $service->price - (float) $service->profit, 2);
+        $this->assertEqualsWithDelta(
+            $expectedBasePrice,
+            (float) ($payload['service']['base_price'] ?? 0),
+            0.001,
+            'base_price must equal price - profit (CI semantics).'
+        );
+    }
+
+    public function test_service_edit_browser_redirects_to_index_edit_modal(): void
+    {
+        $service = $this->existingServiceRow();
+
+        $this->get("/admin/service/{$service->id}/edit")
+            ->assertRedirect("/admin/service?edit={$service->id}");
+    }
+
     public function test_service_category_create_update_and_destroy(): void
     {
         $initialName = 'ZZ Batch7 Category '.Str::random(6);
@@ -242,6 +298,17 @@ class AdminUsersServicesTest extends TestCase
                 (string) $response->getSession()->get('responseError', '')
             );
         }
+    }
+
+    /**
+     * Ambil satu baris layanan yang sudah ada di fp_test_dev (read-only).
+     */
+    private function existingServiceRow(): object
+    {
+        $service = DB::table('service')->select(['id', 'price', 'profit'])->orderBy('id')->first();
+        $this->assertNotNull($service, 'fp_test_dev must have a service row.');
+
+        return $service;
     }
 
     private function makeRequest(string $method, string $uri, array $parameters = []): Request

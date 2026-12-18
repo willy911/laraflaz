@@ -28,6 +28,9 @@ class ImageUploadService
         'cdn_secret_access_key',
     ];
 
+    /** Placeholder yang dikirim balik frontend untuk secret tersimpan. */
+    private const MASK = '••••••••';
+
     public function isConfigured(): bool
     {
         return $this->configuration() !== null;
@@ -134,9 +137,119 @@ class ImageUploadService
     }
 
     /**
+     * Uji koneksi CDN memakai konfigurasi dari form (override) atau DB.
+     *
+     * Override non-secret dipakai apa adanya (termasuk string kosong); override
+     * secret yang kosong/placeholder jatuh kembali ke nilai tersimpan di DB.
+     * Tidak pernah melempar dan tidak pernah memuat secret di pesan/log.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array{ok: bool, message: string}
+     */
+    public function testConnection(array $overrides = []): array
+    {
+        try {
+            $config = $this->configuration($overrides);
+
+            if ($config === null) {
+                return ['ok' => false, 'message' => 'Konfigurasi CDN belum lengkap.'];
+            }
+
+            $endpoint = rtrim($config['endpoint'], '/');
+            $parsed = parse_url($endpoint);
+
+            if (! is_array($parsed)
+                || ! isset($parsed['scheme'], $parsed['host'])
+                || ! in_array(strtolower((string) $parsed['scheme']), ['http', 'https'], true)
+                || trim((string) $parsed['host']) === ''
+                || filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
+                return ['ok' => false, 'message' => 'Endpoint CDN tidak valid.'];
+            }
+
+            $host = (string) $parsed['host'];
+
+            if (isset($parsed['port'])) {
+                $host .= ':'.(int) $parsed['port'];
+            }
+
+            $basePath = rtrim((string) ($parsed['path'] ?? ''), '/');
+            $encodedBucket = rawurlencode($config['bucket']);
+            $probeKey = 'assets/upload/.connection-test-'.bin2hex(random_bytes(8)).'.txt';
+            $encodedKey = $this->encodeKey($probeKey);
+            $canonicalUri = $basePath.'/'.$encodedBucket.'/'.$encodedKey;
+            $requestUrl = $endpoint.'/'.$encodedBucket.'/'.$encodedKey;
+
+            $mime = 'text/plain';
+            $bytes = 'CDN connection test '.gmdate('c');
+            $payloadHash = hash('sha256', $bytes);
+
+            $authorization = $this->authorization(
+                $config,
+                $host,
+                $canonicalUri,
+                $mime,
+                $bytes,
+                'PUT'
+            );
+
+            $response = Http::withHeaders([
+                'Authorization' => $authorization['header'],
+                'x-amz-date' => $authorization['amzDate'],
+                'x-amz-content-sha256' => $payloadHash,
+                'Content-Type' => $mime,
+            ])->withBody($bytes, $mime)->timeout(15)->put($requestUrl);
+
+            if (! $response->successful()) {
+                Log::warning('CDN connection test failed.', [
+                    'status' => $response->status(),
+                ]);
+
+                return [
+                    'ok' => false,
+                    'message' => 'Koneksi CDN gagal (HTTP '.$response->status().').',
+                ];
+            }
+
+            // Bersihkan objek uji best-effort; kegagalan DELETE tidak
+            // menggagalkan hasil test koneksi.
+            try {
+                $emptyHash = hash('sha256', '');
+                $deleteAuthorization = $this->authorization(
+                    $config,
+                    $host,
+                    $canonicalUri,
+                    $mime,
+                    '',
+                    'DELETE'
+                );
+
+                Http::withHeaders([
+                    'Authorization' => $deleteAuthorization['header'],
+                    'x-amz-date' => $deleteAuthorization['amzDate'],
+                    'x-amz-content-sha256' => $emptyHash,
+                    'Content-Type' => $mime,
+                ])->timeout(10)->delete($requestUrl);
+            } catch (Throwable $exception) {
+                Log::warning('CDN connection test cleanup failed.', [
+                    'error' => $exception::class,
+                ]);
+            }
+
+            return ['ok' => true, 'message' => 'Koneksi CDN berhasil.'];
+        } catch (Throwable $exception) {
+            Log::warning('CDN connection test error.', [
+                'error' => $exception::class,
+            ]);
+
+            return ['ok' => false, 'message' => 'Koneksi CDN gagal diuji.'];
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
      * @return array{url: string, endpoint: string, bucket: string, region: string, access_key: string, secret: string}|null
      */
-    private function configuration(): ?array
+    private function configuration(array $overrides = []): ?array
     {
         try {
             $rows = DB::table('website_config')
@@ -146,11 +259,26 @@ class ImageUploadService
             return null;
         }
 
+        $allowed = array_flip(array_merge(self::REQUIRED_KEYS, ['cdn_region']));
+        $overrides = array_intersect_key($overrides, $allowed);
+
         $values = [];
 
         foreach (self::REQUIRED_KEYS as $key) {
-            $value = $rows->get($key);
-            $value = is_string($value) ? trim($value) : '';
+            $stored = $rows->get($key);
+            $stored = is_string($stored) ? trim($stored) : '';
+
+            $hasOverride = array_key_exists($key, $overrides) && is_scalar($overrides[$key]);
+            $override = $hasOverride ? trim((string) $overrides[$key]) : '';
+
+            if ($key === 'cdn_secret_access_key') {
+                $useOverride = $hasOverride && $override !== '' && $override !== self::MASK;
+                $value = $useOverride ? $override : $stored;
+            } elseif ($hasOverride) {
+                $value = $override;
+            } else {
+                $value = $stored;
+            }
 
             if ($value === '') {
                 return null;
@@ -161,6 +289,10 @@ class ImageUploadService
 
         $region = $rows->get('cdn_region');
         $region = is_string($region) ? trim($region) : '';
+
+        if (array_key_exists('cdn_region', $overrides) && is_scalar($overrides['cdn_region'])) {
+            $region = trim((string) $overrides['cdn_region']);
+        }
 
         return [
             'url' => $values['cdn_url'],
@@ -178,7 +310,7 @@ class ImageUploadService
     }
 
     /**
-     * Bangun header Authorization AWS SigV4 untuk PUT objek S3 path-style.
+     * Bangun header Authorization AWS SigV4 untuk objek S3 path-style.
      *
      * @param  array{url: string, endpoint: string, bucket: string, region: string, access_key: string, secret: string}  $config
      * @return array{header: string, amzDate: string}
@@ -188,7 +320,8 @@ class ImageUploadService
         string $host,
         string $canonicalUri,
         string $mime,
-        string $bytes
+        string $bytes,
+        string $method = 'PUT'
     ): array {
         $payloadHash = hash('sha256', $bytes);
         $amzDate = gmdate('Ymd\THis\Z');
@@ -212,7 +345,7 @@ class ImageUploadService
 
         $signedHeaders = implode(';', array_keys($headers));
 
-        $canonicalRequest = "PUT\n{$canonicalUri}\n\n{$canonicalHeaders}\n{$signedHeaders}\n{$payloadHash}";
+        $canonicalRequest = "{$method}\n{$canonicalUri}\n\n{$canonicalHeaders}\n{$signedHeaders}\n{$payloadHash}";
         $stringToSign = "AWS4-HMAC-SHA256\n{$amzDate}\n{$scope}\n".hash('sha256', $canonicalRequest);
 
         $signingKey = hash_hmac('sha256', $date, 'AWS4'.$config['secret'], true);

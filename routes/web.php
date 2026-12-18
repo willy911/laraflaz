@@ -344,6 +344,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/website-config', [AdminWebsiteConfigController::class, 'index'])->name('website-config.index');
         Route::post('/website-config', [AdminWebsiteConfigController::class, 'update'])->name('website-config.update');
         Route::post('/website-config/smtp-test', [AdminWebsiteConfigController::class, 'smtpTest'])->name('website-config.smtp-test');
+        Route::post('/website-config/cdn-test', [AdminWebsiteConfigController::class, 'cdnTest'])->name('website-config.cdn-test');
 
         // Konten situs (CI admin/Banner, Page, Info, Auto_desc, Replace_keyword, Service_recommended)
         Route::get('/banner', [AdminBannerController::class, 'index'])->name('banner.index');

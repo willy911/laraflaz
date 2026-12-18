@@ -60,7 +60,10 @@ class ServiceController extends Controller
             ->when($status !== null && $status !== '' && in_array((string) $status, ['0', '1'], true), fn ($query) => $query->where('service.status', (int) $status))
             ->orderByDesc('service.id')
             ->paginate(15)
-            ->withQueryString();
+            ->appends($request->except(['detail', 'edit', 'page']));
+
+        $detailParam = filter_var($request->input('detail'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $editParam = filter_var($request->input('edit'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
         return Inertia::render('admin/services/Index', [
             'services' => $services,
@@ -73,10 +76,12 @@ class ServiceController extends Controller
             ],
             'categories' => $this->categoryOptions(),
             'providers' => $this->providerOptions(),
+            'openDetailId' => $detailParam === false ? null : $detailParam,
+            'openEditId' => $editParam === false ? null : $editParam,
         ]);
     }
 
-    public function show(Request $request, int $id): InertiaResponse|JsonResponse
+    public function show(Request $request, int $id): JsonResponse|RedirectResponse
     {
         $service = $this->serviceQuery()
             ->where('service.id', $id)
@@ -99,7 +104,7 @@ class ServiceController extends Controller
             return response()->json($data);
         }
 
-        return Inertia::render('admin/services/Show', $data);
+        return redirect()->to(self::INDEX_URL.'?detail='.$id);
     }
 
     public function create(): InertiaResponse
@@ -121,18 +126,22 @@ class ServiceController extends Controller
             ->with('responseSuccess', "Data #{$service->id} berhasil ditambahkan.");
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(Request $request, int $id): JsonResponse|RedirectResponse
     {
         $service = Service::query()->findOrFail($id);
         $data = $service->toArray();
         // Harga dasar form (CI): price tersimpan sudah termasuk profit.
         $data['base_price'] = round((float) $service->price - (float) $service->profit, 2);
 
-        return Inertia::render('admin/services/Edit', [
-            'service' => $data,
-            'categories' => $this->categoryOptions(),
-            'providers' => $this->providerOptions(),
-        ]);
+        if ($request->wantsJson()) {
+            return response()->json([
+                'service' => $data,
+                'categories' => $this->categoryOptions(),
+                'providers' => $this->providerOptions(),
+            ]);
+        }
+
+        return redirect()->to(self::INDEX_URL.'?edit='.$id);
     }
 
     public function update(Request $request, int $id): RedirectResponse

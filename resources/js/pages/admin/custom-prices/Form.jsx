@@ -6,9 +6,7 @@ import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-
-const SELECT_CLASS =
-    'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
+import Combobox from '../../../components/order/combobox.jsx';
 
 function flashMessage(value) {
     if (typeof value === 'string') {
@@ -116,39 +114,37 @@ export default function CustomPriceForm({ customPrice = null, users = [], servic
                         <form onSubmit={submit} className="grid gap-4">
                             <div className="grid gap-2">
                                 <Label htmlFor="custom-price-user">Pengguna</Label>
-                                <select
+                                <Combobox
                                     id="custom-price-user"
+                                    options={users.map((user) => ({
+                                        value: String(user.id),
+                                        label: user.username,
+                                    }))}
                                     value={data.user_id}
-                                    onChange={(event) => setData('user_id', event.target.value)}
-                                    className={SELECT_CLASS}
-                                    aria-invalid={errors.user_id ? true : undefined}
-                                >
-                                    <option value="">Pilih pengguna</option>
-                                    {users.map((user) => (
-                                        <option key={user.id} value={user.id}>
-                                            {user.username}
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(value) => setData('user_id', value)}
+                                    placeholder="Pilih pengguna"
+                                    searchPlaceholder="Cari pengguna..."
+                                    emptyText="Pengguna tidak ditemukan."
+                                    className={errors.user_id ? 'border-destructive' : ''}
+                                />
                                 <FieldError errors={errors} name="user_id" />
                             </div>
 
                             <div className="grid gap-2">
                                 <Label htmlFor="custom-price-service">Layanan</Label>
-                                <select
+                                <Combobox
                                     id="custom-price-service"
+                                    options={services.map((service) => ({
+                                        value: String(service.id),
+                                        label: service.name,
+                                    }))}
                                     value={data.service_id}
-                                    onChange={(event) => setData('service_id', event.target.value)}
-                                    className={SELECT_CLASS}
-                                    aria-invalid={errors.service_id ? true : undefined}
-                                >
-                                    <option value="">Pilih layanan</option>
-                                    {services.map((service) => (
-                                        <option key={service.id} value={service.id}>
-                                            {service.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(value) => setData('service_id', value)}
+                                    placeholder="Pilih layanan"
+                                    searchPlaceholder="Cari layanan..."
+                                    emptyText="Layanan tidak ditemukan."
+                                    className={errors.service_id ? 'border-destructive' : ''}
+                                />
                                 <FieldError errors={errors} name="service_id" />
                             </div>
 

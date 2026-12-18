@@ -12,7 +12,9 @@ import { Label } from '../../../components/ui/label.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
+import CategoryCombobox from '../../../components/fetch-service/CategoryCombobox.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
+import ServiceForm from './ServiceForm.jsx';
 import { ServiceDetailContent } from './Show.jsx';
 
 function flashMessage(value) {
@@ -84,12 +86,25 @@ function Pagination({ links }) {
     );
 }
 
-export default function ServicesIndex({ services, filters = {}, categories = [], providers = [], queries = {} }) {
+export default function ServicesIndex({
+    services,
+    filters = {},
+    categories = [],
+    providers = [],
+    queries = {},
+    openDetailId = null,
+    openEditId = null,
+}) {
     const page = usePage();
     const basePath = (page.url ?? '/admin/service').split('?')[0];
     const rows = services?.data ?? [];
     const links = services?.links ?? [];
-    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
+
+    const [categoryFilter, setCategoryFilter] = useState(() => String(filters.category_id ?? ''));
+    const categoryMountedRef = useRef(false);
+    const categorySubmittedRef = useRef(String(filters.category_id ?? ''));
+    const categoryFilterValueRef = useRef(String(filters.category_id ?? ''));
 
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailLoading, setDetailLoading] = useState(false);
@@ -97,6 +112,16 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
     const [detailData, setDetailData] = useState(null);
     const [detailId, setDetailId] = useState(null);
     const detailRequestRef = useRef(0);
+
+    const [editOpen, setEditOpen] = useState(false);
+    const [editLoading, setEditLoading] = useState(false);
+    const [editError, setEditError] = useState(null);
+    const [editData, setEditData] = useState(null);
+    const [editId, setEditId] = useState(null);
+    const editRequestRef = useRef(0);
+
+    const openDetailFromPropRef = useRef(false);
+    const openEditFromPropRef = useRef(false);
 
     const [selectedIds, setSelectedIds] = useState([]);
     const [bulkLoading, setBulkLoading] = useState(null);
@@ -123,6 +148,21 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
 
+    const clearModalQueryParam = (key) => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const url = new URL(window.location.href);
+
+        if (!url.searchParams.has(key)) {
+            return;
+        }
+
+        url.searchParams.delete(key);
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    };
+
     const closeDetail = () => {
         detailRequestRef.current += 1;
         setDetailOpen(false);
@@ -130,9 +170,22 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
         setDetailError(null);
         setDetailData(null);
         setDetailId(null);
+        clearModalQueryParam('detail');
+    };
+
+    const closeEdit = () => {
+        editRequestRef.current += 1;
+        setEditOpen(false);
+        setEditLoading(false);
+        setEditError(null);
+        setEditData(null);
+        setEditId(null);
+        clearModalQueryParam('edit');
     };
 
     const openDetail = async (id) => {
+        closeEdit();
+
         const requestId = detailRequestRef.current + 1;
         detailRequestRef.current = requestId;
         setDetailId(id);
@@ -170,6 +223,109 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
             }
         }
     };
+
+    const openEdit = async (id) => {
+        closeDetail();
+
+        const requestId = editRequestRef.current + 1;
+        editRequestRef.current = requestId;
+        setEditId(id);
+        setEditOpen(true);
+        setEditLoading(true);
+        setEditError(null);
+        setEditData(null);
+
+        try {
+            const res = await fetch(`${basePath}/${id}/edit`, {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            });
+
+            if (!res.ok) {
+                throw new Error('Gagal memuat data layanan.');
+            }
+
+            const data = await res.json();
+
+            if (editRequestRef.current !== requestId) {
+                return;
+            }
+
+            setEditData(data);
+        } catch {
+            if (editRequestRef.current !== requestId) {
+                return;
+            }
+
+            setEditError('Gagal memuat data layanan.');
+        } finally {
+            if (editRequestRef.current === requestId) {
+                setEditLoading(false);
+            }
+        }
+    };
+
+    const handleCategoryFilterChange = (value) => {
+        const next = String(value ?? '');
+        categoryFilterValueRef.current = next;
+        setCategoryFilter(next);
+    };
+
+    useEffect(() => {
+        const incoming = String(filters.category_id ?? '');
+
+        if (incoming !== categoryFilterValueRef.current) {
+            categoryFilterValueRef.current = incoming;
+            categorySubmittedRef.current = incoming;
+            setCategoryFilter(incoming);
+        }
+    }, [filters.category_id]);
+
+    useEffect(() => {
+        if (!categoryMountedRef.current) {
+            categoryMountedRef.current = true;
+            categorySubmittedRef.current = categoryFilter;
+
+            return;
+        }
+
+        if (categorySubmittedRef.current === categoryFilter) {
+            return;
+        }
+
+        categorySubmittedRef.current = categoryFilter;
+        submitNow();
+    }, [categoryFilter, submitNow]);
+
+    useEffect(() => {
+        if (openDetailFromPropRef.current) {
+            return;
+        }
+
+        const id = Number(openDetailId);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return;
+        }
+
+        openDetailFromPropRef.current = true;
+        void openDetail(id);
+    }, [openDetailId]);
+
+    useEffect(() => {
+        if (openEditFromPropRef.current) {
+            return;
+        }
+
+        const id = Number(openEditId);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return;
+        }
+
+        openEditFromPropRef.current = true;
+        void openEdit(id);
+    }, [openEditId]);
 
     const closeConfirmDialog = () => {
         if (confirmLoading) {
@@ -381,14 +537,17 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
                             </div>
                             <div className="grid w-48 gap-2">
                                 <Label htmlFor="service-category">Kategori</Label>
-                                <select id="service-category" name="category_id" defaultValue={filters.category_id ?? ''} className={SELECT_CLASS}>
-                                    <option value="">Semua</option>
-                                    {categories.map((category) => (
-                                        <option key={category.id} value={category.id}>
-                                            {category.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                <CategoryCombobox
+                                    id="service-category"
+                                    options={categories}
+                                    value={categoryFilter}
+                                    onChange={handleCategoryFilterChange}
+                                    allowAllLabel="Semua"
+                                    placeholder="Semua"
+                                    searchPlaceholder="Cari kategori..."
+                                    emptyText="Kategori tidak ditemukan."
+                                />
+                                <input type="hidden" name="category_id" value={categoryFilter} />
                             </div>
                             <div className="grid w-44 gap-2">
                                 <Label htmlFor="service-api">API</Label>
@@ -583,10 +742,15 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
                                                         >
                                                             <Eye className="h-4 w-4" aria-hidden="true" />
                                                         </Button>
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link href={`${basePath}/${service.id}/edit`} title="Edit" aria-label="Edit">
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="icon"
+                                                            onClick={() => openEdit(service.id)}
+                                                            title="Edit"
+                                                            aria-label="Edit"
+                                                        >
+                                                            <Pencil className="h-4 w-4" aria-hidden="true" />
                                                         </Button>
                                                         <Button
                                                             type="button"
@@ -670,6 +834,39 @@ export default function ServicesIndex({ services, filters = {}, categories = [],
                         <Alert variant="destructive">{detailError}</Alert>
                     ) : detailData?.service ? (
                         <ServiceDetailContent service={detailData.service} orderStats={detailData.orderStats} inDialog />
+                    ) : null}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={editOpen}
+                onOpenChange={(open) => {
+                    if (open) {
+                        setEditOpen(true);
+                    } else {
+                        closeEdit();
+                    }
+                }}
+            >
+                <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Edit Layanan #{editId ?? ''}</DialogTitle>
+                        <DialogDescription className="sr-only">Form edit layanan.</DialogDescription>
+                    </DialogHeader>
+                    {editLoading ? (
+                        <p className="py-6 text-center text-sm text-muted-foreground">Memuat data...</p>
+                    ) : editError ? (
+                        <Alert variant="destructive">{editError}</Alert>
+                    ) : editData?.service ? (
+                        <ServiceForm
+                            key={editId}
+                            service={editData.service}
+                            categories={editData.categories ?? categories}
+                            providers={editData.providers ?? providers}
+                            inDialog
+                            onSuccess={closeEdit}
+                            onCancel={closeEdit}
+                        />
                     ) : null}
                 </DialogContent>
             </Dialog>
