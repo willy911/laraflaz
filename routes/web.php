@@ -58,7 +58,6 @@ use App\Http\Controllers\Callback\MutationNotifController;
 use App\Http\Controllers\Callback\PaydisiniCreateController;
 use App\Http\Controllers\Guest\LandingController;
 use App\Http\Controllers\Guest\PageController as GuestPageController;
-use App\Http\Controllers\Guest\ServiceCatalogController;
 use App\Http\Controllers\Guest\ServiceLogController;
 use App\Http\Controllers\User\ChildPanelController;
 use App\Http\Controllers\User\DashboardController;
@@ -83,10 +82,6 @@ Route::get('/', function () {
 
     return app(LandingController::class)();
 })->name('guest.landing');
-Route::get('/services/{id}', [ServiceCatalogController::class, 'show'])
-    ->whereNumber('id')
-    ->name('guest.services.show');
-
 // Halaman publik turunan (CI Page::*). /price-list + alias /page/price-list agar nav lama tetap hidup.
 Route::get('/price-list', [GuestPageController::class, 'priceList'])->name('guest.price-list');
 Route::get('/page/price-list', [GuestPageController::class, 'priceList']);

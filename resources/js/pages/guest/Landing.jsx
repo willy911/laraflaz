@@ -442,50 +442,47 @@ export default function Landing(pageProps = {}) {
                                 ).trim();
 
                                 return (
-                                    <Link
+                                    <Card
                                         key={service.id}
-                                        href={`/services/${service.id}`}
-                                        className="group block h-full"
+                                        className="h-full rounded-xl border-primary/40 shadow-sm"
                                     >
-                                        <Card className="h-full rounded-xl border-primary/40 shadow-sm transition-shadow group-hover:shadow-md">
-                                            <CardContent className="flex h-full flex-col gap-4 p-5">
-                                                <CardTitle className="flex items-start justify-center gap-2 text-center text-base leading-snug">
-                                                    <Trophy
-                                                        className="mt-0.5 size-5 shrink-0 text-amber-500"
+                                        <CardContent className="flex h-full flex-col gap-4 p-5">
+                                            <CardTitle className="flex items-start justify-center gap-2 text-center text-base leading-snug">
+                                                <Trophy
+                                                    className="mt-0.5 size-5 shrink-0 text-amber-500"
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="min-w-0 break-words">
+                                                    {service.name}
+                                                </span>
+                                            </CardTitle>
+
+                                            <div className="space-y-2 text-sm text-muted-foreground">
+                                                <div className="flex items-start gap-2">
+                                                    <ShoppingBag
+                                                        className="mt-0.5 size-4 shrink-0 text-primary"
                                                         aria-hidden="true"
                                                     />
                                                     <span className="min-w-0 break-words">
-                                                        {service.name}
+                                                        Total Transaksi {formatRupiah(service.rupiah)}
                                                     </span>
-                                                </CardTitle>
-
-                                                <div className="space-y-2 text-sm text-muted-foreground">
-                                                    <div className="flex items-start gap-2">
-                                                        <ShoppingBag
-                                                            className="mt-0.5 size-4 shrink-0 text-primary"
-                                                            aria-hidden="true"
-                                                        />
-                                                        <span className="min-w-0 break-words">
-                                                            Total Transaksi {formatRupiah(service.rupiah)}
-                                                        </span>
-                                                    </div>
-                                                    <div className="flex items-start gap-2">
-                                                        <Clock
-                                                            className="mt-0.5 size-4 shrink-0 text-primary"
-                                                            aria-hidden="true"
-                                                        />
-                                                        <span className="min-w-0 break-words">
-                                                            Waktu Rata-Rata {averageTime || '-'}
-                                                        </span>
-                                                    </div>
                                                 </div>
+                                                <div className="flex items-start gap-2">
+                                                    <Clock
+                                                        className="mt-0.5 size-4 shrink-0 text-primary"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span className="min-w-0 break-words">
+                                                        Waktu Rata-Rata {averageTime || '-'}
+                                                    </span>
+                                                </div>
+                                            </div>
 
-                                                <p className="mt-auto pt-2 text-center text-lg font-bold break-words text-primary">
-                                                    {formatLandingServicePrice(service)}
-                                                </p>
-                                            </CardContent>
-                                        </Card>
-                                    </Link>
+                                            <p className="mt-auto pt-2 text-center text-lg font-bold break-words text-primary">
+                                                {formatLandingServicePrice(service)}
+                                            </p>
+                                        </CardContent>
+                                    </Card>
                                 );
                             })}
                         </div>

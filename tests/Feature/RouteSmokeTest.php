@@ -40,7 +40,7 @@ class RouteSmokeTest extends TestCase
         $service = Service::query()->where('status', 1)->orderBy('id')->first();
         $this->assertNotNull($service, 'Butuh minimal satu service aktif untuk smoke test.');
 
-        $this->get('/services/'.$service->id)->assertOk();
+        $this->get('/services/'.$service->id)->assertNotFound();
         $this->get('/services/'.$service->id.'/description')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('guest/ServiceDescription'));
