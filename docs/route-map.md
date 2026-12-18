@@ -49,7 +49,7 @@ Konvensi:
 | URL lama CI resmi | URL Laravel target | Status usulan |
 |---|---|---|
 | `/order/single` | `/order/single` (`User\OrderController@create` → Inertia `user/order/Single`) | port |
-| `/order/massal` | `/order/massal` | port |
+| `/order/massal` | digabung ke `POST /order` (`order_mode=mass`) | port — route/menu `/order/massal` dihapus |
 | `/order/refill/{id}/{csrf}` | `POST /orders/{order}/refill` | port — **GET+CSRF-in-URL lama dipensiunkan** (migration-inventory §7.1) |
 | `/order/cancel/{id}/{csrf}` | `POST /orders/{order}/cancel` | port — idem |
 | `/order/history` | `/orders/history` | port |

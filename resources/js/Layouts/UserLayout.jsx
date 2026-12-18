@@ -3,7 +3,6 @@ import {
     Activity,
     ArrowLeftRight,
     Banknote,
-    Boxes,
     Check,
     ChevronDown,
     Code,
@@ -257,7 +256,6 @@ function buildMenu({ websiteConfig, user, morePages }) {
 
     mainItems.push(
         { label: 'Buat Pesanan', href: '/order', icon: ShoppingCart },
-        { label: 'Buat Pesanan Massal', href: '/order/massal', icon: Boxes },
         { label: 'Riwayat Pemesanan', href: '/order/history', icon: History },
         { label: 'Refill', href: '/order/refill-history', icon: RefreshCw },
         { label: 'Deposit', href: '/deposit/new', icon: Wallet },

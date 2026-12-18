@@ -468,6 +468,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
         mentions_custom_list: '',
         comment_replies: '',
         data_order: '',
+        order_mode: 'single',
     });
 
     const [categoryName, setCategoryName] = useState(preselectedService?.category_name ?? '');
@@ -598,6 +599,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
             mentions_custom_list: '',
             comment_replies: '',
             data_order: '',
+            order_mode: orderMode,
         });
     };
 
@@ -613,6 +615,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
             ...current,
             ...emptyServiceFields('', ''),
             data_order: '',
+            order_mode: mode,
         }));
     };
 
@@ -630,12 +633,12 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
         event.preventDefault();
 
         if (orderMode === 'mass') {
-            post('/order/massal', { preserveScroll: true, preserveState: true });
+            post('/order', { preserveScroll: true, preserveState: true });
 
             return;
         }
 
-        post(window.location.pathname);
+        post('/order');
     };
 
     const authBalance = auth?.user?.balance;

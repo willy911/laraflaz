@@ -120,8 +120,6 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/order', [OrderController::class, 'create'])->name('user.order.create');
     Route::post('/order', [OrderController::class, 'store'])->name('user.order.store');
-    Route::get('/order/massal', [OrderController::class, 'massal'])->name('user.order.massal');
-    Route::post('/order/massal', [OrderController::class, 'storeMassal'])->name('user.order.massal.store');
 
     Route::get('/order/history', [OrderHistoryController::class, 'index'])->name('user.order.history');
     Route::get('/order/history/{id}', [OrderHistoryController::class, 'show'])

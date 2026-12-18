@@ -206,7 +206,7 @@ class LegacyWriteAjaxController extends Controller
             }
         }
 
-        return $this->json(true, 'alert', 'Pesanan berhasil dibuat!', url('/order/massal'));
+        return $this->json(true, 'alert', 'Pesanan berhasil dibuat!', url('/order'));
     }
 
     public function staffAddUser(Request $request): JsonResponse

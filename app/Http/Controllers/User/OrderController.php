@@ -47,6 +47,10 @@ class OrderController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($request->input('order_mode') === 'mass') {
+            return $this->storeMassal($request);
+        }
+
         $validated = $request->validate([
             'service_id' => ['required', 'numeric'],
             'target' => ['required', 'string'],
@@ -85,13 +89,6 @@ class OrderController extends Controller
             ->with('responseSuccess', 'Pesanan berhasil dibuat!');
     }
 
-    public function massal(): InertiaResponse
-    {
-        return Inertia::render('user/order/massal', [
-            'services' => $this->activeServices(),
-        ]);
-    }
-
     /**
      * Format yang diterima (implementasi minimal dari massal lama CI):
      *  - Utama : `targets` = array string target per baris + `quantity` sama
@@ -104,7 +101,7 @@ class OrderController extends Controller
      * untuk massal; versi sederhana ini membiarkan OrderPlacementService
      * menangani type apa pun (termasuk derivasi quantity-nya).
      */
-    public function storeMassal(Request $request): RedirectResponse
+    private function storeMassal(Request $request): RedirectResponse
     {
         $request->validate([
             'service_id' => ['required', 'numeric'],

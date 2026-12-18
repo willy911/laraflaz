@@ -203,7 +203,6 @@ class RouteSmokeTest extends TestCase
         $expectations = [
             '/dashboard' => 'user/dashboard',
             '/order' => 'user/order/single',
-            '/order/massal' => 'user/order/massal',
             '/order/history' => 'user/order/history',
             '/deposit/new' => 'user/deposit/new',
             '/deposit/history' => 'user/deposit/history',
@@ -223,6 +222,9 @@ class RouteSmokeTest extends TestCase
             foreach ($expectations as $url => $component) {
                 $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->component($component));
             }
+
+            // Route massal sudah digabung ke POST /order (order_mode=mass).
+            $this->get('/order/massal')->assertNotFound();
         });
 
         // CI Auth::index: user yang sudah login membuka "/" diarahkan ke Dashboard.
