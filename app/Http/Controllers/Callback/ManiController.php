@@ -43,23 +43,45 @@ use Throwable;
  *    tidak ada endpoint to() yang perlu dibuat.
  *
  * Parameter status():
- *  - id / order_id (opsional): batasi ke satu order. Tanpa parameter:
- *    loop semua order non-final ala CI.
+ *  - id / order_id (opsional): batasi ke satu order; tetap terikat
+ *    deadline request.
+ *  - Tanpa parameter: mengambil SEMUA order non-final (ORDER BY id DESC)
+ *    untuk daftar respons seperti CI, tetapi polling provider dibatasi
+ *    anggaran waktu (POLL_BUDGET_SECONDS dihitung dari awal request) dan
+ *    ukuran batch (MAX_BATCH). Order manual (api_id 0) tidak dipoll dan
+ *    tetap muncul di respons dengan updated=false. Target polling diacak
+ *    agar adil antar order (semangat inRandomOrder() cron), bukan selalu
+ *    id terakhir yang sama. Timeout HTTP per provider di-cap
+ *    REQUEST_TIMEOUT_SECONDS (connect CONNECT_TIMEOUT_SECONDS) dan tidak
+ *    pernah melewati sisa deadline.
  *
  * Polling memanggil provider secara normal (perilaku CI); kegagalan
  * polling (api_status/param hilang, HTTP gagal, JSON tak valid, status
- * tak dikenal) => order dilewati dan respons memuat updated=false.
+ * tak dikenal, atau sisa waktu habis) => order dilewati dan respons
+ * memuat updated=false.
  */
 class ManiController extends Controller
 {
+    private const POLL_BUDGET_SECONDS = 18.0;
+
+    private const MIN_POLL_REMAINING_SECONDS = 1.5;
+
+    private const REQUEST_TIMEOUT_SECONDS = 10;
+
+    private const CONNECT_TIMEOUT_SECONDS = 4;
+
+    private const MAX_BATCH = 100;
+
     public function __construct(
         private readonly ProviderParamBuilder $paramBuilder,
-    ) {
-    }
+    ) {}
 
     public function status(Request $request): JsonResponse
     {
         Log::info('CHECKING ORDER');
+
+        $startedAt = microtime(true);
+        $deadline = $startedAt + self::POLL_BUDGET_SECONDS;
 
         $orderId = $request->input('id', $request->input('order_id'));
 
@@ -73,7 +95,7 @@ class ManiController extends Controller
                 ], 200);
             }
 
-            $updated = $this->pollOrderIfNeeded($order);
+            $updated = $this->pollOrderIfNeeded($order, $deadline);
 
             return response()->json(
                 array_merge($this->orderPayload($order->fresh() ?? $order), ['updated' => $updated]),
@@ -81,7 +103,8 @@ class ManiController extends Controller
             );
         }
 
-        // Tanpa id: loop semua order non-final ala CI Mani::status().
+        // Tanpa id: daftar respons tetap semua order non-final ala CI
+        // Mani::status(), tetapi polling dibatasi time budget + batch.
         $orders = OrderList::query()
             ->whereNotIn('status', ['Success', 'Error', 'Partial'])
             ->orderBy('id', 'desc')
@@ -95,13 +118,39 @@ class ManiController extends Controller
             ], 200);
         }
 
+        // Hanya order dengan api_id > 0 yang mungkin berubah saat polling;
+        // order manual tetap masuk daftar respons dengan updated=false.
+        $targets = $orders
+            ->filter(static fn (OrderList $order): bool => (int) $order->api_id > 0)
+            ->shuffle()
+            ->values();
+
+        $updatedById = [];
+        $polled = 0;
+
+        foreach ($targets as $order) {
+            if ($polled >= self::MAX_BATCH
+                || microtime(true) >= $deadline - self::MIN_POLL_REMAINING_SECONDS) {
+                break;
+            }
+
+            $updatedById[(int) $order->id] = $this->pollOrderIfNeeded($order, $deadline);
+            $polled++;
+        }
+
+        // Reload semua order yang di-list dalam satu query dan susun ulang
+        // urutan id DESC; updated hanya true untuk order yang dipoll sukses.
+        $freshOrders = OrderList::query()
+            ->whereIn('id', $orders->pluck('id')->all())
+            ->orderBy('id', 'desc')
+            ->get();
+
         $payloads = [];
 
-        foreach ($orders as $order) {
-            $updated = $this->pollOrderIfNeeded($order);
+        foreach ($freshOrders as $order) {
             $payloads[] = array_merge(
-                $this->orderPayload($order->fresh() ?? $order),
-                ['updated' => $updated]
+                $this->orderPayload($order),
+                ['updated' => $updatedById[(int) $order->id] ?? false]
             );
         }
 
@@ -129,21 +178,24 @@ class ManiController extends Controller
      * Polling satu order. Order final (Success/Error/Partial) tidak
      * dipoll — sama seperti kriteria loop CI.
      */
-    private function pollOrderIfNeeded(OrderList $order): bool
+    private function pollOrderIfNeeded(OrderList $order, ?float $deadline = null): bool
     {
         if (in_array((string) $order->status, ['Success', 'Error', 'Partial'], true)) {
             return false;
         }
 
-        return $this->pollProvider($order);
+        return $this->pollProvider($order, $deadline);
     }
 
     /**
      * SATU-SATUNYA jalur HTTP di controller ini, dipanggil dari status().
-     * Kegagalan apa pun (api_status/param hilang, HTTP gagal, JSON tak
-     * valid, status tak dikenal) => order dilewati, false.
+     * Dengan deadline, timeout per request di-cap REQUEST_TIMEOUT_SECONDS
+     * dan dipangkas agar tidak melewati sisa anggaran waktu; sisa waktu
+     * terlalu tipis => lewati tanpa HTTP. Kegagalan apa pun (api_status/
+     * param hilang, HTTP gagal, JSON tak valid, status tak dikenal) =>
+     * order dilewati, false.
      */
-    private function pollProvider(OrderList $order): bool
+    private function pollProvider(OrderList $order, ?float $deadline = null): bool
     {
         try {
             $apiId = (int) $order->api_id;
@@ -158,10 +210,24 @@ class ManiController extends Controller
                 return false;
             }
 
+            $remaining = $deadline !== null
+                ? $deadline - microtime(true)
+                : (float) self::REQUEST_TIMEOUT_SECONDS;
+
+            if ($remaining <= 0.5) {
+                return false;
+            }
+
+            $timeout = max(
+                1,
+                (int) floor(min((float) self::REQUEST_TIMEOUT_SECONDS, $remaining - 0.25))
+            );
+
             $params = $this->paramBuilder->forOrderStatus($apiId, $order->api_order_id);
 
             // Satu-satunya panggilan Http:: di file ini.
-            $response = Http::timeout(30)
+            $response = Http::connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeout))
+                ->timeout($timeout)
                 ->withHeaders(['Accept' => 'application/json'])
                 ->asForm()
                 ->post((string) $apiStatus->end_point, $params);

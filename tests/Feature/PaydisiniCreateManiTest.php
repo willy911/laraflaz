@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Callback\ManiController;
 use App\Http\Controllers\Callback\PaydisiniCreateController;
+use App\Models\OrderList;
 use App\Models\User;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Deposit\DepositCreationService;
@@ -292,6 +293,41 @@ class PaydisiniCreateManiTest extends TestCase
 
         Http::assertSent(fn ($request) => $request->url() === $endPoint);
         Http::assertSentCount(1);
+    }
+
+    // ------------------------------------------------------------------
+    // (e2) Time budget: order non-manual dengan sisa deadline <= 0.5s
+    //      dilewati tanpa HTTP dan status DB tidak berubah.
+    // ------------------------------------------------------------------
+
+    public function test_mani_poll_respects_deadline_and_skips_http_when_budget_exhausted(): void
+    {
+        $config = $this->apiWithStatusConfig();
+
+        if (! $config) {
+            $this->markTestSkipped('fp_test_dev has no non-manual api with complete status config.');
+        }
+
+        Http::fake();
+
+        $userId = $this->makeUser('zz_paymani_deadline');
+        $apiOrderId = 'zz-paymani-deadline-'.bin2hex(random_bytes(6));
+        $orderId = $this->makeOrder($userId, 'Processing', (int) $config->api_id, $apiOrderId);
+        $order = OrderList::query()->whereKey($orderId)->first();
+        $this->assertNotNull($order);
+
+        $method = new \ReflectionMethod(ManiController::class, 'pollOrderIfNeeded');
+        $method->setAccessible(true);
+
+        $updatedPast = $method->invoke($this->maniController(), $order, microtime(true) - 1.0);
+        $updatedTight = $method->invoke($this->maniController(), $order, microtime(true) + 0.4);
+
+        $this->assertFalse($updatedPast);
+        $this->assertFalse($updatedTight);
+
+        Http::assertNothingSent();
+
+        $this->assertSame('Processing', DB::table('order_list')->where('id', $orderId)->value('status'));
     }
 
     // ------------------------------------------------------------------
