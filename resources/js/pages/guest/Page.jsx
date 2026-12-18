@@ -3,6 +3,7 @@ import { FileText } from 'lucide-react';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
+import { cn } from '../../lib/utils.js';
 import { toPlainText } from './_shared.js';
 
 /**
@@ -13,7 +14,8 @@ import { toPlainText } from './_shared.js';
  */
 export default function Page({ page }) {
     const { auth } = usePage().props;
-    const Layout = auth?.user ? UserLayout : GuestLayout;
+    const isUser = Boolean(auth?.user);
+    const Layout = isUser ? UserLayout : GuestLayout;
     const current = page ?? {};
     const content = toPlainText(current.content);
 
@@ -21,21 +23,23 @@ export default function Page({ page }) {
         <Layout>
             <Head title={current.title || 'Halaman'} />
 
-            <Card>
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-brand">
-                        <FileText className="size-4" />
-                        {current.title}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent>
-                    {content !== '' ? (
-                        <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{content}</p>
-                    ) : (
-                        <p className="text-sm text-slate-500">Halaman ini belum memiliki konten.</p>
-                    )}
-                </CardContent>
-            </Card>
+            <div className={cn('space-y-4', !isUser && 'mx-auto w-full max-w-5xl px-4 py-8')}>
+                <Card className="shadow-sm">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-brand">
+                            <FileText className="size-4" />
+                            {current.title}
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        {content !== '' ? (
+                            <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{content}</p>
+                        ) : (
+                            <p className="text-sm text-slate-500">Halaman ini belum memiliki konten.</p>
+                        )}
+                    </CardContent>
+                </Card>
+            </div>
         </Layout>
     );
 }

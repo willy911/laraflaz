@@ -23,11 +23,10 @@ import { cn } from '../lib/utils.js';
 
 const THEME_KEY = 'flz-theme';
 
-// Nav publik: Beranda, Layanan, Harga, Dokumentasi, plus Kontak (halaman
+// Nav publik: Beranda, Harga, Dokumentasi, plus Kontak (halaman
 // statis /page/kontak yang sudah ada di layout sebelumnya).
 const NAV_LINKS = [
     { label: 'Beranda', href: '/' },
-    { label: 'Layanan', href: '/services' },
     { label: 'Harga', href: '/price-list' },
     { label: 'Dokumentasi', href: '/api/documentation' },
     { label: 'Kontak', href: '/page/kontak' },
