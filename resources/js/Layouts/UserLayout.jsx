@@ -73,6 +73,20 @@ import { brandThemeStyle, cn, formatDateTime, formatRupiah } from '../lib/utils.
 
 const THEME_KEY = 'flz-theme';
 
+// Warna badge kategori popup informasi mengikuti `Lib::status_info()` CI.
+const POPUP_CATEGORY_VARIANTS = {
+    info: 'blue',
+    service: 'default',
+    maintenance: 'red',
+    update: 'amber',
+};
+
+function popupCategoryVariant(category) {
+    const key = String(category ?? '').trim().toLowerCase();
+
+    return POPUP_CATEGORY_VARIANTS[key] ?? 'secondary';
+}
+
 // Ukuran logo dibatasi inline style: preflight Tailwind mengabaikan atribut
 // height/width HTML sehingga tanpa ini logo bisa tampil jumbo.
 const LOGO_STYLE = { height: 28, width: 'auto', maxWidth: 28, objectFit: 'contain' };
@@ -957,7 +971,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                             return (
                                 <div key={item?.id ?? index} className="rounded-lg border bg-muted/30 p-3 text-sm">
                                     <div className="mb-1 flex flex-wrap items-center gap-2">
-                                        {category && <Badge variant="secondary">{category}</Badge>}
+                                        {category && <Badge variant={popupCategoryVariant(category)}>{category}</Badge>}
                                         {createdAt && (
                                             <span className="text-xs text-muted-foreground">{displayDateTime(createdAt)}</span>
                                         )}

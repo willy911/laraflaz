@@ -12,6 +12,20 @@ import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
+// Warna badge kategori mengikuti `Lib::status_info()` CI.
+const CATEGORY_VARIANTS = {
+    info: 'blue',
+    service: 'default',
+    maintenance: 'red',
+    update: 'amber',
+};
+
+function categoryVariant(category) {
+    const key = String(category ?? '').trim().toLowerCase();
+
+    return CATEGORY_VARIANTS[key] ?? 'secondary';
+}
+
 function flashMessage(value) {
     if (typeof value === 'string') {
         return value;
@@ -187,7 +201,7 @@ export default function InfosIndex({ infos, filters = {}, options = {} }) {
                                                 <TableCell>{displayValue(info.id)}</TableCell>
                                                 <TableCell>
                                                     {info.category ? (
-                                                        <Badge variant="secondary">
+                                                        <Badge variant={categoryVariant(info.category)}>
                                                             {String(info.category).toUpperCase()}
                                                         </Badge>
                                                     ) : (
