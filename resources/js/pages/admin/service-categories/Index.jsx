@@ -136,6 +136,7 @@ export default function ServiceCategoriesIndex({
     const selectAllRef = useRef(null);
     const rowsInputRef = useRef(null);
     const orderedRowsRef = useRef(rows);
+    const savedRowsRef = useRef(rows);
     const rowsRef = useRef(rows);
     const draggedIdRef = useRef(null);
     const dragOverIdRef = useRef(null);
@@ -148,10 +149,11 @@ export default function ServiceCategoriesIndex({
     const rowsKey = rows.map((row) => row.id).join(',');
     const currentUrl = page.url ?? basePath;
     const searchQuery = String(filters.search ?? '').trim();
-    const activeSort = SORT_COLUMNS.includes(filters.sort) ? filters.sort : '';
+    const manualMode = String(filters.sort ?? '') === 'manual';
+    const activeSort = !manualMode && SORT_COLUMNS.includes(filters.sort) ? filters.sort : '';
     const sortDirection = String(filters.direction ?? '').toLowerCase() === 'desc' ? 'desc' : 'asc';
     const isSorted = activeSort !== '';
-    const manualOrderParams = {};
+    const manualOrderParams = { sort: 'manual' };
 
     if (searchQuery !== '') {
         manualOrderParams.search = searchQuery;
@@ -161,10 +163,7 @@ export default function ServiceCategoriesIndex({
         manualOrderParams.rows = rowsPerPage;
     }
 
-    const manualOrderHref =
-        Object.keys(manualOrderParams).length > 0
-            ? `${basePath}?${new URLSearchParams(manualOrderParams).toString()}`
-            : basePath;
+    const manualOrderHref = `${basePath}?${new URLSearchParams(manualOrderParams).toString()}`;
     const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
     const someSelected = selectedIds.length > 0 && !allSelected;
     const dragDisabled = processing || reorderSaving || isSorted || orderedRows.length <= 1;
@@ -183,11 +182,13 @@ export default function ServiceCategoriesIndex({
     }, [rowsKey, currentUrl]);
 
     useEffect(() => {
+        const nextRows = rowsRef.current;
+
+        savedRowsRef.current = nextRows;
+
         if (dragActiveRef.current) {
             return;
         }
-
-        const nextRows = rowsRef.current;
 
         orderedRowsRef.current = nextRows;
         setOrderedRowsState(nextRows);
@@ -262,7 +263,7 @@ export default function ServiceCategoriesIndex({
         return next;
     };
 
-    const persistOrder = (nextIds, previousRows) => {
+    const persistOrder = async (nextRows, previousRows) => {
         if (reorderSavingRef.current || processing) {
             return;
         }
@@ -270,30 +271,54 @@ export default function ServiceCategoriesIndex({
         reorderSavingRef.current = true;
         setReorderSaving(true);
 
-        router.post(
-            `${basePath}/reorder`,
-            { ids: nextIds },
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onFinish: () => {
-                    reorderSavingRef.current = false;
-                    setReorderSaving(false);
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+        const rollbackOrder = () => {
+            orderedRowsRef.current = previousRows;
+            setOrderedRowsState(previousRows);
+            savedRowsRef.current = previousRows;
+        };
+
+        try {
+            const response = await fetch(`${basePath}/reorder`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Content-Type': 'application/json',
                 },
-                onError: (errors) => {
-                    orderedRowsRef.current = previousRows;
-                    setOrderedRowsState(previousRows);
-                    const first = Object.values(errors ?? {})[0];
-                    toast.error(typeof first === 'string' ? first : 'Gagal menyimpan urutan kategori.');
-                },
-            },
-        );
+                body: JSON.stringify({ ids: nextRows.map((row) => row.id) }),
+            });
+            const data = await response.json().catch(() => null);
+
+            if (response.ok && data?.status === true) {
+                savedRowsRef.current = nextRows;
+                toast.success(data.message ?? 'Urutan kategori berhasil disimpan.');
+                return;
+            }
+
+            rollbackOrder();
+            const message =
+                data?.errors?.ids?.[0] ??
+                data?.message ??
+                (response.status === 419
+                    ? 'Sesi telah berakhir. Muat ulang halaman lalu coba lagi.'
+                    : 'Gagal menyimpan urutan kategori.');
+            toast.error(message);
+        } catch {
+            rollbackOrder();
+            toast.error('Gagal menyimpan urutan kategori.');
+        } finally {
+            reorderSavingRef.current = false;
+            setReorderSaving(false);
+        }
     };
 
     const completeReorder = (activeId, targetId) => {
         const currentRows = orderedRowsRef.current;
         const nextRows = activeId != null && targetId != null ? moveRow(currentRows, activeId, targetId) : currentRows;
-        const previousRows = rowsRef.current;
+        const previousRows = savedRowsRef.current;
 
         clearDragState();
 
@@ -309,7 +334,7 @@ export default function ServiceCategoriesIndex({
         }
 
         setOrderedRows(nextRows);
-        persistOrder(finalIds, previousRows);
+        persistOrder(nextRows, previousRows);
     };
 
     const handlePointerDown = (event, id) => {
@@ -473,11 +498,11 @@ export default function ServiceCategoriesIndex({
         setOrderedRows(nextRows);
 
         const nextIds = nextRows.map((row) => row.id);
-        const previousRows = rowsRef.current;
+        const previousRows = savedRowsRef.current;
         const initialIds = previousRows.map((row) => row.id);
 
         if (nextIds.join(',') !== initialIds.join(',')) {
-            persistOrder(nextIds, previousRows);
+            persistOrder(nextRows, previousRows);
         }
     };
 
@@ -594,6 +619,7 @@ export default function ServiceCategoriesIndex({
                                         <input type="hidden" name="direction" value={sortDirection} />
                                     </>
                                 )}
+                                {manualMode && <input type="hidden" name="sort" value="manual" />}
                             </div>
                             {/* Select Radix memicu event change native yang bubble;
                                 submit sudah dilakukan eksplisit oleh applyRows sehingga
@@ -636,7 +662,8 @@ export default function ServiceCategoriesIndex({
                             {isSorted ? (
                                 <div className="flex flex-wrap items-center gap-2">
                                     <p className="text-xs text-muted-foreground">
-                                        Urutan manual nonaktif saat tabel diurutkan berdasarkan kolom.
+                                        Urutan manual nonaktif saat tabel diurutkan berdasarkan kolom. Klik Urutan Manual
+                                        untuk mengaktifkan drag &amp; drop.
                                     </p>
                                     <Button variant="outline" size="sm" asChild>
                                         <Link href={manualOrderHref} preserveScroll>

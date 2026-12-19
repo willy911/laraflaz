@@ -50,12 +50,22 @@ class ServiceCategoryController extends Controller
 
         $sortInput = $request->input('sort', '');
         $sortInput = is_string($sortInput) ? trim($sortInput) : '';
-        $sort = in_array($sortInput, self::SORTABLE, true) ? $sortInput : '';
 
         $directionInput = $request->input('direction', 'asc');
         $direction = is_string($directionInput) && strtolower(trim($directionInput)) === 'desc'
             ? 'desc'
             : 'asc';
+
+        if ($sortInput === 'manual') {
+            // Mode urutan manual tersimpan mengabaikan direction input.
+            $sort = 'manual';
+            $direction = 'asc';
+        } elseif (in_array($sortInput, self::SORTABLE, true)) {
+            $sort = $sortInput;
+        } else {
+            // Default (tanpa sort / sort tidak valid): id dengan direction ternormalisasi.
+            $sort = 'id';
+        }
 
         $rowsInput = $request->input('rows');
         $rowsInput = is_int($rowsInput)
@@ -80,15 +90,17 @@ class ServiceCategoryController extends Controller
             ])
             ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
 
-        if ($sort !== '') {
+        if ($sort === 'manual') {
+            if (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
+                $query->orderBy('service_category.id', 'asc');
+            }
+        } else {
             $column = $sort === 'services_count' ? 'services_count' : 'service_category.'.$sort;
             $query->orderBy($column, $direction);
 
             if ($sort !== 'id') {
                 $query->orderBy('service_category.id');
             }
-        } elseif (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
-            $query->orderByDesc('id');
         }
 
         $categories = $query
