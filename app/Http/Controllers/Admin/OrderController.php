@@ -10,8 +10,11 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -40,6 +43,9 @@ class OrderController extends Controller
 {
     /** Daftar status persis CI admin/Order::status()/index(). */
     public const STATUSES = ['Pending', 'In progress', 'Processing', 'Success', 'Error', 'Partial'];
+
+    /** Status yang terkunci pada ubah massal (persis CI mass_edit/bulk_update). */
+    public const MASS_EDIT_LOCKED_STATUSES = ['Error', 'Partial', 'Success'];
 
     private const INDEX_PATH = '/admin/order';
 
@@ -75,6 +81,7 @@ class OrderController extends Controller
                 'order_list.api_order_id',
                 'order_list.start_count', 'order_list.remains',
                 'order_list.is_api', 'order_list.is_refund', 'order_list.is_refill', 'order_list.is_cancel',
+                'order_list.next_refill',
                 'order_list.created_at', 'order_list.updated_at',
             ])
             ->paginate(15)
@@ -91,6 +98,176 @@ class OrderController extends Controller
             ],
             'statuses' => self::STATUSES,
         ]);
+    }
+
+    /**
+     * Halaman ubah massal order (padanan CI admin/Order::mass_edit).
+     * Owner-only; ID diterima dari `ids` atau alias legacy `order_id`
+     * (string dipisah koma maupun array).
+     */
+    public function massEdit(Request $request): InertiaResponse|RedirectResponse
+    {
+        $admin = $request->user('admin') ?? Auth::guard('admin')->user();
+
+        if ($admin?->level !== 'owner') {
+            return redirect('/admin')
+                ->with('responseError', 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.');
+        }
+
+        $ids = $this->parseOrderIds($request->input('ids'));
+
+        if ($ids === []) {
+            $ids = $this->parseOrderIds($request->input('order_id'));
+        }
+
+        if ($ids === []) {
+            return redirect(self::INDEX_PATH)
+                ->with('responseError', 'Tidak ada data untuk diproses.');
+        }
+
+        if (count($ids) > 50) {
+            return redirect(self::INDEX_PATH)
+                ->with('responseError', 'Data yang dipilih terlalu banyak, maksimal 50 data.');
+        }
+
+        $orders = OrderList::query()
+            ->whereIn('id', $ids)
+            ->orderByDesc('id')
+            ->select(['id', 'start_count', 'remains', 'status'])
+            ->get()
+            ->map(fn (OrderList $row): array => [
+                'id' => (int) $row->id,
+                'start_count' => (int) ($row->start_count ?? 0),
+                'remains' => (int) ($row->remains ?? 0),
+                'status' => (string) $row->status,
+                'editable' => ! in_array((string) $row->status, self::MASS_EDIT_LOCKED_STATUSES, true),
+            ])
+            ->values()
+            ->all();
+
+        if ($orders === []) {
+            return redirect(self::INDEX_PATH)
+                ->with('responseError', 'Pesanan tidak ditemukan.');
+        }
+
+        return Inertia::render('admin/orders/MassEdit', [
+            'orders' => $orders,
+            'statuses' => self::STATUSES,
+        ]);
+    }
+
+    /**
+     * Update massal order (padanan CI admin/Order::bulk_update). Hanya order
+     * dengan status di luar Error/Partial/Success yang diubah; field lain,
+     * saldo, dan provider tidak disentuh.
+     */
+    public function bulkUpdate(Request $request): RedirectResponse
+    {
+        $admin = $request->user('admin') ?? Auth::guard('admin')->user();
+
+        if ($admin?->level !== 'owner') {
+            return redirect('/admin')
+                ->with('responseError', 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.');
+        }
+
+        $validated = $request->validate([
+            'order' => ['required', 'array', 'min:1', 'max:50'],
+            'order.*' => ['required', 'integer', 'distinct', 'min:1'],
+            'status' => ['required', 'array'],
+            'status.*' => ['required', 'string', Rule::in(self::STATUSES)],
+            'start_count' => ['required', 'array'],
+            'start_count.*' => ['required', 'integer', 'min:0'],
+            'remains' => ['required', 'array'],
+            'remains.*' => ['required', 'integer', 'min:0'],
+        ], [
+            'order.required' => 'Daftar pesanan wajib diisi.',
+            'order.array' => 'Daftar pesanan tidak valid.',
+            'order.min' => 'Pilih minimal satu pesanan.',
+            'order.max' => 'Data yang dipilih terlalu banyak, maksimal 50 data.',
+            'order.*.required' => 'ID pesanan wajib diisi.',
+            'order.*.integer' => 'ID pesanan tidak valid.',
+            'order.*.distinct' => 'ID pesanan tidak boleh duplikat.',
+            'order.*.min' => 'ID pesanan tidak valid.',
+            'status.required' => 'Status wajib diisi.',
+            'status.array' => 'Data status tidak valid.',
+            'status.*.required' => 'Status wajib dipilih untuk setiap pesanan.',
+            'status.*.string' => 'Status tidak valid.',
+            'status.*.in' => 'Status tidak valid.',
+            'start_count.required' => 'Jumlah awal wajib diisi.',
+            'start_count.array' => 'Data jumlah awal tidak valid.',
+            'start_count.*.required' => 'Jumlah awal wajib diisi untuk setiap pesanan.',
+            'start_count.*.integer' => 'Jumlah awal harus berupa angka bulat.',
+            'start_count.*.min' => 'Jumlah awal tidak boleh negatif.',
+            'remains.required' => 'Jumlah akhir wajib diisi.',
+            'remains.array' => 'Data jumlah akhir tidak valid.',
+            'remains.*.required' => 'Jumlah akhir wajib diisi untuk setiap pesanan.',
+            'remains.*.integer' => 'Jumlah akhir harus berupa angka bulat.',
+            'remains.*.min' => 'Jumlah akhir tidak boleh negatif.',
+        ]);
+
+        $statuses = $validated['status'];
+        $startCounts = $validated['start_count'];
+        $remains = $validated['remains'];
+        $rows = [];
+
+        foreach ($validated['order'] as $key => $orderId) {
+            if (! array_key_exists($key, $statuses)
+                || ! array_key_exists($key, $startCounts)
+                || ! array_key_exists($key, $remains)) {
+                throw ValidationException::withMessages([
+                    'order' => 'Data ubah massal tidak lengkap.',
+                ]);
+            }
+
+            $keyString = (string) $key;
+            $id = ctype_digit($keyString) && (int) $keyString > 0 ? (int) $keyString : (int) $orderId;
+
+            $rows[$id] = [
+                'status' => (string) $statuses[$key],
+                'start_count' => (int) $startCounts[$key],
+                'remains' => (int) $remains[$key],
+            ];
+        }
+
+        $now = now()->toDateTimeString();
+        $updated = 0;
+
+        DB::transaction(function () use ($rows, $now, &$updated): void {
+            $existing = OrderList::query()
+                ->whereIn('id', array_keys($rows))
+                ->select(['id', 'status'])
+                ->get()
+                ->keyBy('id');
+
+            foreach ($rows as $id => $attributes) {
+                $order = $existing->get($id);
+
+                if ($order === null) {
+                    continue;
+                }
+
+                if (in_array((string) $order->status, self::MASS_EDIT_LOCKED_STATUSES, true)) {
+                    continue;
+                }
+
+                DB::table('order_list')->where('id', $id)->update([
+                    'start_count' => $attributes['start_count'],
+                    'remains' => $attributes['remains'],
+                    'status' => $attributes['status'],
+                    'updated_at' => $now,
+                ]);
+
+                $updated++;
+            }
+        });
+
+        if ($updated === 0) {
+            return redirect(self::INDEX_PATH)
+                ->with('responseError', 'Tidak ada pesanan yang dapat diubah.');
+        }
+
+        return redirect(self::INDEX_PATH)
+            ->with('responseSuccess', 'Berhasil melakukan update pesanan massal');
     }
 
     public function show(Request $request, $id): InertiaResponse|JsonResponse
@@ -255,6 +432,16 @@ class OrderController extends Controller
      */
     private function safeOrder(OrderList $order, bool $detail): array
     {
+        $nextRefill = $order->next_refill;
+        $nextRefillTimestamp = ($nextRefill === null || $nextRefill === '')
+            ? false
+            : strtotime((string) $nextRefill);
+        $canForceRefill = (int) $order->is_refill === 1
+            && $order->status === 'Success'
+            && ($nextRefillTimestamp === false || now()->timestamp > $nextRefillTimestamp);
+        $canForceCancel = (int) $order->is_cancel === 1
+            && $order->status !== 'Success';
+
         $data = [
             'id' => (int) $order->id,
             'user_id' => (int) $order->user_id,
@@ -274,6 +461,8 @@ class OrderController extends Controller
             'is_refund' => (int) $order->is_refund,
             'is_refill' => (int) $order->is_refill,
             'is_cancel' => (int) $order->is_cancel,
+            'can_force_refill' => $canForceRefill,
+            'can_force_cancel' => $canForceCancel,
             'created_at' => $order->created_at,
             'updated_at' => $order->updated_at,
         ];
@@ -291,5 +480,46 @@ class OrderController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Ambil ID order positif unik dari string dipisah koma atau array.
+     *
+     * @return list<int>
+     */
+    private function parseOrderIds(mixed $raw): array
+    {
+        if ($raw === null || $raw === '' || $raw === []) {
+            return [];
+        }
+
+        $tokens = is_array($raw) ? $raw : [$raw];
+        $ids = [];
+
+        foreach ($tokens as $token) {
+            if (is_array($token)) {
+                $token = implode(',', array_map(static fn ($item): string => (string) $item, $token));
+            }
+
+            if (! is_scalar($token)) {
+                continue;
+            }
+
+            foreach (explode(',', (string) $token) as $part) {
+                $part = trim($part);
+
+                if ($part === '' || ! ctype_digit($part)) {
+                    continue;
+                }
+
+                $id = (int) $part;
+
+                if ($id > 0) {
+                    $ids[$id] = $id;
+                }
+            }
+        }
+
+        return array_values($ids);
     }
 }

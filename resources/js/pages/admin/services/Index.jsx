@@ -713,7 +713,7 @@ export default function ServicesIndex({
                                 </Button>
                                 <Button
                                     type="button"
-                                    variant="outline"
+                                    variant="success"
                                     size="sm"
                                     onClick={() => runBulkAction('activate')}
                                     disabled={bulkLoading !== null}
@@ -727,7 +727,7 @@ export default function ServicesIndex({
                                 </Button>
                                 <Button
                                     type="button"
-                                    variant="outline"
+                                    variant="warning"
                                     size="sm"
                                     onClick={() => runBulkAction('disable')}
                                     disabled={bulkLoading !== null}
@@ -834,7 +834,7 @@ export default function ServicesIndex({
                                                     <div className="flex items-center justify-center gap-1.5">
                                                         <Button
                                                             type="button"
-                                                            variant="outline"
+                                                            variant="info"
                                                             size="icon"
                                                             onClick={() => openDetail(service.id)}
                                                             title="Detail"
@@ -844,7 +844,7 @@ export default function ServicesIndex({
                                                         </Button>
                                                         <Button
                                                             type="button"
-                                                            variant="outline"
+                                                            variant="warning"
                                                             size="icon"
                                                             onClick={() => openEdit(service.id)}
                                                             title="Edit"

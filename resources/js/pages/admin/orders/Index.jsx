@@ -1,14 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { Copy, Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
+import {
+    Ban,
+    ChevronDown,
+    Copy,
+    Eye,
+    FilePenLine,
+    Filter,
+    Loader2,
+    RefreshCw,
+    RotateCcw,
+    Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
-import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
@@ -16,6 +32,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { OrderDetailContent } from './Show.jsx';
+
+const MAX_MASS_EDIT_ROWS = 50;
 
 function displayValue(value) {
     if (value === null || value === undefined || value === '') {
@@ -40,21 +58,54 @@ function paginationLabel(label) {
         .replace(/&raquo;/g, '»');
 }
 
-// Mapping status_order (Lib.php CI) ke variant Badge token tema.
-const STATUS_BADGE_VARIANTS = {
-    Pending: 'amber',
-    Processing: 'blue',
-    'In progress': 'blue',
-    Success: 'green',
-    Error: 'red',
+// Mapping status_order (Lib.php CI) ke varian Button token tema.
+const STATUS_BUTTON_VARIANTS = {
+    Pending: 'warning',
+    Processing: 'info',
+    'In progress': 'info',
+    Success: 'success',
+    Error: 'destructive',
     Partial: 'outline',
 };
 
-function StatusBadge({ status }) {
+function statusButtonVariant(status) {
+    return STATUS_BUTTON_VARIANTS[status] ?? 'secondary';
+}
+
+// Dropdown status inline di kolom Status: trigger berwarna sesuai status,
+// daftar item berasal dari prop `statuses`.
+function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
     return (
-        <Badge variant={STATUS_BADGE_VARIANTS[status] ?? 'secondary'} className="uppercase">
-            {displayValue(status)}
-        </Badge>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    type="button"
+                    variant={statusButtonVariant(order.status)}
+                    size="sm"
+                    disabled={updating}
+                    title={`Ubah status order #${order.id}`}
+                    aria-label={`Ubah status order #${order.id}, status saat ini ${displayValue(order.status)}`}
+                >
+                    <span>{displayValue(order.status)}</span>
+                    {updating ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    )}
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-40">
+                {statuses.map((status) => (
+                    <DropdownMenuItem
+                        key={status}
+                        disabled={updating || status === order.status}
+                        onSelect={() => onSelect(order, status)}
+                    >
+                        {status}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
@@ -100,6 +151,8 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+
+    const [statusUpdatingId, setStatusUpdatingId] = useState(null);
 
     const [selectedIds, setSelectedIds] = useState([]);
     const selectAllRef = useRef(null);
@@ -169,6 +222,73 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
     const copyTarget = (order) => {
         const value = order.target === null || order.target === undefined ? '' : String(order.target).trim();
         void copyText(value, 'Target disalin.', 'Target kosong.');
+    };
+
+    const handleMassEdit = () => {
+        if (selectedIds.length === 0) {
+            toast.error('Tidak ada data untuk diproses.');
+
+            return;
+        }
+
+        if (selectedIds.length > MAX_MASS_EDIT_ROWS) {
+            toast.error('Data yang dipilih terlalu banyak, maksimal 50 data.');
+
+            return;
+        }
+
+        router.get('/admin/order/mass-edit', { ids: selectedIds.join(',') });
+    };
+
+    const handleStatusChange = (order, nextStatus) => {
+        if (!order || order.status === nextStatus) {
+            return;
+        }
+
+        const id = Number(order.id);
+
+        router.post(
+            `/admin/order/${order.id}/status`,
+            { status: nextStatus },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onStart: () => setStatusUpdatingId(id),
+                onFinish: () => setStatusUpdatingId((current) => (current === id ? null : current)),
+                onError: (errors) => {
+                    const firstError =
+                        errors && typeof errors === 'object'
+                            ? Object.values(errors).find((value) => typeof value === 'string' && value !== '')
+                            : null;
+
+                    toast.error(firstError || 'Gagal mengubah status order.');
+                },
+            },
+        );
+    };
+
+    const handleForceRefill = (order) => {
+        confirm({
+            title: 'Force Refill',
+            description: `Force refill order #${order.id}?`,
+            confirmLabel: 'Force Refill',
+            confirmVariant: 'success',
+            onConfirm: () => {
+                router.post(`/admin/order/${order.id}/force-refill`, {}, { preserveScroll: true });
+            },
+        });
+    };
+
+    const handleForceCancel = (order) => {
+        confirm({
+            title: 'Force Cancel',
+            description: `Force cancel order #${order.id}?`,
+            confirmLabel: 'Force Cancel',
+            confirmVariant: 'warning',
+            onConfirm: () => {
+                router.post(`/admin/order/${order.id}/force-cancel`, {}, { preserveScroll: true });
+            },
+        });
     };
 
     const handleDelete = (order) => {
@@ -295,6 +415,10 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                                     <Copy className="h-4 w-4" aria-hidden="true" />
                                     Salin POID
                                 </Button>
+                                <Button type="button" size="sm" onClick={handleMassEdit}>
+                                    <FilePenLine className="h-4 w-4" aria-hidden="true" />
+                                    Ubah Massal
+                                </Button>
                             </div>
                         )}
 
@@ -385,30 +509,58 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                                                 <TableCell className="whitespace-nowrap text-muted-foreground">{formatInteger(order.quantity)}</TableCell>
                                                 <TableCell className="whitespace-nowrap text-muted-foreground">{formatRupiah(order.price)}</TableCell>
                                                 <TableCell className="text-center whitespace-nowrap">
-                                                    <StatusBadge status={order.status} />
+                                                    <StatusDropdown
+                                                        order={order}
+                                                        statuses={statuses}
+                                                        updating={statusUpdatingId === Number(order.id)}
+                                                        onSelect={handleStatusChange}
+                                                    />
                                                 </TableCell>
                                                 <TableCell>
                                                     <div className="flex items-center gap-1.5">
                                                         <Button
                                                             type="button"
-                                                            variant="outline"
-                                                            size="sm"
+                                                            variant="info"
+                                                            size="icon"
                                                             onClick={() => openDetail(order.id)}
                                                             title="Detail"
-                                                            aria-label="Detail"
+                                                            aria-label={`Detail order #${order.id}`}
                                                         >
                                                             <Eye className="h-4 w-4" aria-hidden="true" />
-                                                            Detail
                                                         </Button>
+                                                        {order.can_force_refill === true && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="success"
+                                                                size="icon"
+                                                                onClick={() => handleForceRefill(order)}
+                                                                title="Force Refill"
+                                                                aria-label={`Force refill order #${order.id}`}
+                                                            >
+                                                                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                                                            </Button>
+                                                        )}
+                                                        {order.can_force_cancel === true && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="secondary"
+                                                                size="icon"
+                                                                onClick={() => handleForceCancel(order)}
+                                                                title="Force Cancel"
+                                                                aria-label={`Force cancel order #${order.id}`}
+                                                            >
+                                                                <Ban className="h-4 w-4" aria-hidden="true" />
+                                                            </Button>
+                                                        )}
                                                         <Button
                                                             type="button"
                                                             variant="destructive"
-                                                            size="sm"
+                                                            size="icon"
                                                             onClick={() => handleDelete(order)}
                                                             title="Hapus"
+                                                            aria-label={`Hapus order #${order.id}`}
                                                         >
                                                             <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                            Hapus
                                                         </Button>
                                                     </div>
                                                 </TableCell>
@@ -441,12 +593,7 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                     ) : detailError ? (
                         <Alert variant="destructive">{detailError}</Alert>
                     ) : detail?.order ? (
-                        <OrderDetailContent
-                            key={detail.order.id}
-                            order={detail.order}
-                            statuses={detail.statuses ?? []}
-                            inDialog
-                        />
+                        <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
                     ) : null}
                 </DialogContent>
             </Dialog>

@@ -270,6 +270,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Orders (CI admin/Order)
         Route::get('/order', [AdminOrderController::class, 'index'])->name('order.index');
         Route::get('/order/report', [AdminOrderReportController::class, 'index'])->name('order.report');
+        Route::match(['get', 'post'], '/order/mass-edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit');
+        Route::match(['get', 'post'], '/order/mass_edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit.legacy');
+        Route::post('/order/bulk-update', [AdminOrderController::class, 'bulkUpdate'])->name('order.bulk-update');
         Route::get('/order/{id}', [AdminOrderController::class, 'show'])->whereNumber('id')->name('order.show');
         Route::post('/order/{id}/status', [AdminOrderController::class, 'updateStatus'])->whereNumber('id')->name('order.status');
         Route::post('/order/{id}/force-refill', [AdminOrderController::class, 'forceRefill'])->whereNumber('id')->name('order.force-refill');

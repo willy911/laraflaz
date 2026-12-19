@@ -7,7 +7,6 @@ import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
-import { Switch } from '../../../components/ui/switch.jsx';
 import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table.jsx';
 
 function flashMessage(value) {
@@ -79,20 +78,6 @@ export function ServiceDetailContent({ service, orderStats = {}, inDialog = fals
         ['TERAKHIR DIPERBARUI', displayValue(service?.updated_at)],
     ];
 
-    const toggleStatus = () => {
-        const isCurrentlyActive = Number(service?.status) === 1;
-
-        confirm({
-            title: isCurrentlyActive ? 'Nonaktifkan Layanan' : 'Aktifkan Layanan',
-            description: `Ubah status layanan ${service?.name}?`,
-            confirmLabel: isCurrentlyActive ? 'Nonaktifkan' : 'Aktifkan',
-            confirmVariant: isCurrentlyActive ? 'destructive' : 'default',
-            onConfirm: () => {
-                router.post(`${basePath}/status`, {}, { preserveScroll: true });
-            },
-        });
-    };
-
     const destroy = () => {
         confirm({
             title: 'Hapus Layanan',
@@ -140,23 +125,7 @@ export function ServiceDetailContent({ service, orderStats = {}, inDialog = fals
 
                 <Separator className="my-5" />
 
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-                    <div className="flex items-center gap-2">
-                        <Switch
-                            id={inDialog ? 'dialog-service-status' : 'show-service-status'}
-                            checked={Number(service?.status) === 1}
-                            onCheckedChange={() => toggleStatus()}
-                            aria-label="Status"
-                        />
-                        <span className="text-sm text-foreground">
-                            Status:{' '}
-                            <span
-                                className={`font-medium ${Number(service?.status) === 1 ? 'text-emerald-600' : 'text-red-600'}`}
-                            >
-                                {Number(service?.status) === 1 ? 'AKTIF' : 'NON AKTIF'}
-                            </span>
-                        </span>
-                    </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
                     <Button type="button" variant="destructive" onClick={destroy}>
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                         Hapus
@@ -192,7 +161,7 @@ export default function ServiceShow({ service, orderStats = {} }) {
                                 Kembali
                             </Link>
                         </Button>
-                        <Button variant="outline" asChild>
+                        <Button variant="warning" asChild>
                             <Link href={`${basePath}/${service?.id}/edit`}>
                                 <Pencil className="h-4 w-4" aria-hidden="true" />
                                 Edit
