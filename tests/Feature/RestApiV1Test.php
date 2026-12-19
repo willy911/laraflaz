@@ -35,6 +35,10 @@ class RestApiV1Test extends TestCase
 {
     private const USERNAME_PREFIX = 'zz_rest_test';
 
+    private const CANCEL_FAILED = 'Gagal Melakukan Permintaan cancel (Waktu cancel Sebelumnya Belum Selesai)';
+
+    private const REFILL_FAILED = 'Gagal Melakukan Permintaan Refill (Waktu Refill Sebelumnya Belum Selesai)';
+
     private ?User $testUser = null;
 
     private ?User $otherUser = null;
@@ -470,7 +474,12 @@ class RestApiV1Test extends TestCase
         );
         $past = now()->subDay()->toDateTimeString();
 
-        DB::table('order_list')->where('id', $orderId)->update(['next_cancel' => $past]);
+        DB::table('order_list')->where('id', $orderId)->update([
+            'status' => 'Pending',
+            'is_cancel' => 1,
+            'is_refill' => 1,
+            'next_cancel' => $past,
+        ]);
 
         $cancel = $controller->cancel($this->requestFor($this->testUser, 'POST', '/api/v1/orders/' . $orderId . '/cancel'), $orderId);
         $this->assertSame(200, $cancel->getStatusCode());
@@ -489,7 +498,10 @@ class RestApiV1Test extends TestCase
             (string) DB::table('cancel_list')->where('id', (int) $cancelData['cancel_id'])->value('api_cancel_id')
         );
 
-        DB::table('order_list')->where('id', $orderId)->update(['next_refill' => $past]);
+        DB::table('order_list')->where('id', $orderId)->update([
+            'status' => 'Success',
+            'next_refill' => $past,
+        ]);
 
         $refill = $controller->refill($this->requestFor($this->testUser, 'POST', '/api/v1/orders/' . $orderId . '/refill'), $orderId);
         $this->assertSame(200, $refill->getStatusCode());
@@ -523,6 +535,74 @@ class RestApiV1Test extends TestCase
         Http::assertSent(fn ($request) => $request->url() === $cancelEndPoint);
         Http::assertSent(fn ($request) => $request->url() === $refillEndPoint);
         Http::assertSentCount(2);
+    }
+
+    public function test_cancel_and_refill_reject_forbidden_status_flag_and_cooldown(): void
+    {
+        $controller = app(OrderController::class);
+        $past = now()->subDay()->toDateTimeString();
+        $future = now()->addHour()->toDateTimeString();
+
+        $cancelCases = [
+            ['status' => 'Error', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Partial', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Completed', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => '  cOmPlEtEd ', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Pending', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Pending', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
+        ];
+
+        foreach ($cancelCases as $case) {
+            $message = $case['message'];
+            unset($case['message']);
+
+            $orderId = $this->createOrderRowFor(
+                $this->testUser,
+                'https://example.test/zz_rest_reject_cancel_' . Str::lower(Str::random(8))
+            );
+            DB::table('order_list')->where('id', $orderId)->update($case);
+
+            $response = $controller->cancel(
+                $this->requestFor($this->testUser, 'POST', '/api/v1/orders/' . $orderId . '/cancel'),
+                $orderId
+            );
+
+            $this->assertSame(422, $response->getStatusCode());
+            $this->assertSame(['message' => $message], $this->decode($response));
+            $this->assertSame(0, DB::table('cancel_list')->where('order_id', $orderId)->count());
+        }
+
+        $refillCases = [
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Processing', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Error', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Partial', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Success', 'is_refill' => 0, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Success', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
+        ];
+
+        foreach ($refillCases as $case) {
+            $message = $case['message'];
+            unset($case['message']);
+
+            $orderId = $this->createOrderRowFor(
+                $this->testUser,
+                'https://example.test/zz_rest_reject_refill_' . Str::lower(Str::random(8))
+            );
+            DB::table('order_list')->where('id', $orderId)->update($case);
+
+            $response = $controller->refill(
+                $this->requestFor($this->testUser, 'POST', '/api/v1/orders/' . $orderId . '/refill'),
+                $orderId
+            );
+
+            $this->assertSame(422, $response->getStatusCode());
+            $this->assertSame(['message' => $message], $this->decode($response));
+            $this->assertSame(0, DB::table('refill_list')->where('order_id', $orderId)->count());
+        }
+
+        Http::assertNothingSent();
     }
 
     public function test_deposit_store_201_pending_index_only_own_and_show_other_404(): void

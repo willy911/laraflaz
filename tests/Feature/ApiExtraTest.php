@@ -11,6 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Inertia\Response as InertiaResponse;
 use Tests\TestCase;
 
@@ -219,6 +221,61 @@ class ApiExtraTest extends TestCase
         $this->assertSame(['error' => 'Aksi tidak valid'], $unknown);
     }
 
+    public function test_v2_cancel_and_refill_reject_forbidden_status_flag_and_cooldown(): void
+    {
+        Http::fake();
+        $user = $this->makeTestUser();
+        $past = now()->subDay()->toDateTimeString();
+        $future = now()->addHour()->toDateTimeString();
+
+        $cancelCases = [
+            ['status' => 'Error', 'is_cancel' => 1, 'next_cancel' => $past],
+            ['status' => 'Partial', 'is_cancel' => 1, 'next_cancel' => $past],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $past],
+            ['status' => 'Completed', 'is_cancel' => 1, 'next_cancel' => $past],
+            ['status' => '  sUcCeSs ', 'is_cancel' => 1, 'next_cancel' => $past],
+            ['status' => 'Pending', 'is_cancel' => 0, 'next_cancel' => $past],
+            ['status' => 'Pending', 'is_cancel' => 1, 'next_cancel' => $future],
+        ];
+
+        foreach ($cancelCases as $case) {
+            $orderId = $this->createOrderRow($user, $case);
+
+            $result = $this->v2Call('POST', [
+                'key' => self::OLD_API_KEY,
+                'action' => 'cancel',
+                'order' => (string) $orderId,
+            ]);
+
+            $this->assertSame(['error' => 'Incorrect order ID'], $result);
+            $this->assertSame(0, DB::table('cancel_list')->where('order_id', $orderId)->count());
+        }
+
+        $refillCases = [
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $past],
+            ['status' => 'Processing', 'is_refill' => 1, 'next_refill' => $past],
+            ['status' => 'Error', 'is_refill' => 1, 'next_refill' => $past],
+            ['status' => 'Partial', 'is_refill' => 1, 'next_refill' => $past],
+            ['status' => 'Success', 'is_refill' => 0, 'next_refill' => $past],
+            ['status' => 'Success', 'is_refill' => 1, 'next_refill' => $future],
+        ];
+
+        foreach ($refillCases as $case) {
+            $orderId = $this->createOrderRow($user, $case);
+
+            $result = $this->v2Call('POST', [
+                'key' => self::OLD_API_KEY,
+                'action' => 'refill',
+                'order' => (string) $orderId,
+            ]);
+
+            $this->assertSame(['error' => 'Incorrect order ID'], $result);
+            $this->assertSame(0, DB::table('refill_list')->where('order_id', $orderId)->count());
+        }
+
+        Http::assertNothingSent();
+    }
+
     /**
      * @return array{0: string|null, 1: array<string, mixed>}
      */
@@ -283,6 +340,34 @@ class ApiExtraTest extends TestCase
         return $user;
     }
 
+    private function createOrderRow(User $user, array $overrides = []): int
+    {
+        $now = now()->toDateTimeString();
+
+        return DB::table('order_list')->insertGetId(array_merge([
+            'user_id' => $user->id,
+            'service_id' => 0,
+            'service' => 'zz api extra service',
+            'target' => 'https://example.test/zz_api_extra/' . Str::lower(Str::random(8)),
+            'quantity' => 1,
+            'price' => 0,
+            'profit' => 0,
+            'status' => 'Pending',
+            'is_api' => 1,
+            'is_refund' => 0,
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'total_refund' => 0,
+            'api_id' => 0,
+            'api_order_id' => 'local-zz-extra',
+            'ip_address' => '127.0.0.1',
+            'next_refill' => null,
+            'next_cancel' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $overrides));
+    }
+
     private function cleanupTestUser(): void
     {
         $userIds = DB::table('user')
@@ -291,6 +376,9 @@ class ApiExtraTest extends TestCase
             ->all();
 
         if ($userIds !== []) {
+            DB::table('refill_list')->whereIn('user_id', $userIds)->delete();
+            DB::table('cancel_list')->whereIn('user_id', $userIds)->delete();
+            DB::table('order_list')->whereIn('user_id', $userIds)->delete();
             DB::table('log_balance_usage')->whereIn('user_id', $userIds)->delete();
             DB::table('user')->whereIn('id', $userIds)->delete();
         }

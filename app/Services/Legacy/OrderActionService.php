@@ -21,22 +21,27 @@ use Throwable;
  *  - Api::cancel()  (data sukses: cancel_id, order_id, msg cancel)
  *  - Api::refill()  (data sukses: refill_id, order_id, msg Refill)
  *
- * Urutan cabang per aksi (persis CI, kecuali gerbang waktu):
+ * Urutan cabang per aksi (dipakai bersama web dan seluruh API):
  *  1. Order harus milik user; tidak ada -> 'Pesanan tidak ditemukan'.
- *  2. Gerbang waktu next_cancel/next_refill: bila masih di masa depan,
+ *  2. Gerbang layanan + status (case-insensitive, di-trim):
+ *     - Refill hanya boleh bila order_list.is_refill = 1 dan status
+ *       'Success'/'Completed'. Gagal -> 'Refill belum bisa digunakan.'.
+ *     - Cancel hanya boleh bila order_list.is_cancel = 1 dan status BUKAN
+ *       'Error'/'Partial'/'Success'/'Completed'. Gagal ->
+ *       'Pesanan tidak dapat dibatalkan.'.
+ *  3. Gerbang waktu next_cancel/next_refill: bila masih di masa depan,
  *     exception pesan gagal. CATATAN deviasi yang disengaja: CI lama
  *     tidak membalas apa pun di cabang ini (diam), di sini dibalas
  *     eksplisit agar klien API mendapat jawaban.
- *  3. Provider manual (ApiProvider.is_manual = 1): tanpa HTTP,
+ *  4. Provider manual (ApiProvider.is_manual = 1): tanpa HTTP,
  *     api_cancel_id/api_refill_id = 0 dan log = 0 (persis CI).
- *  4. Non-manual: SATU-SATUNYA cabang HTTP di service ini. Config/
+ *  5. Non-manual: SATU-SATUNYA cabang HTTP di service ini. Config/
  *     endpoint hilang, HTTP gagal, atau id provider kosong -> exception
  *     pesan gagal, TANPA insert.
  *
  * Sukses: insert cancel_list/refill_list status 'Pending' dan update
  * next_cancel/next_refill order = now + cooldown dalam satu transaksi.
- * Cooldown default 1 hari (1440 menit) untuk kompatibilitas API; aksi
- * user Flazpedia dapat memberi cooldown cancel lebih pendek (120 menit).
+ * Cooldown default 1440 menit (24 jam) untuk cancel maupun refill.
  * Pencarian kunci id provider memakai searchKey() publik milik
  * OrderPlacementService (port codew_helper search_key) — dipakai
  * ulang, bukan diduplikasi.
@@ -46,6 +51,16 @@ class OrderActionService
     private const CANCEL_FAILED = 'Gagal Melakukan Permintaan cancel (Waktu cancel Sebelumnya Belum Selesai)';
 
     private const REFILL_FAILED = 'Gagal Melakukan Permintaan Refill (Waktu Refill Sebelumnya Belum Selesai)';
+
+    private const CANCEL_UNAVAILABLE = 'Pesanan tidak dapat dibatalkan.';
+
+    private const REFILL_UNAVAILABLE = 'Refill belum bisa digunakan.';
+
+    /** Status (lowercase, sudah trim) yang mengizinkan refill. */
+    private const REFILL_ALLOWED_STATUSES = ['success', 'completed'];
+
+    /** Status (lowercase, sudah trim) yang melarang cancel. */
+    private const CANCEL_BLOCKED_STATUSES = ['error', 'partial', 'success', 'completed'];
 
     public function __construct(private OrderPlacementService $orderPlacementService)
     {
@@ -90,6 +105,10 @@ class OrderActionService
 
         if (! $order) {
             throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+        }
+
+        if (! $this->actionAllowed($order, $isCancel)) {
+            throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
         }
 
         if (! $this->timePassed($order->{$nextField} ?? null)) {
@@ -153,6 +172,24 @@ class OrderActionService
             'order_id' => (int) $order->id,
             'msg' => 'Berhasil melakukan permintaan Refill.',
         ];
+    }
+
+    /**
+     * Gerbang flag layanan + status order (sama dengan aturan web):
+     *  - cancel: is_cancel = 1 dan status bukan Error/Partial/Success/Completed;
+     *  - refill: is_refill = 1 dan status Success/Completed.
+     */
+    private function actionAllowed(OrderList $order, bool $isCancel): bool
+    {
+        $status = strtolower(trim((string) $order->status));
+
+        if ($isCancel) {
+            return (int) $order->is_cancel === 1
+                && ! in_array($status, self::CANCEL_BLOCKED_STATUSES, true);
+        }
+
+        return (int) $order->is_refill === 1
+            && in_array($status, self::REFILL_ALLOWED_STATUSES, true);
     }
 
     /**
