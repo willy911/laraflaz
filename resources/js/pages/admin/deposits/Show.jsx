@@ -1,12 +1,10 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Check, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
-import { Label } from '../../../components/ui/label.jsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table.jsx';
 import { formatDateTime, formatRupiah } from '../../../lib/utils.js';
 
@@ -43,22 +41,14 @@ function StatusBadge({ status }) {
     );
 }
 
-export function DepositDetailContent({ deposit, statuses = [], inDialog = false }) {
+export function DepositDetailContent({ deposit, inDialog = false }) {
     const confirm = useConfirm();
-    const { data, setData, post, processing, errors } = useForm({
-        status: deposit?.status ?? '',
-    });
 
     if (!deposit) {
         return <p className="text-sm text-muted-foreground">Deposit tidak ditemukan.</p>;
     }
 
     const isPending = deposit.status === 'Pending';
-
-    const submitStatus = (event) => {
-        event.preventDefault();
-        post(`/admin/deposit/${deposit.id}/status`, { preserveScroll: true });
-    };
 
     const handleConfirm = () => {
         confirm({
@@ -122,7 +112,7 @@ export function DepositDetailContent({ deposit, statuses = [], inDialog = false 
 
             <Card>
                 <CardHeader>
-                    <CardTitle>Konfirmasi / Status</CardTitle>
+                    <CardTitle>Konfirmasi</CardTitle>
                 </CardHeader>
                 <CardContent>
                     <div className="space-y-4">
@@ -137,28 +127,6 @@ export function DepositDetailContent({ deposit, statuses = [], inDialog = false 
                                 Deposit sudah final ({deposit.status}); konfirmasi ulang tidak akan mengkredit lagi.
                             </p>
                         )}
-
-                        <form onSubmit={submitStatus} className="flex flex-wrap items-end gap-3">
-                            <div className="grid w-52 gap-2">
-                                <Label htmlFor={inDialog ? 'dialog-deposit-status' : 'deposit-status'}>Ubah status</Label>
-                                <Select value={data.status} onValueChange={(value) => setData('status', value)}>
-                                    <SelectTrigger id={inDialog ? 'dialog-deposit-status' : 'deposit-status'}>
-                                        <SelectValue placeholder="Pilih status" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {statuses.map((status) => (
-                                            <SelectItem key={status} value={status}>
-                                                {status}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                {errors.status && <p className="text-sm text-destructive">{errors.status}</p>}
-                            </div>
-                            <Button type="submit" size="sm" disabled={processing}>
-                                {processing ? 'Menyimpan...' : 'Simpan Status'}
-                            </Button>
-                        </form>
                     </div>
                 </CardContent>
             </Card>
