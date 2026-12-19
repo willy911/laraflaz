@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { CheckCircle2, Clock, Copy, History, Info, Loader2, RotateCcw, Search, X, XCircle } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
@@ -16,6 +16,7 @@ import {
 } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
@@ -156,16 +157,8 @@ function formatCountdownText(label, nextValue) {
     return `${label} akan tersedia dalam ${days} Hari, ${hours} Jam, ${minutes} Menit.`;
 }
 
-function isActionAvailable(order, availableField, nextField) {
-    if (typeof order?.[availableField] === 'boolean') {
-        return order[availableField];
-    }
-
-    const target = parseDateTime(order?.[nextField]);
-
-    // Selaras dengan backend legacy: nilai kosong/tak terbaca dianggap lolos.
-    return target === null ? true : Date.now() > target.getTime();
-}
+/** Status yang membuat tombol Cancel hilang sepenuhnya (case-insensitive). */
+const CANCEL_HIDDEN_STATUSES = new Set(['error', 'partial', 'success']);
 
 function StatusBadge({ status, quantity, remains }) {
     const statusKey = resolveStatusKey(status);
@@ -220,14 +213,34 @@ function StatusBadge({ status, quantity, remains }) {
     );
 }
 
+function CountdownPopoverBody({ label, nextValue, fallbackMessage }) {
+    const [, setTick] = useState(0);
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
+
+        return () => window.clearInterval(timer);
+    }, []);
+
+    const target = parseDateTime(nextValue);
+    const hasCountdown = target !== null && target.getTime() > Date.now();
+    const message = hasCountdown || !fallbackMessage ? formatCountdownText(label, nextValue) : fallbackMessage;
+
+    return <p>{message}</p>;
+}
+
 function OrderActions({ order, actionLoading, onRefill, onCancel }) {
+    const [openPopover, setOpenPopover] = useState(null);
+    const statusKey = resolveStatusKey(order.status);
     const showRefill = Boolean(order.is_refill);
-    const showCancel = Boolean(order.is_cancel) && resolveStatusKey(order.status) !== 'success';
-    const refillAvailable = isActionAvailable(order, 'refill_available', 'next_refill');
-    const cancelAvailable = isActionAvailable(order, 'cancel_available', 'next_cancel');
+    const showCancel = Boolean(order.is_cancel) && !CANCEL_HIDDEN_STATUSES.has(statusKey);
+    const refillAvailable = order.refill_available === true;
+    const cancelAvailable = order.cancel_available === true;
     const refillLoading = actionLoading === `refill-${order.id}`;
     const cancelLoading = actionLoading === `cancel-${order.id}`;
     const rowBusy = refillLoading || cancelLoading;
+    const refillFallbackMessage =
+        statusKey === 'success' ? 'Refill belum tersedia.' : 'Refill tersedia setelah pesanan Success.';
 
     if (!showRefill && !showCancel) {
         return <span className="text-muted-foreground">-</span>;
@@ -252,19 +265,32 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
                         Refill
                     </Button>
                 ) : (
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                                <Button type="button" variant="secondary" size="sm" disabled>
+                    <Popover
+                        open={openPopover === 'refill'}
+                        onOpenChange={(open) => setOpenPopover(open ? 'refill' : null)}
+                    >
+                        <PopoverTrigger asChild>
+                            <span className="inline-flex cursor-not-allowed">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled
+                                    className="pointer-events-none"
+                                >
                                     <RotateCcw className="size-4" aria-hidden="true" />
                                     Refill
                                 </Button>
                             </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                            <p>{formatCountdownText('Refill', order.next_refill)}</p>
-                        </TooltipContent>
-                    </Tooltip>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-64 p-3 text-xs">
+                            <CountdownPopoverBody
+                                label="Refill"
+                                nextValue={order.next_refill}
+                                fallbackMessage={refillFallbackMessage}
+                            />
+                        </PopoverContent>
+                    </Popover>
                 ))}
 
             {showCancel &&
@@ -284,19 +310,28 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
                         Cancel
                     </Button>
                 ) : (
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                                <Button type="button" variant="secondary" size="sm" disabled>
+                    <Popover
+                        open={openPopover === 'cancel'}
+                        onOpenChange={(open) => setOpenPopover(open ? 'cancel' : null)}
+                    >
+                        <PopoverTrigger asChild>
+                            <span className="inline-flex cursor-not-allowed">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled
+                                    className="pointer-events-none"
+                                >
                                     <XCircle className="size-4" aria-hidden="true" />
                                     Cancel
                                 </Button>
                             </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                            <p>{formatCountdownText('Cancel', order.next_cancel)}</p>
-                        </TooltipContent>
-                    </Tooltip>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-64 p-3 text-xs">
+                            <CountdownPopoverBody label="Cancel" nextValue={order.next_cancel} />
+                        </PopoverContent>
+                    </Popover>
                 ))}
         </div>
     );
