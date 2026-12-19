@@ -43,7 +43,6 @@ dari tabel lama `services`/`service_cat`) — dikecualikan, lihat §5.
 | `Ticket` | `index`, `submit`, `reply($i,$csrf)` | `User\TicketController` | `routes/user.php` |
 | `User` | `mode($mode)`, `layout($layout)`, `read_popup`, `log_login`, `log_balance_usage`, `setting` | `User\ProfileController` + aksi kecil (`mode/layout/read_popup`) sebagai `User\PreferenceController` | `routes/user.php` |
 | `Staff` | `add_user`, `balance_transfer`, `refferal` | `User\StaffController` (fitur sub-akun staff/referral) | `routes/user.php` |
-| `Childpanel` | `index` | `User\ChildPanelController` | `routes/user.php` |
 | `Api` | `profile`, `services`, `order`, `status`, `cancel`, `refill`, `status_refill`, `deposit`, `deposit_methods`, `deposit_status`, `regenerate`, `documentation`, `documentationv2`, `v2` | `Api\*Controller` (`routes/api.php`), dipisah per aksi; `documentation*` boleh `Guest\ApiDocumentationController` | `routes/api.php` — **FROZEN** (§6) |
 | `Callback` | `tripay`, `gopay` | `Callback\TripayController`, `Callback\GopayController` | `routes/callback.php` — **FROZEN** (§6) |
 | `Paydisini` | `paydisini`, `callback` | `Callback\PaydisiniController` | `routes/callback.php` — **FROZEN** (§6) |
@@ -74,7 +73,6 @@ Semua dipetakan ke `App\Http\Controllers\Admin\*` dengan route group
 | `Auto_desc` | `index`, `form`, `delete` | `Admin\AutoDescController` |
 | `Bank_account` | `index`, `borneo_gateway`, `cek_mutasi`, `ovo` | `Admin\BankAccountController` |
 | `Banner` | `index`, `form`, `delete` | `Admin\BannerController` |
-| `Childpanel` | `index`, `detail`, `status` | `Admin\ChildPanelController` |
 | `Custom_price` | `index`, `form`, `delete` | `Admin\CustomPriceController` |
 | `Deposit` | `report`, `direct`, `index`, `delete`, `confirm`, `detail`, `status`, `filter` | `Admin\DepositController` |
 | `Deposit_method` | `index`, `form`, `delete`, `detail`, `status` | `Admin\DepositMethodController` |

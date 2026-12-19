@@ -38,7 +38,7 @@ Basis data produksi tidak pernah ditulis: semua test tulis berjalan di `fp_test_
 - Deposit buat/invoice/riwayat/detail, deposit manual (polling status + confirm bermutasi lokal),
   cancel deposit; pembuatan transaksi Paydisini terpisah (`POST /paydisini/create`)
 - Tiket user (buat/balas), profil & preferensi (mode/layout/read-popup, log login & saldo),
-  staff/sub-akun + transfer saldo + referral, childpanel (order DB + status admin owner-only)
+  staff/sub-akun + transfer saldo + referral
 
 ### API eksternal (kontrak dibekukan)
 - Legacy v1: `/api/profile|services|status|order|cancel|refill|status_refill|deposit|deposit_methods|deposit_status`
@@ -74,14 +74,13 @@ Basis data produksi tidak pernah ditulis: semua test tulis berjalan di `fp_test_
    sudah dihapus; provider & gateway selalu dipanggil (perilaku CI), termasuk pada cron, order,
    deposit, dan aksi bank.
 2. **Captcha** pada endpoint AJAX auth legacy tidak ditegakkan (verifikasi captcha butuh HTTP eksternal).
-3. **Provisioning childpanel eksternal** (domain) tidak diporting — hanya order DB + aktivasi status.
-4. **Modul stub** `Access`, `SmsGateway`, `LocationUser`: tabelnya tidak ada di skema legacy
+3. **Modul stub** `Access`, `SmsGateway`, `LocationUser`: tabelnya tidak ada di skema legacy
    (terverifikasi `SHOW TABLES`) sehingga controller me-redirect + flash “Modul belum tersedia”,
    bukan mengarang skema.
-5. **Email konfirmasi register** ala CI tidak dikirim; user baru langsung bisa login (sama seperti porting awal).
-6. Pengecekan `is_ajax_request` CI pada `/request/*` tidak ditegakkan (kontrak JSON + CSRF dipertahankan);
+4. **Email konfirmasi register** ala CI tidak dikirim; user baru langsung bisa login (sama seperti porting awal).
+5. Pengecekan `is_ajax_request` CI pada `/request/*` tidak ditegakkan (kontrak JSON + CSRF dipertahankan);
    helper internal CI `json_search_key` bukan endpoint sehingga tidak dibuatkan route.
-7. Secret Paydisini lama yang ter-hardcode di CI **tidak** disalin; gunakan `FLAZ_PAYDISINI_CALLBACK_SECRET`
+6. Secret Paydisini lama yang ter-hardcode di CI **tidak** disalin; gunakan `FLAZ_PAYDISINI_CALLBACK_SECRET`
    (dan putar secret lama di panel gateway).
 
 ## UI/UX: clone persis `flazpedia.com` (2026-12-16)
@@ -100,7 +99,7 @@ komponen React dipertahankan sebagai fallback navigasi client-side antar-area.
 - Halaman auth ← `public/auth_view.php` + `public/auth/*.php` (tema `assets/new`)
 - Panel admin ← `admin/main_tes.php` (tema `assets/admin/vertical`); seluruh halaman admin mengikuti
   view CI pasangannya (`admin/<modul>/*`)
-- Halaman order/deposit/tiket/staff/profil/childpanel mengikuti view CI `public/order|deposit|ticket|user|staff|childpanel/*`
+- Halaman order/deposit/tiket/staff/profil mengikuti view CI `public/order|deposit|ticket|user|staff/*`
 
 Catatan jujur: folder `assets/template` yang dirujuk `admin/main_view.php` lama tidak ada di
 sumber CI (tema admin aktif memakai `main_tes.php`), jadi tidak ada yang perlu dipetakan dari sana.
@@ -124,7 +123,7 @@ php artisan test
 ## Pembaruan UI terakhir
 - Menu API admin kini hanya berisi **Provider** (menu Khusus API V2 / Request * dihapus dari sidebar; route lama tetap).
 - Dokumentasi API punya dua tab tingkat atas: **API Standar** (/api/documentation) dan **API V2** (/api/documentationv2).
-- Semua aksi **Detail** di daftar admin (provider, pengguna, layanan, order, deposit, refill, tiket, child panel) dan riwayat user (order, deposit, refill) membuka **modal**; halaman detail lama tetap bisa diakses langsung. Endpoint show mengembalikan JSON bila request meminta JSON (Accept: application/json).
+- Semua aksi **Detail** di daftar admin (provider, pengguna, layanan, order, deposit, refill, tiket) dan riwayat user (order, deposit, refill) membuka **modal**; halaman detail lama tetap bisa diakses langsung. Endpoint show mengembalikan JSON bila request meminta JSON (Accept: application/json).
 - Toast global (sonner), Switch status, dan 13 seksi Konfigurasi Website mengikuti pola wuzzuser; diverifikasi lewat build, 187 test lulus, dan pengecekan browser headless.
 
 

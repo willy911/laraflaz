@@ -219,6 +219,17 @@ class ApiExtraTest extends TestCase
         // action tidak dikenal
         $unknown = $this->v2Call('POST', ['key' => self::OLD_API_KEY, 'action' => 'tidak-ada']);
         $this->assertSame(['error' => 'Aksi tidak valid'], $unknown);
+
+        // action childpanel sudah dihapus
+        $childpanel = $this->v2Call('POST', [
+            'key' => self::OLD_API_KEY,
+            'action' => 'childpanel',
+            'domain' => 'zz.example.test',
+            'child_username' => 'zzchild',
+            'child_pass' => 'secret123',
+            'child_pass2' => 'secret123',
+        ]);
+        $this->assertSame(['error' => 'Aksi tidak valid'], $childpanel);
     }
 
     public function test_v2_cancel_and_refill_reject_forbidden_status_flag_and_cooldown(): void

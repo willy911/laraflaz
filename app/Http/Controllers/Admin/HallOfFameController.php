@@ -15,7 +15,7 @@ use Inertia\Response as InertiaResponse;
  * Halaman admin Hall of Fame (padanan CI admin/User::hof).
  *
  * Hanya admin level `owner`; level lain di-redirect ke /admin dengan flash
- * error seperti ChildPanelController. Menampilkan 10 pengguna teratas untuk
+ * error seperti OrderReportController. Menampilkan 10 pengguna teratas untuk
  * pesanan sukses dan deposit sukses pada rentang tanggal `start`-`end`
  * (default awal s.d. akhir bulan berjalan), hanya user berstatus aktif.
  */

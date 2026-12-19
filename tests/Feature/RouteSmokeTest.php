@@ -67,8 +67,14 @@ class RouteSmokeTest extends TestCase
         $this->get('/admin/user')->assertRedirect('/admin/login');
         $this->get('/admin/website-config')->assertRedirect('/admin/login');
         $this->get('/admin/banner')->assertRedirect('/admin/login');
-        $this->get('/admin/childpanel')->assertRedirect('/admin/login');
-        $this->get('/childpanel')->assertRedirect('/login');
+    }
+
+    public function test_childpanel_routes_are_removed(): void
+    {
+        $this->get('/childpanel')->assertNotFound();
+        $this->post('/childpanel')->assertNotFound();
+        $this->get('/admin/childpanel')->assertNotFound();
+        $this->post('/admin/childpanel/1/status')->assertNotFound();
     }
 
     public function test_admin_pages_render_after_login(): void
@@ -137,7 +143,6 @@ class RouteSmokeTest extends TestCase
             '/admin/refill' => 'admin/refills/Index',
             '/admin/referral' => 'admin/referrals/Index',
             '/admin/request-user' => 'admin/requests/Index',
-            '/admin/childpanel' => 'admin/childpanels/Index',
             '/admin/hall-of-fame' => 'admin/hall-of-fame/Index',
             '/admin/user/hof' => 'admin/hall-of-fame/Index',
             '/admin/fetch-service/by-id' => 'admin/fetch-service/ById',
@@ -211,7 +216,6 @@ class RouteSmokeTest extends TestCase
             '/info' => 'guest/Info',
             '/hall-of-fame' => 'guest/HallOfFame',
             '/monitoring' => 'guest/Monitoring',
-            '/childpanel' => 'user/childpanel/index',
             '/order/refill-history' => 'user/order/refill-history',
             '/service-log' => 'guest/ServiceLog',
         ];

@@ -14,7 +14,6 @@ use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\AutoDescController as AdminAutoDescController;
 use App\Http\Controllers\Admin\BankAccountController as AdminBankAccountController;
 use App\Http\Controllers\Admin\BannerController as AdminBannerController;
-use App\Http\Controllers\Admin\ChildPanelController as AdminChildPanelController;
 use App\Http\Controllers\Admin\CustomPriceController as AdminCustomPriceController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\DepositController as AdminDepositController;
@@ -60,7 +59,6 @@ use App\Http\Controllers\Guest\LandingController;
 use App\Http\Controllers\Guest\PageController as GuestPageController;
 use App\Http\Controllers\Guest\ServiceLogController;
 use App\Http\Controllers\User\AccountLogController;
-use App\Http\Controllers\User\ChildPanelController;
 use App\Http\Controllers\User\DashboardController;
 use App\Http\Controllers\User\DepositController;
 use App\Http\Controllers\User\DepositHistoryController;
@@ -182,10 +180,6 @@ Route::middleware('auth')->group(function () {
     Route::delete('/services/{id}/favorite', [GuestPageController::class, 'unfavorite'])
         ->whereNumber('id')
         ->name('guest.services.unfavorite');
-
-    // Childpanel (CI Childpanel::index) — user memesan childpanel sendiri.
-    Route::get('/childpanel', [ChildPanelController::class, 'index'])->name('user.childpanel.index');
-    Route::post('/childpanel', [ChildPanelController::class, 'store'])->name('user.childpanel.store');
 
     // Riwayat refill, data grafik, dan log layanan (CI Order::refill_history/graph, Deposit::graph, Page::service_log).
     Route::get('/order/refill-history', [RefillHistoryController::class, 'index'])->name('user.order.refill-history');
@@ -464,11 +458,6 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('/refill/{id}', [AdminRefillController::class, 'destroy'])->whereNumber('id')->name('refill.destroy');
         Route::get('/referral', [AdminReferralController::class, 'index'])->name('referral.index');
         Route::get('/request-user', [AdminRequestUserController::class, 'index'])->name('request-user.index');
-
-        // Childpanel admin (CI admin/Childpanel) — owner-only ditegakkan di controller.
-        Route::get('/childpanel', [AdminChildPanelController::class, 'index'])->name('childpanel.index');
-        Route::get('/childpanel/{id}', [AdminChildPanelController::class, 'show'])->whereNumber('id')->name('childpanel.show');
-        Route::post('/childpanel/{id}/status', [AdminChildPanelController::class, 'updateStatus'])->whereNumber('id')->name('childpanel.status');
     });
 });
 

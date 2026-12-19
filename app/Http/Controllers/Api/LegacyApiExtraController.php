@@ -3,8 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Child;
-use App\Models\LogBalanceUsage;
 use App\Models\OrderList;
 use App\Models\RefillList;
 use App\Models\Service;
@@ -17,7 +15,6 @@ use App\Support\LegacyCrypto;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Response;
 
@@ -186,7 +183,6 @@ class LegacyApiExtraController extends Controller
             'cancel' => $this->v2OrderAction($request, $user, 'cancel'),
             'refill' => $this->v2OrderAction($request, $user, 'refill'),
             'refill_status' => $this->v2RefillStatus($request, $user),
-            'childpanel' => $this->v2ChildPanel($request, $user),
             // CI memanggil method v1-nya sendiri untuk tiga aksi ini.
             'deposit' => app(LegacyApiWriteController::class)->deposit($request),
             'deposit_methods' => app(LegacyApiWriteController::class)->deposit_methods($request),
@@ -410,70 +406,6 @@ class LegacyApiExtraController extends Controller
         }
 
         return response()->json(['status' => $this->mappedRefillStatus($refill)]);
-    }
-
-    private function v2ChildPanel(Request $request, User $user): JsonResponse
-    {
-        $validator = Validator::make($request->all(), [
-            'domain' => ['required'],
-            'child_username' => ['required', 'alpha_num', 'min:5', 'max:12'],
-            'child_pass' => ['required', 'min:5'],
-            'child_pass2' => ['required', 'same:child_pass'],
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'result' => false,
-                'type' => 'form-validation',
-                'msg' => $validator->errors()->toArray(),
-            ]);
-        }
-
-        $domain = strtolower(strip_tags((string) $request->input('domain')));
-        $price = 250000;
-        $beginningBalance = (float) $user->balance;
-        $lastBalance = $beginningBalance - $price;
-        $now = now()->format('Y-m-d H:i:s');
-
-        $saved = DB::transaction(function () use ($request, $user, $domain, $price, $beginningBalance, $lastBalance, $now) {
-            Child::query()->insert([
-                'domain' => $domain,
-                'child_username' => strtolower(strip_tags((string) $request->input('child_username'))),
-                'child_pass' => password_hash((string) $request->input('child_pass'), PASSWORD_DEFAULT),
-                'user_id' => $user->id,
-                'created_at' => $now,
-            ]);
-
-            $user->balance = $lastBalance;
-            $user->save();
-
-            LogBalanceUsage::query()->insert([
-                'user_id' => $user->id,
-                'type' => 'minus',
-                'category' => 'place order',
-                'amount' => $price,
-                'beginning_balance' => $beginningBalance,
-                'last_balance' => $lastBalance,
-                'description' => 'Membuat pesanan Child Panel #'.$domain,
-                'created_at' => $now,
-            ]);
-
-            return true;
-        });
-
-        if (! $saved) {
-            return response()->json([
-                'result' => false,
-                'type' => 'alert',
-                'msg' => 'Gagal menyimpan data, silakan coba lagi.',
-            ]);
-        }
-
-        return response()->json([
-            'result' => true,
-            'type' => 'success',
-            'msg' => 'Child panel berhasil dibuat. Tunggu Update Nameserver dari admin max 1x24 Jam',
-        ]);
     }
 
     private function ownedOrder(User $user, int $orderId): ?OrderList

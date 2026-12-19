@@ -44,7 +44,7 @@ Konvensi:
 | `/page/fav_service/{id}` | `POST /services/{service}/favorite` | port |
 | `/page/unfav_service/{id}` | `DELETE /services/{service}/favorite` | port |
 
-## Publik — User (`Order`, `Deposit`, `Ticket`, `User`, `Staff`, `Childpanel`)
+## Publik — User (`Order`, `Deposit`, `Ticket`, `User`, `Staff`)
 
 | URL lama CI resmi | URL Laravel target | Status usulan |
 |---|---|---|
@@ -76,7 +76,6 @@ Konvensi:
 | `/staff/add_user` | `/staff/users/create` | port |
 | `/staff/balance_transfer` | `POST /staff/balance-transfer` | port |
 | `/staff/refferal` | `/staff/referral` | port |
-| `/childpanel` | `/childpanel` (`User\ChildPanelController@index`) | port |
 
 ## API publik — FROZEN (`Api`) → `routes/api.php`
 
@@ -150,7 +149,6 @@ Konvensi:
 | `/admin/auto_desc` (+`form`,`delete`) | `/admin/auto-descriptions` | port |
 | `/admin/bank_account` (+`borneo_gateway`,`cek_mutasi`,`ovo`) | `/admin/bank-accounts` (+`/borneo-gateway`, `/cek-mutasi`, `/ovo`) | port |
 | `/admin/banner` (+`form`,`delete`) | `/admin/banners` | port |
-| `/admin/childpanel` (+`detail`,`status`) | `/admin/childpanels` | port |
 | `/admin/custom_price` (+`form`,`delete`) | `/admin/custom-prices` | port |
 | `/admin/deposit` (+`report`,`direct`,`delete`,`confirm`,`detail`,`status`,`filter`) | `/admin/deposits` (+`/report`, `/direct`, `/filter`) | port |
 | `/admin/deposit_method` (+`form`,`delete`,`detail`,`status`) | `/admin/deposit-methods` | port |
