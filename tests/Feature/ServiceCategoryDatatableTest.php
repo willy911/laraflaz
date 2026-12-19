@@ -1,0 +1,441 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Admin;
+use App\Support\ServiceCategoryOrder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+/**
+ * Uji kontrak datatable admin kategori layanan (`GET /admin/service-category`):
+ * sorting whitelist (`id`, `name`, `slug`, `services_count`), normalisasi
+ * `direction`, props `filters`, fallback urutan manual tersimpan saat sort
+ * tidak valid/kosong, serta terjemahan pagination Indonesia.
+ *
+ * WAJIB DB_DATABASE=fp_test_dev — test SKIP bila bukan, dan MENGASSERT
+ * database terpilih. Baris website_config key `service_category_order`
+ * di-snapshot di setUp, dihapus selama test, dan di-restore persis di
+ * tearDown. Data disposable berawalan "ZZ DT" dibersihkan di setUp/tearDown.
+ */
+class ServiceCategoryDatatableTest extends TestCase
+{
+    private const DISPOSABLE_PREFIX = 'ZZ DT';
+
+    /** @var array{id: int, value: ?string}|null */
+    private ?array $orderConfigSnapshot = null;
+
+    private bool $orderConfigSnapshotTaken = false;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (env('DB_DATABASE') !== 'fp_test_dev') {
+            $this->markTestSkipped('ServiceCategoryDatatableTest requires DB_DATABASE=fp_test_dev.');
+        }
+
+        $selected = DB::selectOne('SELECT DATABASE() AS db')->db ?? null;
+        $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
+
+        $this->cleanupDisposableData();
+        $this->snapshotOrderConfig();
+        DB::table('website_config')
+            ->where('name', ServiceCategoryOrder::CONFIG_KEY)
+            ->delete();
+        $this->cleanupDisposableData();
+    }
+
+    protected function tearDown(): void
+    {
+        try {
+            $this->cleanupDisposableData();
+        } catch (\Throwable) {
+            // Cleanup best-effort; jangan tutupi hasil test bila DB bermasalah.
+        }
+
+        try {
+            $this->restoreOrderConfig();
+        } catch (\Throwable) {
+            // Restore best-effort; jangan tutupi hasil test bila DB bermasalah.
+        } finally {
+            parent::tearDown();
+        }
+    }
+
+    public function test_sort_by_name_asc_and_desc(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+
+        // Urutan manual tersimpan berbeda; sort valid harus mengabaikannya.
+        ServiceCategoryOrder::saveOrder([$fixtures['C']['id'], $fixtures['A']['id'], $fixtures['B']['id']]);
+
+        $expectedAsc = [$fixtures['A']['id'], $fixtures['B']['id'], $fixtures['C']['id']];
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'name',
+            'direction' => 'asc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, $expectedAsc);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'name')
+            ->where('filters.direction', 'asc'));
+
+        $expectedDesc = [$fixtures['C']['id'], $fixtures['B']['id'], $fixtures['A']['id']];
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'name',
+            'direction' => 'desc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, $expectedDesc);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'name')
+            ->where('filters.direction', 'desc'));
+    }
+
+    public function test_sort_by_slug_asc_and_desc(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'slug',
+            'direction' => 'asc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['A']['id'],
+            $fixtures['B']['id'],
+            $fixtures['C']['id'],
+        ]);
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'slug',
+            'direction' => 'desc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['C']['id'],
+            $fixtures['B']['id'],
+            $fixtures['A']['id'],
+        ]);
+    }
+
+    public function test_sort_by_id_asc_and_desc(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'id',
+            'direction' => 'asc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['A']['id'],
+            $fixtures['B']['id'],
+            $fixtures['C']['id'],
+        ]);
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'id',
+            'direction' => 'desc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['C']['id'],
+            $fixtures['B']['id'],
+            $fixtures['A']['id'],
+        ]);
+    }
+
+    public function test_sort_by_services_count_asc_and_desc(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+        // Fixtures: A=2 layanan, B=0 layanan, C=1 layanan.
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'services_count',
+            'direction' => 'desc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['A']['id'],
+            $fixtures['C']['id'],
+            $fixtures['B']['id'],
+        ]);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('categories.data', function ($data): bool {
+                $rows = $data instanceof Collection ? $data->all() : (array) $data;
+                $counts = array_map(static fn ($row): int => (int) ($row['services_count'] ?? -1), $rows);
+
+                return $counts === [2, 1, 0];
+            }));
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'services_count',
+            'direction' => 'asc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['B']['id'],
+            $fixtures['C']['id'],
+            $fixtures['A']['id'],
+        ]);
+    }
+
+    public function test_invalid_direction_is_normalized_to_asc(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'name',
+            'direction' => 'sideways',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, [
+            $fixtures['A']['id'],
+            $fixtures['B']['id'],
+            $fixtures['C']['id'],
+        ]);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'name')
+            ->where('filters.direction', 'asc'));
+    }
+
+    public function test_invalid_sort_falls_back_to_stored_manual_order(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+        $expectedOrder = [$fixtures['C']['id'], $fixtures['A']['id'], $fixtures['B']['id']];
+
+        ServiceCategoryOrder::saveOrder($expectedOrder);
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'not_a_sortable_column',
+            'direction' => 'sideways',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, $expectedOrder);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.search', self::DISPOSABLE_PREFIX)
+            ->where('filters.sort', '')
+            ->where('filters.direction', 'asc'));
+
+        // Sort kosong juga memakai urutan manual tersimpan.
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, $expectedOrder);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', '')
+            ->where('filters.direction', 'asc'));
+    }
+
+    public function test_invalid_sort_without_stored_order_falls_back_to_id_desc(): void
+    {
+        $admin = $this->requireAdmin();
+        $fixtures = $this->createDisposableFixtures();
+
+        $expectedFallback = [$fixtures['C']['id'], $fixtures['B']['id'], $fixtures['A']['id']];
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'services_count; DROP TABLE service_category',
+            'direction' => 'desc',
+        ]);
+        $response->assertOk();
+        $this->assertOrderedIds($response, $expectedFallback);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', '')
+            ->where('filters.direction', 'desc'));
+        $this->assertTrue(DB::table('service_category')->where('id', $fixtures['A']['id'])->exists());
+    }
+
+    public function test_filters_props_present_with_defaults(): void
+    {
+        $admin = $this->requireAdmin();
+
+        $response = $this->actingAs($admin, 'admin')->get('/admin/service-category');
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('admin/service-categories/Index')
+            ->where('filters.search', '')
+            ->where('filters.sort', '')
+            ->where('filters.direction', 'asc'));
+    }
+
+    public function test_pagination_translation_returns_indonesian_labels(): void
+    {
+        $this->assertSame('Sebelumnya', __('pagination.previous'));
+        $this->assertSame('Berikutnya', __('pagination.next'));
+
+        $admin = $this->requireAdmin();
+        $this->createDisposableFixtures();
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+        ]);
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('categories.links', function ($links): bool {
+                $rows = $links instanceof Collection ? $links->all() : (array) $links;
+                $labels = array_map(static fn ($link): string => (string) ($link['label'] ?? ''), $rows);
+
+                return in_array('Sebelumnya', $labels, true) && in_array('Berikutnya', $labels, true);
+            }));
+    }
+
+    private function indexRequest(Admin $admin, array $query): TestResponse
+    {
+        $qs = http_build_query($query);
+
+        return $this->actingAs($admin, 'admin')
+            ->get('/admin/service-category'.($qs !== '' ? '?'.$qs : ''));
+    }
+
+    private function assertOrderedIds(TestResponse $response, array $expectedIds): void
+    {
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('admin/service-categories/Index')
+            ->where('categories.data', function ($data) use ($expectedIds): bool {
+                $rows = $data instanceof Collection ? $data->all() : (array) $data;
+                $ids = array_map(static fn ($row): int => (int) ($row['id'] ?? 0), $rows);
+
+                return $ids === $expectedIds;
+            }));
+    }
+
+    private function requireAdmin(): Admin
+    {
+        $admin = Admin::query()->first();
+
+        if ($admin === null) {
+            $this->markTestSkipped('ServiceCategoryDatatableTest needs at least one existing admin row.');
+        }
+
+        return $admin;
+    }
+
+    /**
+     * @return array<string, array{id: int, name: string}>
+     */
+    private function createDisposableFixtures(): array
+    {
+        $suffix = Str::lower(Str::random(6));
+        $fixtures = [];
+        $serviceCounts = ['A' => 2, 'B' => 0, 'C' => 1];
+
+        foreach (['A', 'B', 'C'] as $index => $label) {
+            $name = self::DISPOSABLE_PREFIX.' '.$label.' '.$suffix;
+
+            $categoryId = (int) DB::table('service_category')->insertGetId([
+                'slug' => 'zz-dt-'.Str::lower($label).'-'.$suffix,
+                'name' => $name,
+            ]);
+
+            for ($i = 0; $i < $serviceCounts[$label]; $i++) {
+                DB::table('service')->insert([
+                    'service_category_id' => $categoryId,
+                    'api_id' => 0,
+                    'api_service_id' => 0,
+                    'name' => self::DISPOSABLE_PREFIX.' Layanan '.$label.' '.$index.' '.$i.' '.$suffix,
+                    'description' => 'Layanan disposable ZZ DT.',
+                    'price' => 10000 + $index,
+                    'profit' => 100,
+                    'custom_profit' => 0,
+                    'min' => 1,
+                    'max' => 100,
+                    'status' => 1,
+                    'api' => 0,
+                    'is_refill' => 0,
+                    'is_cancel' => 0,
+                    'is_auto_update' => 0,
+                    'type' => 'Default',
+                    'time' => 'New Service',
+                    'updated_at' => now(),
+                ]);
+            }
+
+            $fixtures[$label] = [
+                'id' => $categoryId,
+                'name' => $name,
+            ];
+        }
+
+        return $fixtures;
+    }
+
+    private function snapshotOrderConfig(): void
+    {
+        $row = DB::table('website_config')
+            ->where('name', ServiceCategoryOrder::CONFIG_KEY)
+            ->orderBy('id')
+            ->first(['id', 'value']);
+
+        $this->orderConfigSnapshot = $row === null
+            ? null
+            : [
+                'id' => (int) $row->id,
+                'value' => $row->value === null ? null : (string) $row->value,
+            ];
+        $this->orderConfigSnapshotTaken = true;
+    }
+
+    private function restoreOrderConfig(): void
+    {
+        if (! $this->orderConfigSnapshotTaken) {
+            return;
+        }
+
+        DB::table('website_config')
+            ->where('name', ServiceCategoryOrder::CONFIG_KEY)
+            ->delete();
+
+        if ($this->orderConfigSnapshot !== null) {
+            DB::table('website_config')->insert([
+                'id' => $this->orderConfigSnapshot['id'],
+                'name' => ServiceCategoryOrder::CONFIG_KEY,
+                'value' => $this->orderConfigSnapshot['value'],
+            ]);
+        }
+
+        $this->orderConfigSnapshotTaken = false;
+    }
+
+    private function cleanupDisposableData(): void
+    {
+        $categoryIds = DB::table('service_category')
+            ->where('name', 'like', self::DISPOSABLE_PREFIX.'%')
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        DB::table('service')
+            ->where('name', 'like', self::DISPOSABLE_PREFIX.'%')
+            ->delete();
+
+        if ($categoryIds !== []) {
+            DB::table('service')->whereIn('service_category_id', $categoryIds)->delete();
+            DB::table('service_category')->whereIn('id', $categoryIds)->delete();
+        }
+    }
+}

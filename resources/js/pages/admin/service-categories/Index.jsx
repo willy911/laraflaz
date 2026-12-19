@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { GripVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronsUpDown, GripVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
@@ -41,10 +41,46 @@ function displayValue(value) {
     return value;
 }
 
+const SORT_COLUMNS = ['id', 'name', 'slug', 'services_count'];
+
 function paginationLabel(label) {
-    return String(label ?? '')
+    const raw = String(label ?? '').trim();
+
+    if (raw === 'pagination.previous') {
+        return 'Sebelumnya';
+    }
+
+    if (raw === 'pagination.next') {
+        return 'Berikutnya';
+    }
+
+    return raw
         .replace(/&laquo;/g, '«')
         .replace(/&raquo;/g, '»');
+}
+
+function SortableHead({ column, label, activeSort, direction, onSort, className }) {
+    const isActive = activeSort === column;
+    const ariaSort = isActive ? (direction === 'asc' ? 'ascending' : 'descending') : 'none';
+    const Icon = isActive ? (direction === 'asc' ? ChevronUp : ChevronDown) : ChevronsUpDown;
+    const nextDirection = isActive && direction === 'asc' ? 'desc' : 'asc';
+
+    return (
+        <TableHead className={className} aria-sort={ariaSort}>
+            <button
+                type="button"
+                onClick={() => onSort(column)}
+                title={`Urutkan berdasarkan ${label} ${nextDirection === 'asc' ? 'menaik' : 'menurun'}`}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+                <span>{label}</span>
+                <Icon
+                    className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-primary' : 'text-muted-foreground')}
+                    aria-hidden="true"
+                />
+            </button>
+        </TableHead>
+    );
 }
 
 function Pagination({ links }) {
@@ -91,15 +127,21 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
     const draggedIdRef = useRef(null);
     const dragOverIdRef = useRef(null);
     const dragActiveRef = useRef(false);
-    const dragPreviousRowsRef = useRef(null);
     const reorderSavingRef = useRef(false);
 
     rowsRef.current = rows;
 
     const rowsKey = rows.map((row) => row.id).join(',');
     const currentUrl = page.url ?? basePath;
+    const searchQuery = String(filters.search ?? '').trim();
+    const activeSort = SORT_COLUMNS.includes(filters.sort) ? filters.sort : '';
+    const sortDirection = String(filters.direction ?? '').toLowerCase() === 'desc' ? 'desc' : 'asc';
+    const isSorted = activeSort !== '';
+    const manualOrderHref =
+        searchQuery !== '' ? `${basePath}?${new URLSearchParams({ search: searchQuery }).toString()}` : basePath;
     const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
     const someSelected = selectedIds.length > 0 && !allSelected;
+    const dragDisabled = processing || reorderSaving || isSorted || orderedRows.length <= 1;
 
     useEffect(() => {
         setSelectedIds((previous) => (previous.length === 0 ? previous : []));
@@ -136,9 +178,23 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
 
     const clearDragState = () => {
         dragActiveRef.current = false;
-        dragPreviousRowsRef.current = null;
         setDraggedId(null);
         setDragOverId(null);
+    };
+
+    const handleSort = (column) => {
+        const nextDirection = activeSort === column && sortDirection === 'asc' ? 'desc' : 'asc';
+        const params = { sort: column, direction: nextDirection };
+
+        if (searchQuery !== '') {
+            params.search = searchQuery;
+        }
+
+        router.get(basePath, params, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        });
     };
 
     const moveRow = (list, activeId, targetId) => {
@@ -185,13 +241,12 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
     };
 
     const handleDragStart = (event, id) => {
-        if (processing || reorderSavingRef.current || orderedRowsRef.current.length <= 1) {
+        if (dragDisabled || reorderSavingRef.current) {
             event.preventDefault();
             return;
         }
 
         dragActiveRef.current = true;
-        dragPreviousRowsRef.current = rowsRef.current;
         setDraggedId(id);
         setDragOverId(null);
 
@@ -204,7 +259,7 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
     const handleDragOver = (event, targetId) => {
         const activeId = draggedIdRef.current;
 
-        if (!activeId || activeId === targetId || processing || reorderSavingRef.current) {
+        if (!activeId || activeId === targetId || dragDisabled || reorderSavingRef.current) {
             return;
         }
 
@@ -214,9 +269,9 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
             event.dataTransfer.dropEffect = 'move';
         }
 
+        // Jangan reorder array/DOM saat drag berlangsung: hanya tandai target.
         if (dragOverIdRef.current !== targetId) {
             setDragOverId(targetId);
-            setOrderedRows(moveRow(orderedRowsRef.current, activeId, targetId));
         }
     };
 
@@ -225,37 +280,34 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
 
         const activeId = draggedIdRef.current;
 
-        if (!activeId) {
+        if (!activeId || dragDisabled || reorderSavingRef.current) {
+            clearDragState();
             return;
         }
 
-        const previousRows = dragPreviousRowsRef.current ?? rowsRef.current;
+        const previousRows = rowsRef.current;
         const currentRows = orderedRowsRef.current;
         const nextRows = moveRow(currentRows, activeId, targetId);
 
-        if (nextRows !== currentRows) {
-            setOrderedRows(nextRows);
+        clearDragState();
+
+        if (nextRows === currentRows) {
+            return;
         }
 
         const finalIds = nextRows.map((row) => row.id);
         const initialIds = previousRows.map((row) => row.id);
 
-        clearDragState();
-
-        if (finalIds.join(',') !== initialIds.join(',')) {
-            persistOrder(finalIds, previousRows);
+        if (finalIds.join(',') === initialIds.join(',')) {
+            return;
         }
+
+        setOrderedRows(nextRows);
+        persistOrder(finalIds, previousRows);
     };
 
     const handleDragEnd = () => {
-        // Drag dibatalkan/dilepas di luar baris: kembalikan urutan lokal ke kondisi server.
-        if (draggedIdRef.current !== null && dragPreviousRowsRef.current) {
-            const previousRows = dragPreviousRowsRef.current;
-
-            orderedRowsRef.current = previousRows;
-            setOrderedRowsState(previousRows);
-        }
-
+        // Tidak ada mutasi lokal selama drag: cukup bersihkan state.
         clearDragState();
     };
 
@@ -266,7 +318,7 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
 
         const currentRows = orderedRowsRef.current;
 
-        if (processing || reorderSavingRef.current || currentRows.length <= 1) {
+        if (dragDisabled || processing || reorderSavingRef.current || currentRows.length <= 1) {
             return;
         }
 
@@ -404,6 +456,12 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                     placeholder="Ketik nama kategori…"
                                     autoComplete="off"
                                 />
+                                {isSorted && (
+                                    <>
+                                        <input type="hidden" name="sort" value={activeSort} />
+                                        <input type="hidden" name="direction" value={sortDirection} />
+                                    </>
+                                )}
                             </div>
                             <div className="flex items-center gap-2">
                                 <Button type="submit">Filter</Button>
@@ -422,7 +480,23 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
                         <div className="space-y-1">
                             <CardTitle>Daftar Kategori Layanan</CardTitle>
-                            <p className="text-xs text-muted-foreground">Seret ikon untuk mengubah urutan kategori.</p>
+                            {isSorted ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-xs text-muted-foreground">
+                                        Urutan manual nonaktif saat tabel diurutkan berdasarkan kolom.
+                                    </p>
+                                    <Button variant="outline" size="sm" asChild>
+                                        <Link href={manualOrderHref} preserveScroll>
+                                            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                                            Urutan Manual
+                                        </Link>
+                                    </Button>
+                                </div>
+                            ) : (
+                                <p className="text-xs text-muted-foreground">
+                                    Seret ikon atau gunakan tombol panah atas/bawah pada handle untuk mengubah urutan kategori.
+                                </p>
+                            )}
                         </div>
                         {selectedIds.length > 0 && (
                             <div className="flex items-center gap-2">
@@ -459,10 +533,35 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                                 aria-label="Pilih semua kategori layanan"
                                             />
                                         </TableHead>
-                                        <TableHead className="w-[10%]">ID</TableHead>
-                                        <TableHead>Nama</TableHead>
-                                        <TableHead>Slug</TableHead>
-                                        <TableHead>Jumlah Layanan</TableHead>
+                                        <SortableHead
+                                            column="id"
+                                            label="ID"
+                                            activeSort={activeSort}
+                                            direction={sortDirection}
+                                            onSort={handleSort}
+                                            className="w-[10%]"
+                                        />
+                                        <SortableHead
+                                            column="name"
+                                            label="Nama"
+                                            activeSort={activeSort}
+                                            direction={sortDirection}
+                                            onSort={handleSort}
+                                        />
+                                        <SortableHead
+                                            column="slug"
+                                            label="Slug"
+                                            activeSort={activeSort}
+                                            direction={sortDirection}
+                                            onSort={handleSort}
+                                        />
+                                        <SortableHead
+                                            column="services_count"
+                                            label="Jumlah Layanan"
+                                            activeSort={activeSort}
+                                            direction={sortDirection}
+                                            onSort={handleSort}
+                                        />
                                         <TableHead className="w-[20%] text-center">Aksi</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -475,7 +574,6 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                         </TableRow>
                                     ) : (
                                         orderedRows.map((category) => {
-                                            const dragDisabled = processing || reorderSaving || orderedRows.length <= 1;
                                             const isDragged = draggedId === category.id;
                                             const isDragOver =
                                                 Boolean(draggedId) && dragOverId === category.id && draggedId !== category.id;
@@ -492,29 +590,38 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                                     )}
                                                 >
                                                     <TableCell>
-                                                        <button
-                                                            type="button"
+                                                        <span
+                                                            role="button"
+                                                            tabIndex={dragDisabled ? -1 : 0}
                                                             draggable={!dragDisabled}
                                                             onDragStart={(event) => handleDragStart(event, category.id)}
                                                             onDragEnd={handleDragEnd}
                                                             onKeyDown={(event) => handleHandleKeyDown(event, category.id)}
-                                                            onClick={(event) => event.preventDefault()}
                                                             title={
-                                                                dragDisabled
-                                                                    ? 'Urutan kategori tidak dapat diubah saat ini'
-                                                                    : `Seret untuk mengubah urutan kategori ${category.name ?? category.id}`
+                                                                isSorted
+                                                                    ? 'Urutan manual nonaktif saat tabel diurutkan berdasarkan kolom. Pilih Urutan Manual untuk mengaktifkan kembali.'
+                                                                    : dragDisabled
+                                                                      ? 'Urutan kategori tidak dapat diubah saat ini'
+                                                                      : `Seret atau tekan panah atas/bawah untuk mengubah urutan kategori ${category.name ?? category.id}`
                                                             }
-                                                            aria-label={`Seret untuk mengubah urutan kategori ${category.name ?? category.id}`}
+                                                            aria-label={
+                                                                isSorted
+                                                                    ? `Urutan manual nonaktif untuk kategori ${category.name ?? category.id}`
+                                                                    : dragDisabled
+                                                                      ? `Urutan kategori ${category.name ?? category.id} tidak dapat diubah saat ini`
+                                                                      : `Ubah urutan kategori ${category.name ?? category.id} dengan seret atau tombol panah atas/bawah`
+                                                            }
                                                             aria-disabled={dragDisabled}
+                                                            aria-roledescription="pegangan urutan"
                                                             className={cn(
-                                                                'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                                'inline-flex h-8 w-8 select-none items-center justify-center rounded-md text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                                                 dragDisabled
                                                                     ? 'cursor-not-allowed opacity-40'
                                                                     : 'cursor-grab active:cursor-grabbing',
                                                             )}
                                                         >
                                                             <GripVertical className="h-4 w-4" aria-hidden="true" />
-                                                        </button>
+                                                        </span>
                                                     </TableCell>
                                                     <TableCell>
                                                         <input

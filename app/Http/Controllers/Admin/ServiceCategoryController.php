@@ -31,9 +31,24 @@ class ServiceCategoryController extends Controller
 {
     private const INDEX_URL = '/admin/service-category';
 
+    /**
+     * Kolom yang boleh dipakai sebagai sort daftar admin index.
+     * `services_count` adalah alias subquery pada select di index().
+     */
+    private const SORTABLE = ['id', 'name', 'slug', 'services_count'];
+
     public function index(Request $request): InertiaResponse
     {
         $search = trim((string) $request->input('search', ''));
+
+        $sortInput = $request->input('sort', '');
+        $sortInput = is_string($sortInput) ? trim($sortInput) : '';
+        $sort = in_array($sortInput, self::SORTABLE, true) ? $sortInput : '';
+
+        $directionInput = $request->input('direction', 'asc');
+        $direction = is_string($directionInput) && strtolower(trim($directionInput)) === 'desc'
+            ? 'desc'
+            : 'asc';
 
         $query = ServiceCategory::query()
             ->select([
@@ -44,7 +59,14 @@ class ServiceCategoryController extends Controller
             ])
             ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
 
-        if (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
+        if ($sort !== '') {
+            $column = $sort === 'services_count' ? 'services_count' : 'service_category.'.$sort;
+            $query->orderBy($column, $direction);
+
+            if ($sort !== 'id') {
+                $query->orderBy('service_category.id');
+            }
+        } elseif (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
             $query->orderByDesc('id');
         }
 
@@ -61,6 +83,8 @@ class ServiceCategoryController extends Controller
             ],
             'filters' => [
                 'search' => $search,
+                'sort' => $sort,
+                'direction' => $direction,
             ],
         ]);
     }
