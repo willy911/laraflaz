@@ -45,6 +45,52 @@ function displayValue(value) {
 const SORT_COLUMNS = ['id', 'name', 'slug', 'services_count'];
 const DEFAULT_ROWS = '15';
 const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
+const ROWS_STORAGE_KEY = 'flazpedia.admin.service-category.rows';
+
+function readSavedRows(validOptions) {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+
+    try {
+        const saved = String(window.localStorage.getItem(ROWS_STORAGE_KEY) ?? '').trim();
+
+        if (saved === '') {
+            return '';
+        }
+
+        const allowed = (Array.isArray(validOptions) ? validOptions : []).map(String);
+
+        return allowed.includes(saved) ? saved : '';
+    } catch {
+        return '';
+    }
+}
+
+function saveRowsPreference(value) {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        window.localStorage.setItem(ROWS_STORAGE_KEY, String(value));
+    } catch {
+        // localStorage tidak tersedia/diblokir: preferensi baris tidak dipersist.
+    }
+}
+
+function hasRowsInQuery(url) {
+    const rawUrl = String(url ?? '');
+    const queryIndex = rawUrl.indexOf('?');
+
+    if (queryIndex === -1) {
+        return false;
+    }
+
+    const query = rawUrl.slice(queryIndex + 1).split('#')[0];
+
+    return new URLSearchParams(query).has('rows');
+}
 
 function paginationLabel(label) {
     const raw = String(label ?? '').trim();
@@ -124,9 +170,12 @@ export default function ServiceCategoriesIndex({
     const resolvedRowsOptions =
         Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
     const filtersRows = String(filters.rows ?? '').trim() || DEFAULT_ROWS;
+    const hasRowsInUrl = hasRowsInQuery(page.url);
+    const initialSavedRows = readSavedRows(resolvedRowsOptions);
+    const initialRows = hasRowsInUrl ? filtersRows : initialSavedRows || filtersRows;
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
-    const [rowsPerPage, setRowsPerPage] = useState(filtersRows);
+    const [rowsPerPage, setRowsPerPage] = useState(initialRows);
     const [selectedIds, setSelectedIds] = useState([]);
     const [processing, setProcessing] = useState(false);
     const [orderedRows, setOrderedRowsState] = useState(rows);
@@ -135,6 +184,8 @@ export default function ServiceCategoriesIndex({
     const [reorderSaving, setReorderSaving] = useState(false);
     const selectAllRef = useRef(null);
     const rowsInputRef = useRef(null);
+    const rowsHydratedRef = useRef(false);
+    const previousFiltersRowsRef = useRef(filtersRows);
     const orderedRowsRef = useRef(rows);
     const savedRowsRef = useRef(rows);
     const rowsRef = useRef(rows);
@@ -169,12 +220,43 @@ export default function ServiceCategoriesIndex({
     const dragDisabled = processing || reorderSaving || isSorted || orderedRows.length <= 1;
 
     useEffect(() => {
+        if (!rowsHydratedRef.current || previousFiltersRowsRef.current === filtersRows) {
+            return;
+        }
+
+        previousFiltersRowsRef.current = filtersRows;
         setRowsPerPage(filtersRows);
 
         if (rowsInputRef.current) {
             rowsInputRef.current.value = filtersRows;
         }
     }, [filtersRows]);
+
+    useEffect(() => {
+        if (rowsHydratedRef.current) {
+            return;
+        }
+
+        rowsHydratedRef.current = true;
+
+        const urlHasRows = hasRowsInQuery(page.url);
+        const savedRows = readSavedRows(resolvedRowsOptions);
+        const targetRows = urlHasRows ? filtersRows : savedRows || filtersRows;
+
+        if (urlHasRows) {
+            saveRowsPreference(filtersRows);
+        }
+
+        setRowsPerPage(targetRows);
+
+        if (rowsInputRef.current) {
+            rowsInputRef.current.value = targetRows;
+        }
+
+        if (targetRows !== filtersRows) {
+            submitNow();
+        }
+    }, [filtersRows, page.url, resolvedRowsOptions, submitNow]);
 
     useEffect(() => {
         setSelectedIds((previous) => (previous.length === 0 ? previous : []));
@@ -220,6 +302,7 @@ export default function ServiceCategoriesIndex({
 
     const applyRows = (value) => {
         const next = String(value);
+        saveRowsPreference(next);
         setRowsPerPage(next);
 
         if (rowsInputRef.current) {
