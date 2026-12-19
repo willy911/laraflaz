@@ -128,4 +128,31 @@ class LegacyText
         // diinginkan pada nama layanan (mis. "POÄ°NTS" -> "POINTS").
         return str_replace(["\u{0130}", "\u{0131}"], ['I', 'i'], $value);
     }
+
+    /**
+     * Buang code point di luar BMP (> U+FFFF, mis. emoji 4-byte) agar aman
+     * ditulis ke kolom legacy charset utf8/utf8mb3. Bila $maxLength diisi,
+     * hasil dipotong per karakter tanpa memecah multibyte.
+     */
+    public static function stripFourByteChars(?string $value, ?int $maxLength = null): ?string
+    {
+        if ($value === null || $value === '') {
+            return $value;
+        }
+
+        $stripped = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $value);
+
+        if ($stripped === null) {
+            // UTF-8 tidak valid membuat preg_replace /u mengembalikan null:
+            // bersihkan byte invalid dulu, lalu ulangi tanpa crash.
+            $scrubbed = mb_scrub($value, 'UTF-8');
+            $stripped = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $scrubbed) ?? '';
+        }
+
+        if ($maxLength !== null) {
+            return mb_substr($stripped, 0, $maxLength, 'UTF-8');
+        }
+
+        return $stripped;
+    }
 }

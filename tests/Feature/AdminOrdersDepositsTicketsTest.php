@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\LogBalanceUsageController;
 use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\TicketController;
 use App\Models\Admin;
+use App\Models\OrderList;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -136,6 +137,49 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $this->assertSame('0', (string) $cancel->api_cancel_id);
         $this->assertFalse(Schema::hasColumn('cancel_list', 'status'), 'cancel_list memang tanpa kolom status di skema.');
 
+        $this->assertNextAdvancedToTomorrow('next_cancel');
+    }
+
+    public function test_force_cancel_strips_four_byte_emoji_from_cancel_list(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        // Mojibake UTF-8 yang dibaca sebagai Windows-1252: setelah repairName()
+        // menjadi emoji 4-byte (🚀) yang ditolak kolom utf8mb3 cancel_list.
+        $serviceMojibake = mb_convert_encoding('ZZ Batch7b 🚀 Service', 'UTF-8', 'Windows-1252');
+        $targetMojibake = mb_convert_encoding('https://example.test/zz-batch7b-🚀-target', 'UTF-8', 'Windows-1252');
+
+        DB::table('order_list')->where('id', $this->orderId)->update([
+            'service' => $serviceMojibake,
+            'target' => $targetMojibake,
+        ]);
+
+        $order = OrderList::query()->findOrFail($this->orderId);
+        $this->assertStringContainsString('🚀', (string) $order->service, 'Accessor harus memulihkan emoji dari mojibake.');
+
+        app(OrderController::class)->forceCancel(
+            $this->adminRequest("/admin/order/{$this->orderId}/force-cancel"),
+            $this->orderId
+        );
+
+        $cancel = DB::table('cancel_list')->where('order_id', $this->orderId)->first();
+        $this->assertNotNull($cancel, 'Force cancel harus membuat baris cancel_list walau ada emoji 4-byte.');
+
+        foreach (['service', 'target', 'api_cancel_id', 'api_log_cancel'] as $column) {
+            $raw = (string) $cancel->{$column};
+            $this->assertTrue(mb_check_encoding($raw, 'UTF-8'), "cancel_list.{$column} harus UTF-8 valid.");
+            $this->assertSame(
+                0,
+                preg_match('/[\x{10000}-\x{10FFFF}]/u', $raw),
+                "cancel_list.{$column} tidak boleh mengandung code point > U+FFFF."
+            );
+        }
+
+        $this->assertStringContainsString('ZZ Batch7b', (string) $cancel->service);
+        $this->assertStringContainsString('Service', (string) $cancel->service);
+        $this->assertStringContainsString('zz-batch7b', (string) $cancel->target);
+        $this->assertSame('0', (string) $cancel->api_cancel_id);
+        $this->assertSame('0', (string) $cancel->api_log_cancel);
         $this->assertNextAdvancedToTomorrow('next_cancel');
     }
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\User\OrderHistoryController;
+use App\Models\OrderList;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -55,6 +56,8 @@ class UserOrderActionsTest extends TestCase
 
     private int $fakeSequence = 0;
 
+    private ?string $cancelResponseBody = null;
+
     private Carbon $frozenNow;
 
     protected function setUp(): void
@@ -87,11 +90,16 @@ class UserOrderActionsTest extends TestCase
         Carbon::setTestNow($this->frozenNow);
 
         $this->fakeSequence = 0;
+        $this->cancelResponseBody = null;
         Http::fake(function ($request) {
             $url = (string) $request->url();
 
             if (str_contains($url, '/cancel')) {
                 $this->fakeSequence++;
+
+                if ($this->cancelResponseBody !== null) {
+                    return Http::response($this->cancelResponseBody, 200);
+                }
 
                 return Http::response(['cancel' => 'zz-can-' . $this->fakeSequence], 200);
             }
@@ -581,6 +589,63 @@ class UserOrderActionsTest extends TestCase
                 ]);
             $this->assertSame(0, DB::table('cancel_list')->where('order_id', $rejectedId)->count());
         }
+        Http::assertSentCount(1);
+    }
+
+    public function test_cancel_with_four_byte_emoji_service_and_provider_log_is_stored_safely(): void
+    {
+        // Mojibake UTF-8 yang dibaca sebagai Windows-1252: setelah repairName()
+        // menjadi emoji 4-byte (🚀) yang ditolak kolom utf8mb3 cancel_list.
+        $serviceMojibake = mb_convert_encoding('zz orderact 🚀 service', 'UTF-8', 'Windows-1252');
+        $targetMojibake = mb_convert_encoding('https://example.test/zz_orderact_test/🚀', 'UTF-8', 'Windows-1252');
+
+        $orderId = $this->createOrderRow($this->testUser, [
+            'service' => $serviceMojibake,
+            'target' => $targetMojibake,
+            'status' => 'Pending',
+            'is_cancel' => 1,
+            'next_cancel' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $order = OrderList::query()->findOrFail($orderId);
+        $this->assertStringContainsString('🚀', (string) $order->service, 'Accessor harus memulihkan emoji dari mojibake.');
+
+        // Body gateway berisi emoji 4-byte (raw string, bukan array) agar
+        // api_cancel_id dan api_log_cancel ikut teruji.
+        $this->cancelResponseBody = '{"cancel":"zz-can-🚀-1","note":"emoji 🚀 log"}';
+
+        $response = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $orderId)
+            ->assertOk()
+            ->assertJson([
+                'status' => true,
+                'message' => 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit',
+                'data' => ['order_id' => $orderId],
+            ]);
+
+        $cancelId = (int) $response->json('data.cancel_id');
+        $this->assertGreaterThan(0, $cancelId);
+
+        $cancel = DB::table('cancel_list')->where('id', $cancelId)->first();
+        $this->assertNotNull($cancel, 'Cancel dengan emoji 4-byte harus tetap membuat baris cancel_list.');
+
+        foreach (['service', 'target', 'api_cancel_id', 'api_log_cancel'] as $column) {
+            $raw = (string) $cancel->{$column};
+            $this->assertTrue(mb_check_encoding($raw, 'UTF-8'), "cancel_list.{$column} harus UTF-8 valid.");
+            $this->assertSame(
+                0,
+                preg_match('/[\x{10000}-\x{10FFFF}]/u', $raw),
+                "cancel_list.{$column} tidak boleh mengandung code point > U+FFFF."
+            );
+        }
+
+        $this->assertStringContainsString('zz orderact', (string) $cancel->service);
+        $this->assertStringContainsString('service', (string) $cancel->service);
+        $this->assertStringContainsString('zz_orderact_test', (string) $cancel->target);
+        $this->assertStringStartsWith('zz-can-', (string) $cancel->api_cancel_id);
+        $this->assertStringContainsString('emoji', (string) $cancel->api_log_cancel);
+
+        Http::assertSent(fn ($request) => $request->url() === self::CANCEL_END_POINT);
         Http::assertSentCount(1);
     }
 

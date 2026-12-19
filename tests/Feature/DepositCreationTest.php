@@ -95,7 +95,19 @@ class DepositCreationTest extends TestCase
         $this->assertTrue($decoded['status'] ?? false);
         $this->assertSame($uniqueCode, $decoded['data']['unique_code'] ?? null);
 
-        Http::assertSent(fn ($request) => $request->url() === 'https://flazpay.id/snap/v1/request/create');
+        Http::assertSent(function ($request) {
+            if ($request->url() !== 'https://flazpay.id/snap/v1/request/create') {
+                return false;
+            }
+
+            // Endpoint FlazPay Snap menolak (403) request tanpa header AJAX/JSON.
+            $this->assertTrue($request->hasHeader('X-Requested-With', 'XMLHttpRequest'));
+
+            $accept = implode(',', (array) $request->header('Accept'));
+            $this->assertStringContainsString('application/json', $accept);
+
+            return true;
+        });
         Http::assertSentCount(1);
 
         $this->assertDatabaseHas('deposit', [

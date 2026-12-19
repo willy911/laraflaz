@@ -278,20 +278,26 @@ class DepositCreationService
         }
 
         try {
-            $response = Http::timeout(15)->asForm()->post('https://flazpay.id/snap/v1/request/create', [
-                'mid' => $merchantId,
-                'client_id' => $clientId,
-                'client_secret' => $clientSecret,
-                'action' => 'new',
-                'unique_code' => $reference,
-                'service' => $service,
-                'amount' => $amountValue,
-                'note' => 'Deposit',
-                'type_fee' => 1,
-                'phone_number' => $phone,
-                'return_url' => url('/deposit/history'),
-                'signature' => $signature,
-            ]);
+            $response = Http::timeout(15)
+                ->withHeaders([
+                    'Accept' => 'application/json',
+                    'X-Requested-With' => 'XMLHttpRequest',
+                ])
+                ->asForm()
+                ->post('https://flazpay.id/snap/v1/request/create', [
+                    'mid' => $merchantId,
+                    'client_id' => $clientId,
+                    'client_secret' => $clientSecret,
+                    'action' => 'new',
+                    'unique_code' => $reference,
+                    'service' => $service,
+                    'amount' => $amountValue,
+                    'note' => 'Deposit',
+                    'type_fee' => 1,
+                    'phone_number' => $phone,
+                    'return_url' => url('/deposit/history'),
+                    'signature' => $signature,
+                ]);
         } catch (Throwable $e) {
             throw new DepositCreationException(self::GATEWAY_ERROR, 0, $e);
         }
