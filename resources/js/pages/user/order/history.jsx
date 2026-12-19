@@ -597,7 +597,6 @@ export default function OrderHistory({ orders, filters }) {
                         <form
                             ref={formRef}
                             onSubmit={onSubmit}
-                            onChange={onChange}
                             className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_auto] md:items-end"
                         >
                             <div className="space-y-2">
@@ -616,6 +615,7 @@ export default function OrderHistory({ orders, filters }) {
                                         defaultValue={filters?.search ?? ''}
                                         placeholder="Cari ID, layanan, atau target..."
                                         autoComplete="off"
+                                        onChange={onChange}
                                         onKeyDown={handleFilterKeyDown}
                                     />
                                 </div>
