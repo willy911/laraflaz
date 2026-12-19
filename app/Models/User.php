@@ -25,6 +25,7 @@ class User extends Authenticatable
         'token',
         'log_token',
         'remember_token',
+        'verification_key',
     ];
 
     protected $casts = [

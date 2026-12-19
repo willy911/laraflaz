@@ -22,6 +22,63 @@ class HandleInertiaRequests extends Middleware
     protected $rootView = 'app';
 
     /**
+     * Key website_config yang aman dibagikan ke browser lewat shared props.
+     * Key internal (smtp_*, payment gateway, qris, tags, kpi_target_*,
+     * bonus_refferal, limit_order, cdn_*, color_theme, dll.) tidak boleh
+     * ikut dikirim. captcha dan cdnURL tetap dihitung dari config mentah.
+     *
+     * @var list<string>
+     */
+    protected const PUBLIC_WEBSITE_CONFIG_KEYS = [
+        'title',
+        'short_title',
+        'logo',
+        'logo_sm',
+        'favicon',
+        'meta_tags_author',
+        'meta_tags_description',
+        'meta_tags_image',
+        'meta_tags_keywords',
+        'footer',
+        'footer_website',
+        'landing_title',
+        'landing_slogan_text',
+        'landing_header_img',
+        'landing_color_bg',
+        'landing_about_us',
+        'landing_faq_question',
+        'landing_faq_answer',
+        'landing_widget_header',
+        'landing_widget_body',
+        'landing_widget_icon',
+        'landing_total_order',
+        'landing_total_user',
+        'landing_total_service',
+        'social_media_facebook',
+        'social_media_instagram',
+        'social_media_twitter',
+        'social_media_whatsapp',
+        'social_media_youtube',
+        'contact_address',
+        'contact_email',
+        'contact_phone_number',
+        'order_info',
+        'order_info_type',
+        'deposit_info',
+        'deposit_info_type',
+        'register_show',
+        'register_tos',
+        'register_verif',
+        'captcha_is_true',
+        'recaptcha_site_key',
+        'turnstile_is_true',
+        'turnstile_site_key',
+        'monitoring_show',
+        'hall_of_fame_show',
+        'last_orders_marquee_show',
+    ];
+
+    /**
      * Determines the current asset version.
      *
      * @see https://inertiajs.com/asset-versioning
@@ -76,11 +133,20 @@ class HandleInertiaRequests extends Middleware
             ? $cdnConfig
             : (string) (config('app.cdn_url') ?: config('app.url'));
 
+        // Hanya key publik yang boleh sampai ke browser. captcha dan cdnURL
+        // di atas sudah dihitung dari konfigurasi mentah sebelum whitelist.
+        $websiteConfig = array_intersect_key(
+            $websiteConfig,
+            array_flip(self::PUBLIC_WEBSITE_CONFIG_KEYS)
+        );
+
+        $onAdminArea = $request->is('admin') || $request->is('admin/*');
+
         $pageProps = [
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
-                'admin' => $request->user('admin'),
+                'user' => $request->user('web'),
+                'admin' => $onAdminArea ? $request->user('admin') : null,
             ],
             'flash' => [
                 'responseSuccess' => $request->session()->get('responseSuccess'),
@@ -133,7 +199,7 @@ class HandleInertiaRequests extends Middleware
         // Definisi: status IN ('Waiting','User Reply') AND is_read_admin=0
         // (padanan 'user_reply'/'waiting' wuzzuser ke status legacy).
         // Key TIDAK dikirim bila bukan admin.
-        if ($request->user('admin')) {
+        if ($onAdminArea && $request->user('admin')) {
             $pageProps['unreadTicketsCountAdmin'] = $this->unreadTicketsCountAdmin();
         }
 
@@ -406,7 +472,7 @@ class HandleInertiaRequests extends Middleware
      */
     protected function infoPopup(Request $request): array
     {
-        if (! $request->user()) {
+        if (! $request->user('web')) {
             return [];
         }
 
@@ -448,11 +514,11 @@ class HandleInertiaRequests extends Middleware
                 return 0;
             }
 
-            $user = $request->user();
+            $user = $request->user('web');
             $admin = $request->user('admin');
             $onAdminArea = $request->is('admin') || $request->is('admin/*');
 
-            if ($admin && ($onAdminArea || ! $user)) {
+            if ($onAdminArea && $admin) {
                 if (! Schema::hasColumn('ticket', 'is_read_admin')) {
                     return 0;
                 }
