@@ -1179,6 +1179,11 @@ export default function SettingsIndex({ tabs = {} }) {
                             {renderField('kpi_target_revenue_monthly')}
                             {renderField('kpi_target_profit_monthly')}
                         </div>
+                        <Separator />
+                        <div className="grid gap-4">
+                            <h6 className="text-base font-semibold">Callback GoPay</h6>
+                            {renderField('gopay_callback_secret')}
+                        </div>
                     </div>
                 );
 
