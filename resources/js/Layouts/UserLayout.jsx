@@ -467,8 +467,8 @@ function buildMenu({ websiteConfig, user, morePages }) {
         label: 'Akun',
         items: [
             { label: 'Pengaturan', href: '/user/settings', icon: Settings },
-            { label: 'Mutasi Saldo', href: '/user/settings', icon: Banknote },
-            { label: 'Log Login', href: '/user/settings', icon: LogIn },
+            { label: 'Mutasi Saldo', href: '/user/log-balance-usage', icon: Banknote },
+            { label: 'Log Login', href: '/user/log-login', icon: LogIn },
         ],
     });
 

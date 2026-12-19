@@ -56,13 +56,23 @@ class TicketController extends Controller
             'message.max' => 'Pesan maksimal 255 karakter.',
         ]);
 
+        $subject = trim($validated['subject']);
+
+        // Select web mengirim label ('Pesanan'/'Layanan'/'Lainnya'); subject
+        // teks bebas lama tetap diterima dan dipetakan ke 'lainnya'.
+        $type = match ($subject) {
+            'Pesanan' => 'order',
+            'Layanan' => 'layanan',
+            default => 'lainnya',
+        };
+
         $now = date('Y-m-d H:i:s');
 
-        $ticket = DB::transaction(function () use ($userId, $validated, $now) {
+        $ticket = DB::transaction(function () use ($userId, $subject, $type, $validated, $now) {
             $ticket = Ticket::create([
                 'user_id' => $userId,
-                'type' => 'lainnya',
-                'subject' => trim($validated['subject']),
+                'type' => $type,
+                'subject' => $subject,
                 'status' => 'Waiting',
                 'is_read_admin' => 0,
                 'is_read_user' => 1,

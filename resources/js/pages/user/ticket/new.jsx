@@ -3,27 +3,32 @@ import { ArrowLeft, Loader2, MessageSquareText, RotateCcw, Send } from 'lucide-r
 
 import { Button, buttonVariants } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
-import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
 import { Textarea } from '../../../components/ui/textarea.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
 import { cn } from '../../../lib/utils.js';
 
+// Select native bergaya shadcn (pola sama dengan admin/orders/MassEdit.jsx):
+// nilai label subjek tetap terkirim lewat form Inertia yang dikelola useForm.
+const SELECT_CLASS =
+    'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
+
+const SUBJECT_OPTIONS = [
+    { value: 'Pesanan', label: 'Pesanan' },
+    { value: 'Layanan', label: 'Layanan' },
+    { value: 'Lainnya', label: 'Lainnya' },
+];
+
 /**
- * Buat tiket baru — pola UI wuzzuser `pages/user/ticket/send.jsx`:
- * kolom sempit terpusat (`sm:max-w-md`), tombol kembali kecil di atas
- * kartu, Card dengan header judul, form `grid gap-4` berisi
- * Label + Input/Textarea, tombol kirim selebar kolom.
+ * Buat tiket baru — kartu lebar terpusat (`max-w-3xl`), tombol kembali
+ * kecil di atas kartu, Card dengan header judul, form berisi
+ * Label + Select/Textarea, tombol kirim.
  *
- * Hanya PRESENTASI yang berubah. Handler/field dipertahankan persis:
- * useForm { subject, message }, POST /ticket, tombol Ulangi = reset(),
- * maxLength existing (subject 50, message 255), dan tampilan error field.
- *
- * Deviasi dari wuzzuser: field departemen/data_id/request tidak
- * ditampilkan karena TicketController::store Laravel tidak menerima
- * field tersebut (type di-hardcode 'lainnya' di backend) — sama seperti
- * halaman existing; tombol Ulangi (reset) dipertahankan dari existing.
+ * Field dikirim persis: useForm { subject, message }, POST /ticket,
+ * tombol Ulangi = reset(), maxLength message 255, tampilan error field.
+ * Subjek kini select wajib (Pesanan/Layanan/Lainnya) yang dipetakan
+ * backend ke type tiket: order/layanan/lainnya.
  */
 export default function TicketNew() {
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -40,7 +45,7 @@ export default function TicketNew() {
         <UserLayout>
             <Head title="Buat Tiket Baru" />
 
-            <div className="mx-auto flex w-full flex-col items-stretch gap-4 sm:max-w-md">
+            <div className="mx-auto flex w-full max-w-3xl flex-col items-stretch gap-4">
                 <div>
                     <Link href="/ticket" className={cn(buttonVariants({ variant: 'default', size: 'sm' }))}>
                         <ArrowLeft className="size-4" aria-hidden="true" />
@@ -55,21 +60,30 @@ export default function TicketNew() {
                             Tiket Baru
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="pt-3">
-                        <form onSubmit={submit} className="grid gap-4" autoComplete="off">
+                    <CardContent className="pt-3 pb-6">
+                        <form onSubmit={submit} className="grid gap-5" autoComplete="off">
                             <div className="grid gap-2">
                                 <Label htmlFor="subject" isRequired>
                                     Subjek
                                 </Label>
-                                <Input
+                                <select
                                     id="subject"
-                                    type="text"
                                     name="subject"
                                     value={data.subject}
-                                    maxLength={50}
+                                    required
                                     aria-invalid={Boolean(errors.subject)}
                                     onChange={(event) => setData('subject', event.target.value)}
-                                />
+                                    className={cn(SELECT_CLASS, errors.subject && 'border-destructive')}
+                                >
+                                    <option value="" disabled>
+                                        Pilih subjek
+                                    </option>
+                                    {SUBJECT_OPTIONS.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </select>
                                 {errors.subject && <p className="text-sm text-destructive">{errors.subject}</p>}
                             </div>
 
@@ -81,6 +95,7 @@ export default function TicketNew() {
                                     id="message"
                                     name="message"
                                     rows={4}
+                                    required
                                     value={data.message}
                                     maxLength={255}
                                     aria-invalid={Boolean(errors.message)}

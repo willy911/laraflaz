@@ -191,7 +191,9 @@ export default function TicketIndex({ tickets }) {
                                         <TableHead scope="col">Tipe</TableHead>
                                         <TableHead scope="col">Subjek</TableHead>
                                         <TableHead scope="col">Status</TableHead>
-                                        <TableHead scope="col">Aksi</TableHead>
+                                        <TableHead scope="col" className="w-[1%] whitespace-nowrap pr-3 text-right">
+                                            Aksi
+                                        </TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -227,8 +229,8 @@ export default function TicketIndex({ tickets }) {
                                                             {ticket.status}
                                                         </Badge>
                                                     </TableCell>
-                                                    <TableCell className="whitespace-nowrap">
-                                                        <Button asChild size="sm">
+                                                    <TableCell className="w-[1%] whitespace-nowrap pr-3 text-right">
+                                                        <Button asChild size="sm" className="whitespace-nowrap">
                                                             <Link href={`/ticket/${ticket.id}`}>
                                                                 <Reply className="size-4" aria-hidden="true" />
                                                                 Buka Tiket

@@ -59,6 +59,7 @@ use App\Http\Controllers\Callback\PaydisiniCreateController;
 use App\Http\Controllers\Guest\LandingController;
 use App\Http\Controllers\Guest\PageController as GuestPageController;
 use App\Http\Controllers\Guest\ServiceLogController;
+use App\Http\Controllers\User\AccountLogController;
 use App\Http\Controllers\User\ChildPanelController;
 use App\Http\Controllers\User\DashboardController;
 use App\Http\Controllers\User\DepositController;
@@ -156,6 +157,11 @@ Route::middleware('auth')->group(function () {
     Route::put('/user/preferences/mode', [PreferenceController::class, 'mode'])->name('user.preferences.mode');
     Route::put('/user/preferences/layout', [PreferenceController::class, 'layout'])->name('user.preferences.layout');
     Route::post('/user/read-popup', [PreferenceController::class, 'readPopup'])->name('user.read-popup');
+    // Log milik user login (CI User::log_login/log_balance_usage) — halaman terpisah dari settings.
+    Route::get('/user/log-login', [AccountLogController::class, 'loginLogs'])->name('user.log-login.index');
+    Route::get('/user/log_login', [AccountLogController::class, 'loginLogs'])->name('user.log-login.legacy');
+    Route::get('/user/log-balance-usage', [AccountLogController::class, 'balanceLogs'])->name('user.log-balance-usage.index');
+    Route::get('/user/log_balance_usage', [AccountLogController::class, 'balanceLogs'])->name('user.log-balance-usage.legacy');
 
     // Staff / referral (CI Staff).
     Route::get('/staff/users/create', [StaffController::class, 'index'])->name('user.staff.index');

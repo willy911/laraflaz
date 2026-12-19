@@ -100,9 +100,9 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-                    <div className="lg:col-span-7">
-                        <Card>
+                <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
+                    <div>
+                        <Card className="h-full">
                             <CardHeader>
                                 <CardTitle className="flex items-center gap-2 text-base">
                                     <Settings className="size-4 text-primary" aria-hidden="true" />
@@ -205,8 +205,8 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
                         </Card>
                     </div>
 
-                    <div className="flex flex-col gap-4 lg:col-span-5">
-                        <Card>
+                    <div className="flex flex-col gap-4">
+                        <Card className="h-full">
                             <CardHeader>
                                 <CardTitle className="flex items-center gap-2 text-base">
                                     <KeyRound className="size-4 text-primary" aria-hidden="true" />
@@ -296,8 +296,8 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-                    <Card>
+                <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
+                    <Card className="h-full">
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-base">
                                 <LogIn className="size-4 text-primary" aria-hidden="true" />
@@ -344,7 +344,7 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
                         </CardContent>
                     </Card>
 
-                    <Card>
+                    <Card className="h-full">
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-base">
                                 <Wallet className="size-4 text-primary" aria-hidden="true" />

@@ -55,8 +55,8 @@ const SEARCH_DEBOUNCE_MS = 200;
  * `%a HARI %h JAM %i MENIT %s DETIK`. Pencarian live memakai
  * `useLiveFilterForm` (debounce singkat, `preserveUrl: true`); perubahan
  * Kategori/Jumlah Baris dikirim eksplisit via `submitNow`. Tombol cart
- * (khusus user login) menuju order single, dan ID layanan membuka dialog
- * detail bersama.
+ * (khusus user login) menuju order single, dan ID layanan maupun nama
+ * layanan membuka dialog detail bersama.
  */
 export default function Monitoring({
     enabled = false,
@@ -104,6 +104,15 @@ export default function Monitoring({
         }
 
         submitNow();
+    };
+
+    // Handler bersama untuk membuka detail layanan dari ID maupun nama layanan.
+    const openServiceDetail = (row) => {
+        setSelectedService({
+            id: row.service_id,
+            name: row.service_name,
+            category: '-',
+        });
     };
 
     return (
@@ -304,7 +313,15 @@ export default function Monitoring({
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {rows.map((row, index) => (
+                                        {rows.map((row, index) => {
+                                            const serviceName =
+                                                row.service_name == null
+                                                    ? ''
+                                                    : String(row.service_name).trim();
+                                            const hasServiceName =
+                                                serviceName !== '' && serviceName !== '-';
+
+                                            return (
                                             <TableRow key={`${row.service_id}-${row.created_at}-${index}`}>
                                                 <TableCell className="whitespace-normal">
                                                     <div className="flex flex-wrap items-center gap-2">
@@ -323,24 +340,29 @@ export default function Monitoring({
                                                         )}
                                                         <Badge
                                                             asChild
-                                                            variant="secondary"
-                                                            className="cursor-pointer hover:bg-secondary/80"
+                                                            variant="blue"
+                                                            className="cursor-pointer hover:brightness-110"
                                                         >
                                                             <button
                                                                 type="button"
                                                                 aria-label={`Lihat detail layanan ${row.service_id}`}
-                                                                onClick={() =>
-                                                                    setSelectedService({
-                                                                        id: row.service_id,
-                                                                        name: row.service_name,
-                                                                        category: '-',
-                                                                    })
-                                                                }
+                                                                onClick={() => openServiceDetail(row)}
                                                             >
                                                                 {row.service_id ?? '-'}
                                                             </button>
                                                         </Badge>
-                                                        <span>{row.service_name ?? '-'}</span>
+                                                        {hasServiceName ? (
+                                                            <button
+                                                                type="button"
+                                                                className="cursor-pointer text-left font-medium whitespace-normal text-primary hover:underline"
+                                                                aria-label={`Lihat detail layanan ${serviceName}`}
+                                                                onClick={() => openServiceDetail(row)}
+                                                            >
+                                                                {serviceName}
+                                                            </button>
+                                                        ) : (
+                                                            <span>{serviceName || '-'}</span>
+                                                        )}
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="whitespace-nowrap">
@@ -354,7 +376,8 @@ export default function Monitoring({
                                                 </TableCell>
                                                 <TableCell>{formatInteger(row.quantity)}</TableCell>
                                             </TableRow>
-                                        ))}
+                                            );
+                                        })}
                                     </TableBody>
                                 </Table>
                             )}
