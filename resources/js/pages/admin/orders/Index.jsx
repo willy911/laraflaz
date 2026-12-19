@@ -25,6 +25,15 @@ function displayValue(value) {
     return value;
 }
 
+function serviceLabel(order) {
+    const name = order.service_name ?? order.service ?? '';
+    const parts = [order.service_id, name]
+        .filter((value) => value !== null && value !== undefined && String(value).trim() !== '')
+        .map((value) => String(value).trim());
+
+    return parts.length > 0 ? parts.join(' - ') : '-';
+}
+
 function paginationLabel(label) {
     return String(label ?? '')
         .replace(/&laquo;/g, '«')
@@ -326,7 +335,7 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                                         </TableRow>
                                     ) : (
                                         rows.map((order) => (
-                                            <TableRow key={order.id} className="align-top">
+                                            <TableRow key={order.id} className="align-middle">
                                                 <TableCell>
                                                     <input
                                                         type="checkbox"
@@ -345,21 +354,25 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                                                 <TableCell className="whitespace-nowrap text-muted-foreground">
                                                     {order.username ?? (order.user_id ? `#${order.user_id}` : '-')}
                                                 </TableCell>
-                                                <TableCell className="text-muted-foreground">{displayValue(order.service_name ?? order.service)}</TableCell>
-                                                <TableCell className="min-w-[220px] max-w-[280px] align-top text-muted-foreground">
-                                                    <div className="flex items-start gap-1.5">
+                                                <TableCell className="w-[250px] min-w-[220px] max-w-[280px]">
+                                                    <div className="truncate text-muted-foreground" title={serviceLabel(order)}>
+                                                        {serviceLabel(order)}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="w-[320px] min-w-[260px] align-middle">
+                                                    <div className="flex items-center gap-1.5">
                                                         <div
-                                                            className="max-w-[240px] break-all whitespace-normal"
-                                                            title={order.target ?? undefined}
+                                                            className="h-9 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-3 py-2 text-sm leading-5 text-foreground shadow-xs"
+                                                            title={order.target ? String(order.target) : undefined}
                                                         >
                                                             {displayValue(order.target)}
                                                         </div>
                                                         {order.target && (
                                                             <Button
                                                                 type="button"
-                                                                variant="ghost"
+                                                                variant="outline"
                                                                 size="icon"
-                                                                className="size-6 shrink-0"
+                                                                className="size-9 shrink-0"
                                                                 onClick={() => copyTarget(order)}
                                                                 title="Salin target"
                                                                 aria-label={`Salin target order #${order.id}`}
