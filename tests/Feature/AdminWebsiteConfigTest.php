@@ -58,7 +58,7 @@ class AdminWebsiteConfigTest extends TestCase
         'tripay' => 3,
         'paydisini' => 4,
         'waysender' => 3,
-        'others' => 9,
+        'others' => 10,
         'qrisneo' => 2,
         'cdn' => 6,
     ];
@@ -120,6 +120,7 @@ class AdminWebsiteConfigTest extends TestCase
         'cdn_region',
         'cdn_access_key_id',
         'cdn_secret_access_key',
+        'last_orders_marquee_show',
     ];
 
     /** @var array<string, array{id: int, value: string|null}|null> */
@@ -232,7 +233,7 @@ class AdminWebsiteConfigTest extends TestCase
             }
         }
 
-        $this->assertGreaterThanOrEqual(83, count($flat), '14 seksi harus memuat seluruh 83 key kanonis (74 + 3 Turnstile + 6 CDN).');
+        $this->assertGreaterThanOrEqual(84, count($flat), '14 seksi harus memuat seluruh 84 key kanonis (74 + 3 Turnstile + 6 CDN + 1 key operasional marquee).');
 
         // Key hidden non-CI tetap ada di tabs dengan hidden=true.
         foreach (self::HIDDEN_KEYS as $hiddenKey) {
@@ -863,6 +864,87 @@ class AdminWebsiteConfigTest extends TestCase
             'ZZ syarat uji mutual exclusivity.',
             (string) DB::table('website_config')->where('name', 'register_tos')->value('value')
         );
+    }
+
+    public function test_last_orders_marquee_toggle_is_switch_defaults_on_and_persists(): void
+    {
+        $request = $this->inertiaRequest('/admin/website-config');
+
+        $findMarqueeItem = function () use ($request): ?array {
+            $payload = app(WebsiteConfigController::class)->index()->toResponse($request)->getData(true);
+            foreach ($payload['props']['tabs']['others'] ?? [] as $candidate) {
+                if (($candidate['name'] ?? null) === 'last_orders_marquee_show') {
+                    return $candidate;
+                }
+            }
+
+            return null;
+        };
+
+        // Key belum ada di DB -> tampil di tabs others sebagai switch dengan default ON.
+        DB::table('website_config')->where('name', 'last_orders_marquee_show')->delete();
+
+        $defaultItem = $findMarqueeItem();
+        $this->assertNotNull($defaultItem, 'last_orders_marquee_show harus ada di tabs others.');
+        $this->assertSame('switch', $defaultItem['type'] ?? null);
+        $this->assertSame('Tampilkan Marquee Pesanan Terbaru', $defaultItem['label'] ?? null);
+        $this->assertFalse($defaultItem['secret'] ?? true);
+        $this->assertFalse($defaultItem['hidden'] ?? true);
+        $this->assertSame('on', $defaultItem['value'] ?? null, 'Key yang belum ada di DB harus default ON.');
+        $this->assertStringContainsString('baru saja memesan', (string) ($defaultItem['help'] ?? ''));
+
+        // Simpan 'on' lewat section others.
+        $on = $this->post('/admin/website-config', [
+            'section' => 'others',
+            'values' => [
+                'others' => [
+                    'last_orders_marquee_show' => 'on',
+                ],
+            ],
+        ]);
+        $on->assertRedirect();
+        $on->assertSessionHas('responseSuccess');
+        $this->assertSame(
+            'on',
+            (string) DB::table('website_config')->where('name', 'last_orders_marquee_show')->value('value')
+        );
+        $this->assertSame('on', ($findMarqueeItem() ?? [])['value'] ?? null);
+
+        // Simpan '' (off): key SUDAH ADA sehingga index tetap '' (bukan default ON).
+        $off = $this->post('/admin/website-config', [
+            'section' => 'others',
+            'values' => [
+                'others' => [
+                    'last_orders_marquee_show' => '',
+                ],
+            ],
+        ]);
+        $off->assertRedirect();
+        $off->assertSessionHas('responseSuccess');
+        $this->assertSame(
+            '',
+            (string) DB::table('website_config')->where('name', 'last_orders_marquee_show')->value('value')
+        );
+        $this->assertSame('', ($findMarqueeItem() ?? [])['value'] ?? null, 'Key yang ada dengan value off harus tetap off.');
+
+        // Nilai longgar 'yes' / 'true' dinormalisasi ke 'on'.
+        foreach (['yes', 'true'] as $looseValue) {
+            $loose = $this->post('/admin/website-config', [
+                'section' => 'others',
+                'values' => [
+                    'others' => [
+                        'last_orders_marquee_show' => $looseValue,
+                    ],
+                ],
+            ]);
+            $loose->assertRedirect();
+            $loose->assertSessionHas('responseSuccess');
+            $this->assertSame(
+                'on',
+                (string) DB::table('website_config')->where('name', 'last_orders_marquee_show')->value('value'),
+                "Nilai {$looseValue} harus dinormalisasi ke 'on'."
+            );
+        }
     }
 
     private function inertiaRequest(string $uri): Request

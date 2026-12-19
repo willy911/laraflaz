@@ -1169,6 +1169,7 @@ export default function SettingsIndex({ tabs = {} }) {
                     <div className="grid gap-5">
                         {renderField('hall_of_fame_show')}
                         {renderField('monitoring_show')}
+                        {renderField('last_orders_marquee_show')}
                         {renderField('limit_order')}
                         {renderField('bonus_refferal')}
                         <Separator />

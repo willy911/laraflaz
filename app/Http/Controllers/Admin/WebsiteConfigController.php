@@ -29,7 +29,8 @@ use Throwable;
  *  - paydisini_api_key -> paydisini (hidden)
  *  - cekmutasi_token & borneo_gateway_token -> others (hidden)
  * Seluruh 74 key §4 terpetakan tepat satu kali, ditambah 3 key Cloudflare
- * Turnstile di seksi recaptcha dan 6 key CDN (total 83 key kanonis).
+ * Turnstile di seksi recaptcha, 6 key CDN, dan key operasional
+ * last_orders_marquee_show di seksi others (total 84 key kanonis).
  *
  * Masking secret: daftar SECRET_KEYS tidak pernah dikirim nilainya ke
  * browser. Props hanya berisi '••••••••' bila terisi + filled=true.
@@ -82,6 +83,17 @@ class WebsiteConfigController extends Controller
         'is_website_under_maintenance',
         'hall_of_fame_show',
         'monitoring_show',
+        'last_orders_marquee_show',
+    ];
+
+    /**
+     * Key switch yang default ON bila key belum ada di tabel website_config.
+     * Bila key SUDAH ADA dengan value '' (off), nilainya tetap ''.
+     *
+     * @var list<string>
+     */
+    private const DEFAULT_ON_KEYS = [
+        'last_orders_marquee_show',
     ];
 
     /**
@@ -151,7 +163,8 @@ class WebsiteConfigController extends Controller
             'waysender_api_key', 'waysender_endpoint', 'waysender_sender',
         ],
         'others' => [
-            'monitoring_show', 'hall_of_fame_show', 'bonus_refferal',
+            'monitoring_show', 'hall_of_fame_show', 'last_orders_marquee_show',
+            'bonus_refferal',
             'limit_order', 'kpi_target_order_monthly',
             'kpi_target_revenue_monthly', 'kpi_target_profit_monthly',
             'cekmutasi_token', 'borneo_gateway_token',
@@ -407,6 +420,11 @@ class WebsiteConfigController extends Controller
         // Lainnya
         'monitoring_show' => ['label' => 'Tampilkan Monitoring', 'type' => 'switch'],
         'hall_of_fame_show' => ['label' => 'Tampilkan Top Pengguna', 'type' => 'switch'],
+        'last_orders_marquee_show' => [
+            'label' => 'Tampilkan Marquee Pesanan Terbaru',
+            'type' => 'switch',
+            'help' => 'Menampilkan marquee "baru saja memesan" di dashboard pengguna.',
+        ],
         'bonus_refferal' => [
             'label' => 'Bonus Refferal',
             'placeholder' => 'Bonus Refferal',
@@ -790,6 +808,13 @@ class WebsiteConfigController extends Controller
     {
         $secret = $this->isSecret($key);
         $rawValue = $exists && $stored !== null ? (string) $stored : '';
+
+        // Key yang belum ada di DB memakai default ON; key yang sudah ada
+        // dengan value '' (off) tetap ''.
+        if (! $exists && in_array($key, self::DEFAULT_ON_KEYS, true)) {
+            $rawValue = 'on';
+        }
+
         $filled = $rawValue !== '';
         $meta = self::ITEM_META[$key] ?? [];
 

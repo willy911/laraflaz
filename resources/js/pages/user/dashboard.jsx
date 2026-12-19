@@ -50,6 +50,18 @@ import { formatInteger } from '../guest/_shared.js';
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const DAYS_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
+/**
+ * Membaca nilai switch config website (`'on'`/`''`) dengan fallback aman:
+ * bila key belum ada (undefined/null), pakai fallback (default aktif).
+ */
+function isSwitchEnabled(value, fallback = true) {
+    if (value === undefined || value === null) {
+        return fallback;
+    }
+
+    return ['on', '1', 'true', 'yes'].includes(String(value).trim().toLowerCase());
+}
+
 function pad2(value) {
     return String(value).padStart(2, '0');
 }
@@ -359,6 +371,7 @@ export default function UserDashboard({
     const websiteConfig = page.props?.websiteConfig ?? {};
     const whatsappRaw = websiteConfig?.social_media_whatsapp;
     const whatsappUrl = typeof whatsappRaw === 'string' ? whatsappRaw.trim() : '';
+    const showLastOrders = isSwitchEnabled(websiteConfig?.last_orders_marquee_show, true);
 
     const hasRecommended = recomended.length > 0;
     const hasTop = top.length > 0;
@@ -490,7 +503,7 @@ export default function UserDashboard({
                     <div className="xl:col-span-2 space-y-5">
                         <BannerCarousel banners={banners} />
 
-                        {lastOrders.length > 0 && (
+                        {showLastOrders && lastOrders.length > 0 && (
                             <div className="relative overflow-hidden">
                                 <div className="animate-marquee flex gap-4 whitespace-nowrap">
                                     {[...lastOrders, ...lastOrders].map((order, index) => (
