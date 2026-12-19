@@ -12,6 +12,7 @@ import {
     RotateCcw,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import ServiceDetailDialog from '../../components/service/ServiceDetailDialog.jsx';
 import TableLoadingOverlay from '../../components/table-loading-overlay.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
 import { Button, buttonVariants } from '../../components/ui/button.jsx';
@@ -146,6 +147,7 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
     const [limit, setLimit] = useState(filters?.rows ? String(filters.rows) : '20');
     const [type, setType] = useState(filters?.type ?? '');
     const [filterOpen, setFilterOpen] = useState(false);
+    const [selectedService, setSelectedService] = useState(null);
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({
@@ -321,16 +323,20 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
                                                     {row.service_available &&
                                                     row.service_id !== null &&
                                                     row.service_id !== '' ? (
-                                                        <Link
-                                                            href={`/services/${row.service_id}/description`}
-                                                            className={cn(
-                                                                buttonVariants({ size: 'sm' }),
-                                                                'w-full',
-                                                            )}
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            className="w-full"
+                                                            onClick={() =>
+                                                                setSelectedService({
+                                                                    id: row.service_id,
+                                                                    name: row.name,
+                                                                })
+                                                            }
                                                         >
                                                             <Eye />
                                                             {row.service_id}
-                                                        </Link>
+                                                        </Button>
                                                     ) : (
                                                         <Button
                                                             variant="secondary"
@@ -372,6 +378,16 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
                     </CardContent>
                 </Card>
             </div>
+
+            <ServiceDetailDialog
+                service={selectedService}
+                open={Boolean(selectedService)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setSelectedService(null);
+                    }
+                }}
+            />
         </Layout>
     );
 }

@@ -85,9 +85,6 @@ Route::get('/', function () {
 // Halaman publik turunan (CI Page::*). /price-list + alias /page/price-list agar nav lama tetap hidup.
 Route::get('/price-list', [GuestPageController::class, 'priceList'])->name('guest.price-list');
 Route::get('/page/price-list', [GuestPageController::class, 'priceList']);
-Route::get('/services/{id}/description', [GuestPageController::class, 'serviceDescription'])
-    ->whereNumber('id')
-    ->name('guest.services.description');
 Route::get('/page/{slug}', [GuestPageController::class, 'site'])
     ->where('slug', '[A-Za-z0-9\-_]+')
     ->name('guest.page');
