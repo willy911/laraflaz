@@ -37,6 +37,13 @@ class ServiceCategoryController extends Controller
      */
     private const SORTABLE = ['id', 'name', 'slug', 'services_count'];
 
+    /**
+     * Pilihan jumlah baris per halaman yang diizinkan untuk daftar admin.
+     */
+    private const ROWS_OPTIONS = [10, 15, 25, 50, 100];
+
+    private const DEFAULT_ROWS = 15;
+
     public function index(Request $request): InertiaResponse
     {
         $search = trim((string) $request->input('search', ''));
@@ -49,6 +56,20 @@ class ServiceCategoryController extends Controller
         $direction = is_string($directionInput) && strtolower(trim($directionInput)) === 'desc'
             ? 'desc'
             : 'asc';
+
+        $rowsInput = $request->input('rows');
+        $rowsInput = is_int($rowsInput)
+            ? (string) $rowsInput
+            : (is_string($rowsInput) ? trim($rowsInput) : '');
+        $perPage = self::DEFAULT_ROWS;
+
+        if (preg_match('/^[0-9]+$/', $rowsInput) === 1) {
+            $rowsCandidate = (int) $rowsInput;
+
+            if (in_array($rowsCandidate, self::ROWS_OPTIONS, true)) {
+                $perPage = $rowsCandidate;
+            }
+        }
 
         $query = ServiceCategory::query()
             ->select([
@@ -71,7 +92,7 @@ class ServiceCategoryController extends Controller
         }
 
         $categories = $query
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
         return Inertia::render('admin/service-categories/Index', [
@@ -81,10 +102,12 @@ class ServiceCategoryController extends Controller
                 'services' => Service::query()->whereIn('service_category_id', ServiceCategory::query()->select('id'))->count(),
                 'with_services' => DB::table('service')->distinct()->count('service_category_id'),
             ],
+            'rowsOptions' => self::ROWS_OPTIONS,
             'filters' => [
                 'search' => $search,
                 'sort' => $sort,
                 'direction' => $direction,
+                'rows' => (string) $perPage,
             ],
         ]);
     }

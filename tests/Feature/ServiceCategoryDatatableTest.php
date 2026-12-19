@@ -280,7 +280,136 @@ class ServiceCategoryDatatableTest extends TestCase
             ->component('admin/service-categories/Index')
             ->where('filters.search', '')
             ->where('filters.sort', '')
-            ->where('filters.direction', 'asc'));
+            ->where('filters.direction', 'asc')
+            ->where('filters.rows', '15'));
+    }
+
+    public function test_rows_options_prop_contains_whitelist(): void
+    {
+        $admin = $this->requireAdmin();
+
+        $response = $this->actingAs($admin, 'admin')->get('/admin/service-category');
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('admin/service-categories/Index')
+            ->where('rowsOptions', [10, 15, 25, 50, 100]));
+    }
+
+    public function test_rows_whitelist_controls_per_page_and_filters_rows(): void
+    {
+        $admin = $this->requireAdmin();
+        $this->createDisposableRowFixtures(30);
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'rows' => '25',
+        ]);
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.rows', '25')
+            ->where('categories.per_page', 25)
+            ->where('categories.total', 30)
+            ->where('categories.data', function ($data): bool {
+                $rows = $data instanceof Collection ? $data->all() : (array) $data;
+
+                return count($rows) === 25;
+            }));
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'rows' => '10',
+        ]);
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.rows', '10')
+            ->where('categories.per_page', 10)
+            ->where('categories.total', 30)
+            ->where('categories.data', function ($data): bool {
+                $rows = $data instanceof Collection ? $data->all() : (array) $data;
+
+                return count($rows) === 10;
+            }));
+    }
+
+    public function test_invalid_rows_falls_back_to_default_15(): void
+    {
+        $admin = $this->requireAdmin();
+        $this->createDisposableRowFixtures(20);
+
+        foreach (['999', '0', '-5', 'abc', '25; DROP TABLE service_category', ''] as $invalidRows) {
+            $response = $this->indexRequest($admin, [
+                'search' => self::DISPOSABLE_PREFIX,
+                'rows' => $invalidRows,
+            ]);
+            $response->assertOk();
+            $response->assertInertia(fn (Assert $page) => $page
+                ->where('filters.rows', '15')
+                ->where('categories.per_page', 15)
+                ->where('categories.total', 20)
+                ->where('categories.data', function ($data): bool {
+                    $rows = $data instanceof Collection ? $data->all() : (array) $data;
+
+                    return count($rows) === 15;
+                }));
+        }
+
+        // Tanpa parameter rows juga memakai default 15.
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+        ]);
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.rows', '15')
+            ->where('categories.per_page', 15)
+            ->where('categories.total', 20));
+    }
+
+    public function test_pagination_links_preserve_query_string(): void
+    {
+        $admin = $this->requireAdmin();
+        $this->createDisposableRowFixtures(12);
+
+        $response = $this->indexRequest($admin, [
+            'search' => self::DISPOSABLE_PREFIX,
+            'sort' => 'name',
+            'direction' => 'desc',
+            'rows' => '10',
+        ]);
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('filters.rows', '10')
+            ->where('categories.per_page', 10)
+            ->where('categories.last_page', 2)
+            ->where('categories.data', function ($data): bool {
+                $rows = $data instanceof Collection ? $data->all() : (array) $data;
+
+                return count($rows) === 10;
+            })
+            ->where('categories.links', function ($links): bool {
+                $rows = $links instanceof Collection ? $links->all() : (array) $links;
+
+                foreach ($rows as $link) {
+                    $url = (string) ($link['url'] ?? '');
+
+                    if ($url === '') {
+                        continue;
+                    }
+
+                    $query = [];
+                    parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+                    if (($query['page'] ?? null) !== '2') {
+                        continue;
+                    }
+
+                    return ($query['search'] ?? null) === self::DISPOSABLE_PREFIX
+                        && ($query['sort'] ?? null) === 'name'
+                        && ($query['direction'] ?? null) === 'desc'
+                        && ($query['rows'] ?? null) === '10';
+                }
+
+                return false;
+            }));
     }
 
     public function test_pagination_translation_returns_indonesian_labels(): void
@@ -382,6 +511,26 @@ class ServiceCategoryDatatableTest extends TestCase
         }
 
         return $fixtures;
+    }
+
+    /**
+     * Kategori disposable tambahan untuk uji `rows`/pagination (tanpa layanan).
+     *
+     * @return array<int, int>
+     */
+    private function createDisposableRowFixtures(int $count): array
+    {
+        $suffix = Str::lower(Str::random(6));
+        $ids = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            $ids[] = (int) DB::table('service_category')->insertGetId([
+                'slug' => 'zz-dt-rows-'.$suffix.'-'.$i,
+                'name' => sprintf('%s Rows %02d %s', self::DISPOSABLE_PREFIX, $i, $suffix),
+            ]);
+        }
+
+        return $ids;
     }
 
     private function snapshotOrderConfig(): void

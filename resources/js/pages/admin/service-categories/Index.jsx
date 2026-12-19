@@ -10,6 +10,7 @@ import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
@@ -42,6 +43,8 @@ function displayValue(value) {
 }
 
 const SORT_COLUMNS = ['id', 'name', 'slug', 'services_count'];
+const DEFAULT_ROWS = '15';
+const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
 
 function paginationLabel(label) {
     const raw = String(label ?? '').trim();
@@ -107,14 +110,23 @@ function Pagination({ links }) {
     );
 }
 
-export default function ServiceCategoriesIndex({ categories, filters = {}, queries = {} }) {
+export default function ServiceCategoriesIndex({
+    categories,
+    filters = {},
+    queries = {},
+    rowsOptions = DEFAULT_ROWS_OPTIONS,
+}) {
     const page = usePage();
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service-category').split('?')[0];
     const rows = categories?.data ?? [];
     const links = categories?.links ?? [];
-    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+    const resolvedRowsOptions =
+        Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
+    const filtersRows = String(filters.rows ?? '').trim() || DEFAULT_ROWS;
+    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
+    const [rowsPerPage, setRowsPerPage] = useState(filtersRows);
     const [selectedIds, setSelectedIds] = useState([]);
     const [processing, setProcessing] = useState(false);
     const [orderedRows, setOrderedRowsState] = useState(rows);
@@ -122,11 +134,13 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
     const [dragOverId, setDragOverIdState] = useState(null);
     const [reorderSaving, setReorderSaving] = useState(false);
     const selectAllRef = useRef(null);
+    const rowsInputRef = useRef(null);
     const orderedRowsRef = useRef(rows);
     const rowsRef = useRef(rows);
     const draggedIdRef = useRef(null);
     const dragOverIdRef = useRef(null);
     const dragActiveRef = useRef(false);
+    const pointerIdRef = useRef(null);
     const reorderSavingRef = useRef(false);
 
     rowsRef.current = rows;
@@ -137,11 +151,31 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
     const activeSort = SORT_COLUMNS.includes(filters.sort) ? filters.sort : '';
     const sortDirection = String(filters.direction ?? '').toLowerCase() === 'desc' ? 'desc' : 'asc';
     const isSorted = activeSort !== '';
+    const manualOrderParams = {};
+
+    if (searchQuery !== '') {
+        manualOrderParams.search = searchQuery;
+    }
+
+    if (rowsPerPage !== DEFAULT_ROWS) {
+        manualOrderParams.rows = rowsPerPage;
+    }
+
     const manualOrderHref =
-        searchQuery !== '' ? `${basePath}?${new URLSearchParams({ search: searchQuery }).toString()}` : basePath;
+        Object.keys(manualOrderParams).length > 0
+            ? `${basePath}?${new URLSearchParams(manualOrderParams).toString()}`
+            : basePath;
     const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
     const someSelected = selectedIds.length > 0 && !allSelected;
     const dragDisabled = processing || reorderSaving || isSorted || orderedRows.length <= 1;
+
+    useEffect(() => {
+        setRowsPerPage(filtersRows);
+
+        if (rowsInputRef.current) {
+            rowsInputRef.current.value = filtersRows;
+        }
+    }, [filtersRows]);
 
     useEffect(() => {
         setSelectedIds((previous) => (previous.length === 0 ? previous : []));
@@ -178,8 +212,20 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
 
     const clearDragState = () => {
         dragActiveRef.current = false;
+        pointerIdRef.current = null;
         setDraggedId(null);
         setDragOverId(null);
+    };
+
+    const applyRows = (value) => {
+        const next = String(value);
+        setRowsPerPage(next);
+
+        if (rowsInputRef.current) {
+            rowsInputRef.current.value = next;
+        }
+
+        submitNow();
     };
 
     const handleSort = (column) => {
@@ -188,6 +234,10 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
 
         if (searchQuery !== '') {
             params.search = searchQuery;
+        }
+
+        if (rowsPerPage !== DEFAULT_ROWS) {
+            params.rows = rowsPerPage;
         }
 
         router.get(basePath, params, {
@@ -240,54 +290,10 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
         );
     };
 
-    const handleDragStart = (event, id) => {
-        if (dragDisabled || reorderSavingRef.current) {
-            event.preventDefault();
-            return;
-        }
-
-        dragActiveRef.current = true;
-        setDraggedId(id);
-        setDragOverId(null);
-
-        if (event.dataTransfer) {
-            event.dataTransfer.effectAllowed = 'move';
-            event.dataTransfer.setData('text/plain', String(id));
-        }
-    };
-
-    const handleDragOver = (event, targetId) => {
-        const activeId = draggedIdRef.current;
-
-        if (!activeId || activeId === targetId || dragDisabled || reorderSavingRef.current) {
-            return;
-        }
-
-        event.preventDefault();
-
-        if (event.dataTransfer) {
-            event.dataTransfer.dropEffect = 'move';
-        }
-
-        // Jangan reorder array/DOM saat drag berlangsung: hanya tandai target.
-        if (dragOverIdRef.current !== targetId) {
-            setDragOverId(targetId);
-        }
-    };
-
-    const handleDrop = (event, targetId) => {
-        event.preventDefault();
-
-        const activeId = draggedIdRef.current;
-
-        if (!activeId || dragDisabled || reorderSavingRef.current) {
-            clearDragState();
-            return;
-        }
-
-        const previousRows = rowsRef.current;
+    const completeReorder = (activeId, targetId) => {
         const currentRows = orderedRowsRef.current;
-        const nextRows = moveRow(currentRows, activeId, targetId);
+        const nextRows = activeId != null && targetId != null ? moveRow(currentRows, activeId, targetId) : currentRows;
+        const previousRows = rowsRef.current;
 
         clearDragState();
 
@@ -306,8 +312,133 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
         persistOrder(finalIds, previousRows);
     };
 
-    const handleDragEnd = () => {
-        // Tidak ada mutasi lokal selama drag: cukup bersihkan state.
+    const handlePointerDown = (event, id) => {
+        if (dragDisabled || reorderSavingRef.current || event.button !== 0) {
+            return;
+        }
+
+        event.preventDefault();
+        event.currentTarget.focus?.();
+
+        dragActiveRef.current = true;
+        pointerIdRef.current = event.pointerId;
+        setDraggedId(id);
+        setDragOverId(null);
+
+        try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+        } catch {
+            // Pointer capture tidak tersedia: handler tetap menerima event selama pointer di atas handle.
+        }
+    };
+
+    const handlePointerMove = (event) => {
+        if (!dragActiveRef.current) {
+            return;
+        }
+
+        if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) {
+            return;
+        }
+
+        const rowElements = document.querySelectorAll('[data-category-row-id]');
+
+        if (rowElements.length === 0) {
+            return;
+        }
+
+        const rowsById = new Map(orderedRowsRef.current.map((row) => [String(row.id), row.id]));
+        let targetAttr = null;
+        let firstAttr = null;
+        let lastAttr = null;
+
+        rowElements.forEach((element) => {
+            const rect = element.getBoundingClientRect();
+            const attr = element.getAttribute('data-category-row-id');
+
+            if (firstAttr === null) {
+                firstAttr = attr;
+            }
+
+            lastAttr = attr;
+
+            if (event.clientY >= rect.top && event.clientY <= rect.bottom) {
+                targetAttr = attr;
+            }
+        });
+
+        if (targetAttr === null) {
+            const firstRect = rowElements[0].getBoundingClientRect();
+            const lastRect = rowElements[rowElements.length - 1].getBoundingClientRect();
+
+            if (event.clientY < firstRect.top) {
+                targetAttr = firstAttr;
+            } else if (event.clientY > lastRect.bottom) {
+                targetAttr = lastAttr;
+            } else {
+                // Pointer berada di celah antar baris: pilih baris terdekat.
+                let nearestDistance = Number.POSITIVE_INFINITY;
+
+                rowElements.forEach((element) => {
+                    const rect = element.getBoundingClientRect();
+                    const distance = Math.min(Math.abs(event.clientY - rect.top), Math.abs(event.clientY - rect.bottom));
+
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance;
+                        targetAttr = element.getAttribute('data-category-row-id');
+                    }
+                });
+            }
+        }
+
+        const nextId = rowsById.has(String(targetAttr)) ? rowsById.get(String(targetAttr)) : null;
+
+        if (nextId === null) {
+            return;
+        }
+
+        // Jangan reorder array/DOM saat drag berlangsung: hanya tandai target.
+        if (dragOverIdRef.current !== nextId) {
+            setDragOverId(nextId);
+        }
+    };
+
+    const handlePointerUp = (event) => {
+        if (!dragActiveRef.current) {
+            return;
+        }
+
+        if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) {
+            return;
+        }
+
+        try {
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+        } catch {
+            // Abaikan bila capture sudah tidak aktif.
+        }
+
+        const activeId = draggedIdRef.current;
+        const targetId = dragOverIdRef.current;
+
+        completeReorder(activeId, targetId);
+    };
+
+    const handlePointerCancel = (event) => {
+        if (!dragActiveRef.current) {
+            return;
+        }
+
+        if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) {
+            return;
+        }
+
+        try {
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+        } catch {
+            // Abaikan bila capture sudah tidak aktif.
+        }
+
         clearDragState();
     };
 
@@ -446,6 +577,7 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                     </CardHeader>
                     <CardContent>
                         <form ref={formRef} onSubmit={onSubmit} onChange={onChange} className="flex flex-wrap items-end gap-3">
+                            <input ref={rowsInputRef} type="hidden" name="rows" defaultValue={rowsPerPage} />
                             <div className="grid min-w-52 flex-1 gap-2">
                                 <Label htmlFor="category-search">Cari nama kategori</Label>
                                 <Input
@@ -462,6 +594,27 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                         <input type="hidden" name="direction" value={sortDirection} />
                                     </>
                                 )}
+                            </div>
+                            {/* Select Radix memicu event change native yang bubble;
+                                submit sudah dilakukan eksplisit oleh applyRows sehingga
+                                event itu tidak diteruskan ke onChange form. */}
+                            <div
+                                className="grid w-32 shrink-0 gap-2"
+                                onChange={(event) => event.stopPropagation()}
+                            >
+                                <Label htmlFor="category-rows">Baris</Label>
+                                <Select value={String(rowsPerPage)} onValueChange={applyRows}>
+                                    <SelectTrigger id="category-rows">
+                                        <SelectValue placeholder="Per Halaman" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {resolvedRowsOptions.map((option) => (
+                                            <SelectItem key={option} value={String(option)}>
+                                                {option}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
                             <div className="flex items-center gap-2">
                                 <Button type="submit">Filter</Button>
@@ -581,9 +734,8 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                             return (
                                                 <TableRow
                                                     key={category.id}
+                                                    data-category-row-id={String(category.id)}
                                                     data-state={selectedIds.includes(category.id) ? 'selected' : undefined}
-                                                    onDragOver={(event) => handleDragOver(event, category.id)}
-                                                    onDrop={(event) => handleDrop(event, category.id)}
                                                     className={cn(
                                                         isDragged && 'opacity-50',
                                                         isDragOver && 'bg-primary/5 hover:bg-primary/5',
@@ -593,9 +745,10 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                                         <span
                                                             role="button"
                                                             tabIndex={dragDisabled ? -1 : 0}
-                                                            draggable={!dragDisabled}
-                                                            onDragStart={(event) => handleDragStart(event, category.id)}
-                                                            onDragEnd={handleDragEnd}
+                                                            onPointerDown={(event) => handlePointerDown(event, category.id)}
+                                                            onPointerMove={handlePointerMove}
+                                                            onPointerUp={handlePointerUp}
+                                                            onPointerCancel={handlePointerCancel}
                                                             onKeyDown={(event) => handleHandleKeyDown(event, category.id)}
                                                             title={
                                                                 isSorted
@@ -614,7 +767,7 @@ export default function ServiceCategoriesIndex({ categories, filters = {}, queri
                                                             aria-disabled={dragDisabled}
                                                             aria-roledescription="pegangan urutan"
                                                             className={cn(
-                                                                'inline-flex h-8 w-8 select-none items-center justify-center rounded-md text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                                'inline-flex h-8 w-8 touch-none select-none items-center justify-center rounded-md text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                                                 dragDisabled
                                                                     ? 'cursor-not-allowed opacity-40'
                                                                     : 'cursor-grab active:cursor-grabbing',
