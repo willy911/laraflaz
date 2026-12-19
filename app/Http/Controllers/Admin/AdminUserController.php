@@ -33,8 +33,14 @@ class AdminUserController extends Controller
 
     private const INDEX_URL = '/admin/admin';
 
-    public function index(Request $request): InertiaResponse
+    private const OWNER_ERROR = 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.';
+
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if (($guard = $this->guardOwner($request)) !== null) {
+            return $guard;
+        }
+
         $search = trim((string) $request->input('search', ''));
         $level = $request->input('level');
 
@@ -69,13 +75,21 @@ class AdminUserController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(Request $request): InertiaResponse|RedirectResponse
     {
+        if (($guard = $this->guardOwner($request)) !== null) {
+            return $guard;
+        }
+
         return Inertia::render('admin/admins/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if (($guard = $this->guardOwner($request)) !== null) {
+            return $guard;
+        }
+
         $validated = $request->validate([
             'username' => [
                 'required', 'string', 'min:5', 'max:12',
@@ -100,8 +114,12 @@ class AdminUserController extends Controller
             ->with('responseSuccess', "Data #{$admin->id} berhasil ditambahkan.");
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(Request $request, int $id): InertiaResponse|RedirectResponse
     {
+        if (($guard = $this->guardOwner($request)) !== null) {
+            return $guard;
+        }
+
         $admin = Admin::query()->select(self::SAFE_FIELDS)->findOrFail($id);
 
         return Inertia::render('admin/admins/Edit', [
@@ -111,6 +129,10 @@ class AdminUserController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if (($guard = $this->guardOwner($request)) !== null) {
+            return $guard;
+        }
+
         $admin = Admin::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -145,6 +167,10 @@ class AdminUserController extends Controller
 
     public function destroy(Request $request, int $id): RedirectResponse
     {
+        if (($guard = $this->guardOwner($request)) !== null) {
+            return $guard;
+        }
+
         $admin = Admin::query()->findOrFail($id);
 
         $currentAdmin = $request->user('admin') ?? Auth::guard('admin')->user();
@@ -159,5 +185,20 @@ class AdminUserController extends Controller
 
         return redirect()->back(fallback: self::INDEX_URL)
             ->with('responseSuccess', "Data #{$id} berhasil dihapus.");
+    }
+
+    /**
+     * Defense-in-depth: hanya admin level `owner` yang boleh mengelola akun admin.
+     * Non-owner dikembalikan ke /admin dengan flash error ala legacy CI.
+     */
+    private function guardOwner(Request $request): ?RedirectResponse
+    {
+        $admin = $request->user('admin') ?? Auth::guard('admin')->user();
+
+        if ($admin !== null && (string) ($admin->level ?? '') === 'owner') {
+            return null;
+        }
+
+        return redirect('/admin')->with('responseError', self::OWNER_ERROR);
     }
 }

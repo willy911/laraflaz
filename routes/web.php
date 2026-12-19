@@ -243,13 +243,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/hall-of-fame', [AdminHallOfFameController::class, 'index'])->name('hall-of-fame.index');
         Route::get('/user/hof', [AdminHallOfFameController::class, 'index'])->name('user.hof');
 
-        // Admin accounts (CI admin/Admin)
-        Route::get('/admin', [AdminAccountController::class, 'index'])->name('admin.index');
-        Route::get('/admin/create', [AdminAccountController::class, 'create'])->name('admin.create');
-        Route::post('/admin', [AdminAccountController::class, 'store'])->name('admin.store');
-        Route::get('/admin/{id}/edit', [AdminAccountController::class, 'edit'])->whereNumber('id')->name('admin.edit');
-        Route::match(['put', 'patch'], '/admin/{id}', [AdminAccountController::class, 'update'])->whereNumber('id')->name('admin.update');
-        Route::delete('/admin/{id}', [AdminAccountController::class, 'destroy'])->whereNumber('id')->name('admin.destroy');
+        // Admin accounts (CI admin/Admin) — owner-only.
+        Route::middleware('admin.owner')->group(function () {
+            Route::get('/admin', [AdminAccountController::class, 'index'])->name('admin.index');
+            Route::get('/admin/create', [AdminAccountController::class, 'create'])->name('admin.create');
+            Route::post('/admin', [AdminAccountController::class, 'store'])->name('admin.store');
+            Route::get('/admin/{id}/edit', [AdminAccountController::class, 'edit'])->whereNumber('id')->name('admin.edit');
+            Route::match(['put', 'patch'], '/admin/{id}', [AdminAccountController::class, 'update'])->whereNumber('id')->name('admin.update');
+            Route::delete('/admin/{id}', [AdminAccountController::class, 'destroy'])->whereNumber('id')->name('admin.destroy');
+        });
 
         // Services (CI admin/Service)
         Route::get('/service', [AdminServiceController::class, 'index'])->name('service.index');

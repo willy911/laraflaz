@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureAdminOwner;
 use App\Http\Middleware\EnsureWebsiteNotUnderMaintenance;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
@@ -16,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->alias([
+            'admin.owner' => EnsureAdminOwner::class,
+        ]);
         $middleware->trustProxies(at: '*');
         // Tamu area admin diarahkan ke /admin/login (guard admin), bukan /login user.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('admin', 'admin/*')
