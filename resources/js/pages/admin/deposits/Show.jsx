@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, Check, Trash2 } from 'lucide-react';
+import { ArrowLeft, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
@@ -48,20 +48,6 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
         return <p className="text-sm text-muted-foreground">Deposit tidak ditemukan.</p>;
     }
 
-    const isPending = deposit.status === 'Pending';
-
-    const handleConfirm = () => {
-        confirm({
-            title: 'Konfirmasi Deposit',
-            description: `Konfirmasi deposit #${deposit.id} sebesar ${formatRupiah(deposit.balance)}?`,
-            confirmLabel: 'Konfirmasi',
-            confirmVariant: 'default',
-            onConfirm: () => {
-                router.post(`/admin/deposit/${deposit.id}/confirm`, {}, { preserveScroll: true });
-            },
-        });
-    };
-
     const handleDelete = () => {
         confirm({
             title: 'Hapus Deposit',
@@ -107,27 +93,6 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
                             <DetailRow label="Pembaruan Terbaru">{formatDateTime(deposit.updated_at)}</DetailRow>
                         </TableBody>
                     </Table>
-                </CardContent>
-            </Card>
-
-            <Card>
-                <CardHeader>
-                    <CardTitle>Konfirmasi</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <div className="space-y-4">
-                        <div className="flex flex-wrap gap-2">
-                            <Button type="button" size="sm" onClick={handleConfirm} disabled={!isPending}>
-                                <Check className="h-4 w-4" aria-hidden="true" />
-                                Konfirmasi Deposit (Success)
-                            </Button>
-                        </div>
-                        {!isPending && (
-                            <p className="text-sm text-muted-foreground">
-                                Deposit sudah final ({deposit.status}); konfirmasi ulang tidak akan mengkredit lagi.
-                            </p>
-                        )}
-                    </div>
                 </CardContent>
             </Card>
 
