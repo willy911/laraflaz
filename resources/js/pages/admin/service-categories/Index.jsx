@@ -1,4 +1,4 @@
-import { Link, router, usePage } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { GripVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -8,6 +8,7 @@ import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
@@ -131,11 +132,200 @@ function Pagination({ links }) {
     );
 }
 
+function CategoryCreateDialog({ basePath, onOpenChange }) {
+    const { data, setData, post, processing, errors, reset } = useForm({
+        name: '',
+    });
+
+    const submit = (event) => {
+        event.preventDefault();
+
+        post(basePath, {
+            preserveScroll: true,
+            onSuccess: () => {
+                reset();
+                onOpenChange(false);
+            },
+        });
+    };
+
+    return (
+        <Dialog
+            open={true}
+            onOpenChange={(next) => {
+                if (!next) {
+                    onOpenChange(false);
+                }
+            }}
+        >
+            <DialogContent className="w-full sm:max-w-xl">
+                <DialogHeader>
+                    <DialogTitle>Tambah Kategori Layanan</DialogTitle>
+                    <DialogDescription>Slug dibuat otomatis dari nama.</DialogDescription>
+                </DialogHeader>
+                <form onSubmit={submit} className="grid gap-4">
+                    <div className="grid gap-2">
+                        <Label htmlFor="category-create-name" isRequired>
+                            Nama
+                        </Label>
+                        <Input
+                            id="category-create-name"
+                            type="text"
+                            value={data.name}
+                            onChange={(event) => setData('name', event.target.value)}
+                            autoComplete="off"
+                            autoFocus
+                            required
+                        />
+                        {errors.name && <p className="text-sm text-destructive">{errors.name}</p>}
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => onOpenChange(false)}
+                            disabled={processing}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={processing}>
+                            {processing ? 'Menyimpan…' : 'Simpan'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function CategoryEditDialog({ editId, basePath, onClose }) {
+    const { data, setData, patch, processing, errors } = useForm({
+        name: '',
+    });
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [slug, setSlug] = useState('');
+
+    useEffect(() => {
+        const controller = new AbortController();
+        let active = true;
+
+        setLoading(true);
+        setError(null);
+        setSlug('');
+
+        const loadCategory = async () => {
+            try {
+                const response = await fetch(`${basePath}/${editId}/edit`, {
+                    headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    signal: controller.signal,
+                });
+
+                if (!response.ok) {
+                    throw new Error('Gagal memuat data kategori.');
+                }
+
+                const payload = await response.json();
+
+                if (!active) {
+                    return;
+                }
+
+                const category = payload?.category ?? null;
+
+                setSlug(category?.slug ?? '');
+                setData('name', category?.name ?? '');
+                setLoading(false);
+            } catch (fetchError) {
+                if (!active || fetchError?.name === 'AbortError') {
+                    return;
+                }
+
+                setError('Gagal memuat data kategori.');
+                setLoading(false);
+            }
+        };
+
+        void loadCategory();
+
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [basePath, editId, setData]);
+
+    const submit = (event) => {
+        event.preventDefault();
+
+        patch(`${basePath}/${editId}`, {
+            preserveScroll: true,
+            onSuccess: onClose,
+        });
+    };
+
+    return (
+        <Dialog
+            open={true}
+            onOpenChange={(next) => {
+                if (!next) {
+                    onClose();
+                }
+            }}
+        >
+            <DialogContent className="w-full sm:max-w-xl">
+                <DialogHeader>
+                    <DialogTitle>Edit Kategori Layanan #{editId}</DialogTitle>
+                    <DialogDescription>
+                        {loading
+                            ? 'Memuat data kategori.'
+                            : error
+                              ? 'Data kategori gagal dimuat.'
+                              : `Slug saat ini: ${slug || '-'}`}
+                    </DialogDescription>
+                </DialogHeader>
+                {loading ? (
+                    <p className="py-6 text-center text-sm text-muted-foreground">Memuat data...</p>
+                ) : error ? (
+                    <Alert variant="destructive">Gagal memuat data kategori.</Alert>
+                ) : (
+                    <form onSubmit={submit} className="grid gap-4">
+                        <div className="grid gap-2">
+                            <Label htmlFor="category-edit-name" isRequired>
+                                Nama
+                            </Label>
+                            <Input
+                                id="category-edit-name"
+                                type="text"
+                                value={data.name}
+                                onChange={(event) => setData('name', event.target.value)}
+                                autoComplete="off"
+                                autoFocus
+                                required
+                            />
+                            {errors.name && <p className="text-sm text-destructive">{errors.name}</p>}
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={onClose} disabled={processing}>
+                                Batal
+                            </Button>
+                            <Button type="submit" disabled={processing}>
+                                {processing ? 'Menyimpan…' : 'Simpan'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                )}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 export default function ServiceCategoriesIndex({
     categories,
     filters = {},
     queries = {},
     rowsOptions = DEFAULT_ROWS_OPTIONS,
+    openEditId = null,
 }) {
     const page = usePage();
     const confirm = useConfirm();
@@ -151,6 +341,9 @@ export default function ServiceCategoriesIndex({
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
     const [rowsPerPage, setRowsPerPage] = useState(initialRows);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [editOpen, setEditOpen] = useState(false);
+    const [editId, setEditId] = useState(null);
     const [selectedIds, setSelectedIds] = useState([]);
     const [processing, setProcessing] = useState(false);
     const [orderedRows, setOrderedRowsState] = useState(rows);
@@ -169,6 +362,7 @@ export default function ServiceCategoriesIndex({
     const dragActiveRef = useRef(false);
     const pointerIdRef = useRef(null);
     const reorderSavingRef = useRef(false);
+    const openEditFromPropRef = useRef(false);
 
     rowsRef.current = rows;
 
@@ -538,6 +732,55 @@ export default function ServiceCategoriesIndex({
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
 
+    const clearModalQueryParam = (key) => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const url = new URL(window.location.href);
+
+        if (!url.searchParams.has(key)) {
+            return;
+        }
+
+        url.searchParams.delete(key);
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    };
+
+    const openCreate = () => {
+        setEditOpen(false);
+        setEditId(null);
+        setCreateOpen(true);
+        clearModalQueryParam('edit');
+    };
+
+    const openEdit = (id) => {
+        setCreateOpen(false);
+        setEditId(id);
+        setEditOpen(true);
+    };
+
+    const closeEdit = () => {
+        setEditOpen(false);
+        setEditId(null);
+        clearModalQueryParam('edit');
+    };
+
+    useEffect(() => {
+        if (openEditFromPropRef.current) {
+            return;
+        }
+
+        const id = Number(openEditId);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return;
+        }
+
+        openEditFromPropRef.current = true;
+        openEdit(id);
+    }, [openEditId]);
+
     const destroy = (category) => {
         confirm({
             title: 'Hapus Kategori Layanan',
@@ -609,11 +852,9 @@ export default function ServiceCategoriesIndex({
                             )}
                         </p>
                     </div>
-                    <Button asChild>
-                        <Link href={`${basePath}/create`}>
-                            <Plus className="h-4 w-4" aria-hidden="true" />
-                            Tambah Kategori
-                        </Link>
+                    <Button type="button" onClick={openCreate}>
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        Tambah Kategori
                     </Button>
                 </div>
 
@@ -795,14 +1036,15 @@ export default function ServiceCategoriesIndex({
                                                     </TableCell>
                                                     <TableCell>
                                                         <div className="flex items-center justify-center gap-1.5">
-                                                            <Button variant="outline" size="icon" asChild>
-                                                                <Link
-                                                                    href={`${basePath}/${category.id}/edit`}
-                                                                    title="Edit"
-                                                                    aria-label="Edit"
-                                                                >
-                                                                    <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                                </Link>
+                                                            <Button
+                                                                type="button"
+                                                                variant="outline"
+                                                                size="icon"
+                                                                onClick={() => openEdit(category.id)}
+                                                                title="Edit"
+                                                                aria-label="Edit"
+                                                            >
+                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
                                                             </Button>
                                                             <Button
                                                                 type="button"
@@ -833,6 +1075,11 @@ export default function ServiceCategoriesIndex({
                     </CardContent>
                 </Card>
             </div>
+
+            {createOpen && <CategoryCreateDialog basePath={basePath} onOpenChange={setCreateOpen} />}
+            {editOpen && editId !== null && (
+                <CategoryEditDialog key={editId} editId={editId} basePath={basePath} onClose={closeEdit} />
+            )}
         </AdminLayout>
     );
 }

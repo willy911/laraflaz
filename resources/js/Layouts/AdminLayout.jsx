@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
-    ChevronDown,
+    ChevronRight,
     Cpu,
     CreditCard,
     FileText,
@@ -9,9 +9,10 @@ import {
     LayoutDashboard,
     LogIn,
     LogOut,
-    Menu,
+    Monitor,
     Moon,
     Newspaper,
+    PanelLeft,
     Server,
     Settings,
     ShoppingCart,
@@ -20,9 +21,8 @@ import {
     UserCog,
     Users,
     Wallet,
-    X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Avatar, AvatarFallback } from '../components/ui/avatar.jsx';
 import { Badge } from '../components/ui/badge.jsx';
@@ -40,16 +40,19 @@ import { cn } from '../lib/utils.js';
 
 /**
  * Layout area admin Flazpedia — shell shadcn mengikuti pola wuzzuser
- * (sidebar kiri w-64 + topbar sticky, avatar dropdown, appearance toggle).
+ * (app-layout + app-sidebar): sidebar inset p-2 dengan logo kotak primary,
+ * panel utama rounded-xl shadow, header h-16 berisi tombol Menu + breadcrumb,
+ * avatar dropdown admin, dan appearance dropdown Terang/Gelap/Sistem.
  * Struktur menu, label, urutan, dan badge dipertahankan persis layout admin
  * sebelumnya (turunan sidebar main_tes.php CI), termasuk item tanpa route
  * yang tetap tampil sebagai teks non-link.
  *
  * Kontrak: default export, menerima `children` (dan opsional `title`,
- * `websiteConfig`, `auth`).
- * Shared props yang dipakai: `websiteConfig` (title, short_title,
- * footer_website, footer) dan `auth.admin` (full_name, username, level);
- * `auth.user` hanya fallback nama. Badge tiket dibaca defensif dari
+ * `breadcrumbs`, `websiteConfig`, `auth`).
+ * Shared props yang dipakai: `websiteConfig` (title, short_title, logo,
+ * logo_sm) dan `auth.admin` (full_name, username, level); `auth.user` hanya
+ * fallback nama/email. Breadcrumb menerima item `{ label, href }` Flazpedia
+ * maupun `{ title, href }` wuzzuser. Badge tiket dibaca defensif dari
  * `unreadTicketsCountAdmin` / `unread_ticket` bila tersedia berupa angka.
  *
  * Catatan migrasi: CSS tema CI (/flaz/admin/**) tidak lagi dimuat; seluruh
@@ -57,10 +60,14 @@ import { cn } from '../lib/utils.js';
  */
 
 const THEME_KEY = 'flz-theme';
+const THEME_MODE_KEY = 'flz-theme-mode';
+const SIDEBAR_STORAGE_KEY = 'flz-admin-sidebar';
 
-// Ukuran logo dibatasi inline style: preflight Tailwind mengabaikan atribut
-// height/width HTML sehingga tanpa ini logo bisa tampil jumbo.
-const LOGO_STYLE = { height: 36, width: 'auto', maxWidth: 140, objectFit: 'contain' };
+const MENU_ITEM_CLASS =
+    'flex h-8 w-full items-center gap-2 rounded-md p-2 text-left text-sm font-medium transition-colors duration-300';
+const MENU_ITEM_ACTIVE_CLASS = 'bg-gradient-to-b from-primary/75 to-primary text-primary-foreground';
+const MENU_ITEM_IDLE_CLASS =
+    'text-sidebar-foreground hover:bg-gradient-to-b hover:from-primary/75 hover:to-primary hover:text-primary-foreground';
 
 const NAV_MENU = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
@@ -151,127 +158,6 @@ function isActive(currentUrl, href) {
     return path === href || path.startsWith(`${href}/`);
 }
 
-// Karakter Windows-1252 (0x80-0x9F) di luar rentang Latin-1 U+0080..U+00FF.
-const CP1252_BYTES = new Map([
-    ['€', 0x80],
-    ['‚', 0x82],
-    ['ƒ', 0x83],
-    ['„', 0x84],
-    ['…', 0x85],
-    ['†', 0x86],
-    ['‡', 0x87],
-    ['ˆ', 0x88],
-    ['‰', 0x89],
-    ['Š', 0x8a],
-    ['‹', 0x8b],
-    ['Œ', 0x8c],
-    ['Ž', 0x8e],
-    ['‘', 0x91],
-    ['’', 0x92],
-    ['“', 0x93],
-    ['”', 0x94],
-    ['•', 0x95],
-    ['–', 0x96],
-    ['—', 0x97],
-    ['˜', 0x98],
-    ['™', 0x99],
-    ['š', 0x9a],
-    ['›', 0x9b],
-    ['œ', 0x9c],
-    ['ž', 0x9e],
-    ['Ÿ', 0x9f],
-]);
-
-/**
- * Pulihkan mojibake UTF-8 <-> Latin-1/Windows-1252 (mis. "Â©" -> "©").
- * Hanya run karakter yang dapat dipetakan balik ke byte Latin-1/cp1252 lalu
- * membentuk sequence UTF-8 valid dengan karakter lebih sedikit yang diubah;
- * teks normal dan karakter asli lain (emoji, huruf Indonesia) dibiarkan.
- */
-function repairMojibake(value) {
-    if (typeof value !== 'string' || !value || typeof TextDecoder === 'undefined') {
-        return value;
-    }
-
-    let current = value;
-
-    // Ulangi maksimal 2x untuk menangani double-encoding.
-    for (let pass = 0; pass < 2; pass += 1) {
-        let result = '';
-        let chars = '';
-        let bytes = [];
-
-        const flush = () => {
-            if (!chars) {
-                return;
-            }
-
-            const charCount = chars.length;
-
-            if (charCount > 1) {
-                try {
-                    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
-
-                    if (decoded.length < charCount) {
-                        result += decoded;
-                        chars = '';
-                        bytes = [];
-
-                        return;
-                    }
-                } catch (error) {
-                    // Bukan sequence UTF-8 valid: biarkan teks asli.
-                }
-            }
-
-            result += chars;
-            chars = '';
-            bytes = [];
-        };
-
-        for (const char of current) {
-            const codePoint = char.codePointAt(0);
-            const mapped = codePoint >= 0x80 && codePoint <= 0xff ? codePoint : CP1252_BYTES.get(char);
-
-            if (mapped === undefined) {
-                flush();
-                result += char;
-
-                continue;
-            }
-
-            chars += char;
-            bytes.push(mapped);
-        }
-
-        flush();
-
-        if (result === current) {
-            break;
-        }
-
-        current = result;
-    }
-
-    return current;
-}
-
-/**
- * convert_text CI hanya menukar {{ WEBSITE_TITLE }} dan {{ DATE_NOW }}
- * (-> tahun); hasil render tetap teks polos di sini, bukan HTML.
- * Mojibake legacy (mis. "Â©") diperbaiki saat render, tanpa ubah database.
- */
-function convertFooterText(value, siteTitle, year) {
-    if (typeof value !== 'string' || !value.trim()) {
-        return null;
-    }
-
-    return repairMojibake(value)
-        .replace(/\{\{\s*WEBSITE_TITLE\s*\}\}/gi, siteTitle)
-        .replace(/\{\{\s*DATE_NOW\s*\}\}/gi, String(year))
-        .trim();
-}
-
 function resolveBrandImage(value) {
     if (typeof value !== 'string') {
         return null;
@@ -296,58 +182,138 @@ function resolveBrandImage(value) {
     return fileName ? `/images/brand/${fileName}` : null;
 }
 
-function readStoredTheme() {
+function readThemeMode() {
     if (typeof window === 'undefined') {
         return 'light';
     }
 
     try {
-        const stored = window.localStorage.getItem(THEME_KEY);
+        const storedMode = window.localStorage.getItem(THEME_MODE_KEY);
 
-        return stored === 'dark' || stored === 'light' ? stored : 'light';
+        if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'system') {
+            return storedMode;
+        }
+
+        const storedTheme = window.localStorage.getItem(THEME_KEY);
+
+        if (storedTheme === 'dark' || storedTheme === 'light') {
+            return storedTheme;
+        }
     } catch (error) {
-        return 'light';
+        // localStorage diblokir: pakai default terang.
     }
+
+    return 'light';
 }
 
-function applyTheme(theme) {
+function resolveTheme(mode) {
+    if (mode === 'system') {
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+
+        return 'light';
+    }
+
+    return mode === 'dark' ? 'dark' : 'light';
+}
+
+// `flz-theme` menyimpan tema terang/gelap hasil resolve agar kompatibel
+// dengan UserLayout; `flz-theme-mode` menyimpan preferensi (termasuk system).
+function applyTheme(mode) {
     if (typeof document === 'undefined') {
         return;
     }
 
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const resolved = resolveTheme(mode);
+
+    document.documentElement.classList.toggle('dark', resolved === 'dark');
 
     try {
-        window.localStorage.setItem(THEME_KEY, theme);
+        window.localStorage.setItem(THEME_KEY, resolved);
+        window.localStorage.setItem(THEME_MODE_KEY, mode);
     } catch (error) {
         // localStorage diblokir: tema tetap berlaku untuk sesi berjalan.
     }
 }
 
-function ThemeToggle() {
-    const [theme, setTheme] = useState(readStoredTheme);
+function AppearanceDropdown() {
+    const [mode, setMode] = useState(readThemeMode);
 
     useEffect(() => {
-        applyTheme(theme);
-    }, [theme]);
+        applyTheme(mode);
 
-    const isDark = theme === 'dark';
+        if (mode !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+            return undefined;
+        }
+
+        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        const handleChange = () => applyTheme('system');
+
+        if (typeof mediaQuery.addEventListener === 'function') {
+            mediaQuery.addEventListener('change', handleChange);
+
+            return () => mediaQuery.removeEventListener('change', handleChange);
+        }
+
+        mediaQuery.addListener(handleChange);
+
+        return () => mediaQuery.removeListener(handleChange);
+    }, [mode]);
+
+    let CurrentIcon = Monitor;
+
+    if (mode === 'dark') {
+        CurrentIcon = Moon;
+    } else if (mode === 'light') {
+        CurrentIcon = Sun;
+    }
 
     return (
-        <Button
-            variant="ghost"
-            size="icon"
-            className="size-9"
-            aria-label={isDark ? 'Mode terang' : 'Mode gelap'}
-            title={isDark ? 'Mode terang' : 'Mode gelap'}
-            onClick={() => setTheme(isDark ? 'light' : 'dark')}
-        >
-            {isDark ? <Sun /> : <Moon />}
-        </Button>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="size-8" aria-label="Tema tampilan" title="Tema tampilan">
+                    <CurrentIcon />
+                    <span className="sr-only">Tema tampilan</span>
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+                <DropdownMenuItem className="flex cursor-pointer items-center gap-2" onClick={() => setMode('light')}>
+                    <Sun />
+                    Terang
+                </DropdownMenuItem>
+                <DropdownMenuItem className="flex cursor-pointer items-center gap-2" onClick={() => setMode('dark')}>
+                    <Moon />
+                    Gelap
+                </DropdownMenuItem>
+                <DropdownMenuItem className="flex cursor-pointer items-center gap-2" onClick={() => setMode('system')}>
+                    <Monitor />
+                    Sistem
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
-function LogoImage({ src, alt }) {
+function readDesktopSidebarOpen() {
+    if (typeof window === 'undefined') {
+        return true;
+    }
+
+    try {
+        const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+
+        if (stored === 'collapsed' || stored === '0' || stored === 'false') {
+            return false;
+        }
+    } catch (error) {
+        // localStorage diblokir: sidebar desktop terbuka secara default.
+    }
+
+    return true;
+}
+
+function BrandLogo({ src, alt }) {
     const [broken, setBroken] = useState(false);
 
     useEffect(() => {
@@ -355,10 +321,10 @@ function LogoImage({ src, alt }) {
     }, [src]);
 
     if (!src || broken) {
-        return null;
+        return <Globe className="size-4" />;
     }
 
-    return <img src={src} alt={alt || ''} style={LOGO_STYLE} onError={() => setBroken(true)} />;
+    return <img src={src} alt={alt || ''} className="size-full rounded-lg object-contain" onError={() => setBroken(true)} />;
 }
 
 function flattenMenu(items) {
@@ -383,7 +349,7 @@ function NavItem({ item, currentUrl, unreadTicket, onNavigate }) {
     if (!item.href) {
         return (
             <span
-                className="flex cursor-not-allowed items-center gap-2 rounded-md px-3 py-2 text-sm text-sidebar-foreground/50"
+                className={cn(MENU_ITEM_CLASS, 'cursor-not-allowed text-sidebar-foreground/50')}
                 aria-disabled="true"
                 title="Halaman belum tersedia"
             >
@@ -398,12 +364,7 @@ function NavItem({ item, currentUrl, unreadTicket, onNavigate }) {
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={cn(
-                'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
-                active
-                    ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-                    : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-            )}
+            className={cn(MENU_ITEM_CLASS, active ? MENU_ITEM_ACTIVE_CLASS : MENU_ITEM_IDLE_CLASS)}
         >
             {Icon && <Icon className="size-4 shrink-0" />}
             <span className="truncate">{item.label}</span>
@@ -416,10 +377,11 @@ function NavItem({ item, currentUrl, unreadTicket, onNavigate }) {
     );
 }
 
-function NavGroup({ group, currentUrl, unreadTicket, openMenus, onToggleMenu, onNavigate }) {
+function NavGroup({ group, currentUrl, openMenus, onToggleMenu, onNavigate }) {
     const Icon = group.icon;
     const childActive = group.children.some((child) => isActive(currentUrl, child.href));
     const open = openMenus[group.label] ?? childActive;
+    const highlighted = open || childActive;
 
     return (
         <div>
@@ -427,19 +389,14 @@ function NavGroup({ group, currentUrl, unreadTicket, openMenus, onToggleMenu, on
                 type="button"
                 aria-expanded={open}
                 onClick={() => onToggleMenu(group.label, !open)}
-                className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
-                    childActive
-                        ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-                        : 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                )}
+                className={cn(MENU_ITEM_CLASS, highlighted ? MENU_ITEM_ACTIVE_CLASS : MENU_ITEM_IDLE_CLASS)}
             >
                 {Icon && <Icon className="size-4 shrink-0" />}
-                <span className="flex-1 truncate text-left">{group.label}</span>
-                <ChevronDown className={cn('size-4 shrink-0 transition-transform', open && 'rotate-180')} />
+                <span className="truncate">{group.label}</span>
+                <ChevronRight className={cn('ml-auto size-4 shrink-0 transition-transform duration-200', open && 'rotate-90')} />
             </button>
             {open && (
-                <div className="mt-1 ml-4 space-y-1 border-l border-sidebar-border pl-2">
+                <div className="my-1 ml-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5">
                     {group.children.map((child) => {
                         const childIsActive = isActive(currentUrl, child.href);
 
@@ -447,11 +404,11 @@ function NavGroup({ group, currentUrl, unreadTicket, openMenus, onToggleMenu, on
                             return (
                                 <span
                                     key={`${child.label}-none`}
-                                    className="block rounded-md px-3 py-1.5 text-sm text-muted-foreground opacity-60"
+                                    className="flex h-7 min-w-0 cursor-not-allowed items-center gap-2 overflow-hidden rounded-md px-2 text-sm text-muted-foreground opacity-60"
                                     aria-disabled="true"
                                     title="Halaman belum tersedia"
                                 >
-                                    {child.label}
+                                    <span className="truncate">{child.label}</span>
                                 </span>
                             );
                         }
@@ -463,13 +420,11 @@ function NavGroup({ group, currentUrl, unreadTicket, openMenus, onToggleMenu, on
                                 onClick={onNavigate}
                                 aria-current={childIsActive ? 'page' : undefined}
                                 className={cn(
-                                    'block rounded-md px-3 py-1.5 text-sm transition-colors',
-                                    childIsActive
-                                        ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-                                        : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                                    'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 text-sm text-muted-foreground hover:text-primary',
+                                    childIsActive && 'font-medium text-primary',
                                 )}
                             >
-                                {child.label}
+                                <span className="truncate">{child.label}</span>
                             </Link>
                         );
                     })}
@@ -479,7 +434,7 @@ function NavGroup({ group, currentUrl, unreadTicket, openMenus, onToggleMenu, on
     );
 }
 
-export default function AdminLayout({ children, title, websiteConfig: websiteConfigProp, auth: authProp }) {
+export default function AdminLayout({ children, title, breadcrumbs, websiteConfig: websiteConfigProp, auth: authProp }) {
     const page = usePage();
     const websiteConfig = websiteConfigProp ?? page.props?.websiteConfig ?? {};
     const auth = authProp ?? page.props?.auth ?? {};
@@ -488,16 +443,20 @@ export default function AdminLayout({ children, title, websiteConfig: websiteCon
 
     const currentUrl = page.url ?? '';
     const siteTitle = websiteConfig.title || 'Flazpedia';
-    const brandText = websiteConfig.short_title || siteTitle;
+    const shortTitle = websiteConfig.short_title || '';
+    const brandSubtitle = shortTitle && shortTitle !== siteTitle ? shortTitle : 'Panel Admin';
     const displayName = admin?.full_name || admin?.username || user?.full_name || user?.username || 'Admin';
     const adminLevel = admin?.level ?? null;
     const initial = displayName.charAt(0).toUpperCase();
-    const year = new Date().getFullYear();
 
     const logoLarge = resolveBrandImage(websiteConfig.logo);
     const logoSmall = resolveBrandImage(websiteConfig.logo_sm) ?? logoLarge;
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(readDesktopSidebarOpen);
+    const [isDesktop, setIsDesktop] = useState(
+        () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches,
+    );
     const [openMenus, setOpenMenus] = useState({});
 
     const [csrfToken] = useState(() => {
@@ -511,6 +470,33 @@ export default function AdminLayout({ children, title, websiteConfig: websiteCon
     useEffect(() => {
         setSidebarOpen(false);
     }, [page.url]);
+
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(SIDEBAR_STORAGE_KEY, desktopSidebarOpen ? 'open' : 'collapsed');
+        } catch (error) {
+            // localStorage diblokir: state sidebar tetap berlaku per sesi.
+        }
+    }, [desktopSidebarOpen]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+            return undefined;
+        }
+
+        const mediaQuery = window.matchMedia('(min-width: 768px)');
+        const handleChange = (event) => setIsDesktop(event.matches);
+
+        if (typeof mediaQuery.addEventListener === 'function') {
+            mediaQuery.addEventListener('change', handleChange);
+
+            return () => mediaQuery.removeEventListener('change', handleChange);
+        }
+
+        mediaQuery.addListener(handleChange);
+
+        return () => mediaQuery.removeListener(handleChange);
+    }, []);
 
     // Tutup drawer mobile dengan Escape (pengganti perilaku Sheet).
     useEffect(() => {
@@ -536,15 +522,6 @@ export default function AdminLayout({ children, title, websiteConfig: websiteCon
             ? 0
             : Number(unreadTicketRaw);
 
-    const footerText = useMemo(() => {
-        const converted =
-            convertFooterText(websiteConfig.footer_website, siteTitle, year) ??
-            convertFooterText(websiteConfig.footer, siteTitle, year) ??
-            siteTitle;
-
-        return converted.endsWith('.') ? converted : `${converted}.`;
-    }, [websiteConfig.footer_website, websiteConfig.footer, siteTitle, year]);
-
     // Judul halaman: prop `title` bila ada, lalu label menu paling spesifik
     // untuk URL aktif, fallback ke nama area.
     const activeMenuItem = flattenMenu(NAV_MENU)
@@ -552,87 +529,94 @@ export default function AdminLayout({ children, title, websiteConfig: websiteCon
         .sort((a, b) => b.href.length - a.href.length)[0];
     const pageTitle = title || activeMenuItem?.label || 'Dashboard';
 
+    // Breadcrumb: normalisasi `{ label, href }` Flazpedia dan `{ title, href }`
+    // wuzzuser; fallback satu item (halaman saat ini) bila prop kosong.
+    const normalizedBreadcrumbs = (Array.isArray(breadcrumbs) ? breadcrumbs : [])
+        .map((item) => ({
+            label: item?.label ?? item?.title ?? '',
+            href: item?.href ?? null,
+        }))
+        .filter((item) => item.label);
+    const breadcrumbItems =
+        normalizedBreadcrumbs.length > 0
+            ? normalizedBreadcrumbs
+            : [{ label: pageTitle, href: currentUrl.split('?')[0] }];
+
     const toggleMenuState = (label, open) => {
         setOpenMenus((previous) => ({ ...previous, [label]: open }));
     };
 
     const closeSidebar = () => setSidebarOpen(false);
 
+    const toggleSidebar = () => {
+        if (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) {
+            setDesktopSidebarOpen((open) => !open);
+        } else {
+            setSidebarOpen((open) => !open);
+        }
+    };
+
     const sidebarBrand = (
         <Link
             href="/admin"
             onClick={closeSidebar}
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar-accent"
+            className="flex w-full items-center gap-2 rounded-md p-2 text-left transition-colors hover:bg-sidebar-accent"
             aria-label={siteTitle}
         >
-            <LogoImage src={logoSmall} alt={brandText} />
-            <span className="truncate text-sm font-semibold">{brandText}</span>
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border-ring bg-primary text-sidebar-primary-foreground ring-[1.5px] ring-ring">
+                <BrandLogo src={logoSmall} alt={siteTitle} />
+            </div>
+            <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                <span className="truncate text-sm font-semibold text-primary">{siteTitle}</span>
+                <span className="truncate text-xs">{brandSubtitle}</span>
+            </div>
         </Link>
     );
 
     const sidebarContent = (
         <>
-            <div className="flex h-16 shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
-                {sidebarBrand}
-                <Button variant="ghost" size="icon" className="ml-auto md:hidden" aria-label="Tutup menu" onClick={closeSidebar}>
-                    <X />
-                </Button>
-            </div>
+            <div className="shrink-0 p-2">{sidebarBrand}</div>
 
-            <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="Menu admin">
-                <p className="mb-1 px-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Main Menu</p>
-                {admin || user ? (
-                    <div className="space-y-1">
-                        {NAV_MENU.map((item) =>
-                            item.children ? (
-                                <NavGroup
-                                    key={item.label}
-                                    group={item}
-                                    currentUrl={currentUrl}
-                                    unreadTicket={unreadTicket}
-                                    openMenus={openMenus}
-                                    onToggleMenu={toggleMenuState}
-                                    onNavigate={closeSidebar}
-                                />
-                            ) : (
-                                <NavItem
-                                    key={item.label}
-                                    item={item}
-                                    currentUrl={currentUrl}
-                                    unreadTicket={unreadTicket}
-                                    onNavigate={closeSidebar}
-                                />
-                            ),
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                <div className="p-2">
+                    <div className="flex h-8 items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70">
+                        Menu
+                    </div>
+                    <nav className="flex w-full min-w-0 flex-col gap-1" aria-label="Menu admin">
+                        {admin || user ? (
+                            NAV_MENU.map((item) =>
+                                item.children ? (
+                                    <NavGroup
+                                        key={item.label}
+                                        group={item}
+                                        currentUrl={currentUrl}
+                                        openMenus={openMenus}
+                                        onToggleMenu={toggleMenuState}
+                                        onNavigate={closeSidebar}
+                                    />
+                                ) : (
+                                    <NavItem
+                                        key={item.label}
+                                        item={item}
+                                        currentUrl={currentUrl}
+                                        unreadTicket={unreadTicket}
+                                        onNavigate={closeSidebar}
+                                    />
+                                ),
+                            )
+                        ) : (
+                            // Cabang tamu: href CI base_url('admin') -> /admin/login.
+                            <Link
+                                href="/admin/login"
+                                onClick={closeSidebar}
+                                className={cn(MENU_ITEM_CLASS, MENU_ITEM_IDLE_CLASS)}
+                            >
+                                <LogIn className="size-4 shrink-0" />
+                                <span className="truncate">Login</span>
+                            </Link>
                         )}
-                    </div>
-                ) : (
-                    // Cabang tamu: href CI base_url('admin') -> /admin/login.
-                    <Link
-                        href="/admin/login"
-                        onClick={closeSidebar}
-                        className="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                    >
-                        <LogIn className="size-4 shrink-0" />
-                        <span className="truncate">Login</span>
-                    </Link>
-                )}
-            </nav>
-
-            <div className="shrink-0 border-t border-sidebar-border px-4 py-3">
-                {admin || user ? (
-                    <div className="mb-2 flex items-center gap-2">
-                        <Avatar className="size-8">
-                            <AvatarFallback className="text-xs font-semibold">{initial}</AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">{displayName}</p>
-                            {adminLevel && <p className="truncate text-xs text-muted-foreground">{adminLevel}</p>}
-                        </div>
-                    </div>
-                ) : null}
-                <p className="text-xs text-muted-foreground">
-                    &copy; {year} {brandText}
-                </p>
+                    </nav>
+                </div>
             </div>
         </>
     );
@@ -640,19 +624,15 @@ export default function AdminLayout({ children, title, websiteConfig: websiteCon
     const adminMenu = admin || user ? (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-9 gap-2 px-1.5">
-                    <Avatar className="size-8">
-                        <AvatarFallback className="text-xs font-semibold">{initial}</AvatarFallback>
-                    </Avatar>
-                    <span className="hidden max-w-32 truncate text-sm font-medium sm:inline">{displayName}</span>
-                    <ChevronDown className="size-4 text-muted-foreground" />
-                </Button>
+                <Avatar className="size-8 cursor-pointer rounded-lg">
+                    <AvatarFallback className="rounded-lg text-xs font-semibold">{initial}</AvatarFallback>
+                </Avatar>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuLabel className="p-0 font-normal">
                     <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                        <Avatar className="size-8">
-                            <AvatarFallback className="text-xs font-semibold">{initial}</AvatarFallback>
+                        <Avatar className="size-8 rounded-lg">
+                            <AvatarFallback className="rounded-lg text-xs font-semibold">{initial}</AvatarFallback>
                         </Avatar>
                         <div className="grid flex-1 leading-tight">
                             <span className="truncate font-semibold">{displayName}</span>
@@ -697,59 +677,79 @@ export default function AdminLayout({ children, title, websiteConfig: websiteCon
     );
 
     return (
-        <div className="min-h-screen bg-background">
-            <div className="flex">
-                <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex">
-                    {sidebarContent}
-                </aside>
+        <div className="group/sidebar-wrapper flex min-h-svh w-full bg-sidebar">
+            <aside
+                className={cn(
+                    'sticky top-0 hidden h-svh shrink-0 overflow-hidden transition-[width] duration-200 ease-linear md:block',
+                    desktopSidebarOpen ? 'w-64 p-2' : 'w-0 p-0',
+                )}
+            >
+                <div className="flex h-full w-60 flex-col bg-sidebar text-sidebar-foreground">{sidebarContent}</div>
+            </aside>
 
-                <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-                    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
+            <div
+                className={cn(
+                    'relative m-2 flex min-h-[calc(100svh-1rem)] min-w-0 flex-1 flex-col rounded-xl bg-background shadow-sm',
+                    desktopSidebarOpen ? 'ml-0' : 'ml-2',
+                )}
+            >
+                <header className="flex h-16 shrink-0 items-center gap-2">
+                    <div className="flex w-full items-center gap-2 px-4">
                         <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-9 md:hidden"
-                            aria-label="Buka menu"
-                            aria-expanded={sidebarOpen}
-                            onClick={() => setSidebarOpen(true)}
+                            variant="outline"
+                            className="h-8 gap-2 px-2.5 text-sm font-normal"
+                            aria-label={isDesktop ? (desktopSidebarOpen ? 'Sembunyikan menu' : 'Tampilkan menu') : 'Buka menu'}
+                            aria-expanded={isDesktop ? desktopSidebarOpen : sidebarOpen}
+                            onClick={toggleSidebar}
                         >
-                            <Menu />
+                            <PanelLeft className="size-4" />
+                            Menu
                         </Button>
+                        <Separator orientation="vertical" className="mr-2 h-4" />
+                        <nav className="hidden sm:block" aria-label="Breadcrumb">
+                            <ol className="flex items-center gap-1.5 text-sm">
+                                {breadcrumbItems.map((item, index) => {
+                                    const isLast = index === breadcrumbItems.length - 1;
 
-                        <div className="min-w-0">
-                            <h1 className="truncate text-sm font-semibold">{pageTitle}</h1>
-                            <p className="hidden truncate text-xs text-muted-foreground sm:block">Panel Admin {siteTitle}</p>
-                        </div>
-
+                                    return (
+                                        <li key={`${item.label}-${index}`} className="flex items-center gap-1.5">
+                                            {isLast ? (
+                                                <span className="font-medium text-foreground">{item.label}</span>
+                                            ) : item.href ? (
+                                                <Link href={item.href} className="text-muted-foreground hover:text-foreground">
+                                                    {item.label}
+                                                </Link>
+                                            ) : (
+                                                <span className="text-muted-foreground">{item.label}</span>
+                                            )}
+                                            {!isLast && <ChevronRight className="size-3.5 text-muted-foreground" />}
+                                        </li>
+                                    );
+                                })}
+                            </ol>
+                        </nav>
                         <div className="ml-auto flex items-center gap-2">
-                            <ThemeToggle />
-                            <Separator orientation="vertical" className="hidden h-6 sm:block" />
                             {adminMenu}
+                            <AppearanceDropdown />
                         </div>
-                    </header>
+                    </div>
+                </header>
 
-                    <main className="p-4 md:p-6">
-                        <div className="w-full">{children}</div>
-                    </main>
-
-                    <footer className="border-t px-4 py-4 md:px-6">
-                        <div className="w-full">
-                            <p className="text-xs text-muted-foreground">{footerText}</p>
-                        </div>
-                    </footer>
-                </div>
+                <main className="flex flex-1 flex-col gap-4 p-4 pt-0">{children}</main>
             </div>
 
             {sidebarOpen && (
                 <div className="fixed inset-0 z-40 md:hidden">
                     <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={closeSidebar} />
                     <div
-                        className="fixed inset-y-0 left-0 flex w-64 max-w-[80vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-xl"
+                        className="fixed inset-y-0 left-0 flex w-64 max-w-[80vw] flex-col bg-sidebar p-2 text-sidebar-foreground shadow-xl"
                         role="dialog"
                         aria-modal="true"
                         aria-label="Menu admin"
                     >
-                        {sidebarContent}
+                        <div className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
+                            {sidebarContent}
+                        </div>
                     </div>
                 </div>
             )}

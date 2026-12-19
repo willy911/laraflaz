@@ -76,7 +76,9 @@ class ServiceCategoryController extends Controller
 
         $categories = $query
             ->paginate($perPage)
-            ->appends($request->except(['page', 'sort', 'direction']));
+            ->appends($request->except(['page', 'sort', 'direction', 'edit']));
+
+        $editParam = filter_var($request->input('edit'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
         return Inertia::render('admin/service-categories/Index', [
             'categories' => $categories,
@@ -92,6 +94,7 @@ class ServiceCategoryController extends Controller
                 'direction' => $direction,
                 'rows' => (string) $perPage,
             ],
+            'openEditId' => $editParam === false ? null : $editParam,
         ]);
     }
 
@@ -124,13 +127,15 @@ class ServiceCategoryController extends Controller
             ->with('responseSuccess', "Data #{$category->id} berhasil ditambahkan.");
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(Request $request, int $id): JsonResponse|RedirectResponse
     {
         $category = ServiceCategory::query()->select(['id', 'slug', 'name'])->findOrFail($id);
 
-        return Inertia::render('admin/service-categories/Edit', [
-            'category' => $category,
-        ]);
+        if ($request->wantsJson()) {
+            return response()->json(['category' => $category]);
+        }
+
+        return redirect()->to(self::INDEX_URL.'?edit='.$id);
     }
 
     public function update(Request $request, int $id): RedirectResponse
