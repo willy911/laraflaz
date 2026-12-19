@@ -1,12 +1,51 @@
 <?php
 
+use App\Support\ServiceCategoryOrder;
+use Illuminate\Console\Command;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Artisan::command('service-category:auto-sort', function () {
+    try {
+        $ids = DB::table('service_category')
+            ->orderBy('name', 'asc')
+            ->orderBy('id', 'asc')
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->filter(static fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($ids === []) {
+            $this->warn('Tidak ada kategori layanan untuk diurutkan.');
+
+            return Command::SUCCESS;
+        }
+
+        $saved = ServiceCategoryOrder::saveOrder($ids);
+
+        if ($saved === []) {
+            $this->error('Gagal menyimpan urutan kategori layanan.');
+
+            return Command::FAILURE;
+        }
+
+        $this->info(sprintf('Urutan %d kategori layanan disimpan berdasarkan nama ASC.', count($saved)));
+
+        return Command::SUCCESS;
+    } catch (Throwable $e) {
+        $this->error('Gagal mengurutkan kategori layanan: '.$e->getMessage());
+
+        return Command::FAILURE;
+    }
+})->purpose('Urutkan semua kategori layanan berdasarkan nama ASC (name asc, tiebreaker id asc) dan simpan sebagai urutan kustom.');
 
 /*
 |--------------------------------------------------------------------------
