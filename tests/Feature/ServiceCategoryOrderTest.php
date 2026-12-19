@@ -123,9 +123,25 @@ class ServiceCategoryOrderTest extends TestCase
         $saved = ServiceCategoryOrder::saveOrder($expectedOrder);
         $this->assertSame($expectedOrder, array_slice($saved, 0, 3));
 
-        // Admin index hanya memakai urutan manual lewat query sort=manual.
+        // Admin index default (tanpa parameter sort) mengikuti urutan manual tersimpan.
         $response = $this->actingAs($admin, 'admin')
-            ->get('/admin/service-category?sort=manual&search='.urlencode(self::DISPOSABLE_PREFIX));
+            ->get('/admin/service-category?search='.urlencode(self::DISPOSABLE_PREFIX));
+
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('admin/service-categories/Index')
+            ->where('filters.sort', 'manual')
+            ->where('filters.direction', 'asc')
+            ->where('categories.data', function ($data) use ($expectedOrder): bool {
+                $rows = $data instanceof Collection ? $data->all() : (array) $data;
+                $ids = array_map(static fn ($row): int => (int) ($row['id'] ?? 0), $rows);
+
+                return $ids === $expectedOrder;
+            }));
+
+        // Parameter sort kolom tidak mengubah urutan manual tersimpan.
+        $response = $this->actingAs($admin, 'admin')
+            ->get('/admin/service-category?sort=name&direction=desc&search='.urlencode(self::DISPOSABLE_PREFIX));
 
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
@@ -225,13 +241,13 @@ class ServiceCategoryOrderTest extends TestCase
                 return $ids === $expectedCategoryIds;
             }));
 
-        // Fallback admin index mode manual tanpa order key: hanya 3 kategori
+        // Fallback admin index default tanpa order key: hanya 3 kategori
         // disposable, urut id ASC (A,B,C).
         $admin = $this->requireAdmin();
         $expectedFallbackOrder = [$fixtures['A']['id'], $fixtures['B']['id'], $fixtures['C']['id']];
 
         $response = $this->actingAs($admin, 'admin')
-            ->get('/admin/service-category?sort=manual&search='.urlencode(self::DISPOSABLE_PREFIX));
+            ->get('/admin/service-category?search='.urlencode(self::DISPOSABLE_PREFIX));
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
             ->component('admin/service-categories/Index')

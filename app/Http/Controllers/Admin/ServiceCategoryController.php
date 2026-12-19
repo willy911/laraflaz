@@ -32,12 +32,6 @@ class ServiceCategoryController extends Controller
     private const INDEX_URL = '/admin/service-category';
 
     /**
-     * Kolom yang boleh dipakai sebagai sort daftar admin index.
-     * `services_count` adalah alias subquery pada select di index().
-     */
-    private const SORTABLE = ['id', 'name', 'slug', 'services_count'];
-
-    /**
      * Pilihan jumlah baris per halaman yang diizinkan untuk daftar admin.
      */
     private const ROWS_OPTIONS = [10, 15, 25, 50, 100];
@@ -48,24 +42,10 @@ class ServiceCategoryController extends Controller
     {
         $search = trim((string) $request->input('search', ''));
 
-        $sortInput = $request->input('sort', '');
-        $sortInput = is_string($sortInput) ? trim($sortInput) : '';
-
-        $directionInput = $request->input('direction', 'asc');
-        $direction = is_string($directionInput) && strtolower(trim($directionInput)) === 'desc'
-            ? 'desc'
-            : 'asc';
-
-        if ($sortInput === 'manual') {
-            // Mode urutan manual tersimpan mengabaikan direction input.
-            $sort = 'manual';
-            $direction = 'asc';
-        } elseif (in_array($sortInput, self::SORTABLE, true)) {
-            $sort = $sortInput;
-        } else {
-            // Default (tanpa sort / sort tidak valid): id dengan direction ternormalisasi.
-            $sort = 'id';
-        }
+        // Tabel admin selalu memakai urutan manual tersimpan; parameter
+        // sort/direction dari request diabaikan sepenuhnya.
+        $sort = 'manual';
+        $direction = 'asc';
 
         $rowsInput = $request->input('rows');
         $rowsInput = is_int($rowsInput)
@@ -90,22 +70,13 @@ class ServiceCategoryController extends Controller
             ])
             ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
 
-        if ($sort === 'manual') {
-            if (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
-                $query->orderBy('service_category.id', 'asc');
-            }
-        } else {
-            $column = $sort === 'services_count' ? 'services_count' : 'service_category.'.$sort;
-            $query->orderBy($column, $direction);
-
-            if ($sort !== 'id') {
-                $query->orderBy('service_category.id');
-            }
+        if (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
+            $query->orderBy('service_category.id', 'asc');
         }
 
         $categories = $query
             ->paginate($perPage)
-            ->withQueryString();
+            ->appends($request->except(['page', 'sort', 'direction']));
 
         return Inertia::render('admin/service-categories/Index', [
             'categories' => $categories,

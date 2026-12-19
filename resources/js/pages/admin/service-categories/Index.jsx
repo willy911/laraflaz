@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { ChevronDown, ChevronUp, ChevronsUpDown, GripVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { GripVertical, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
@@ -42,7 +42,6 @@ function displayValue(value) {
     return value;
 }
 
-const SORT_COLUMNS = ['id', 'name', 'slug', 'services_count'];
 const DEFAULT_ROWS = '15';
 const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
 const ROWS_STORAGE_KEY = 'flazpedia.admin.service-category.rows';
@@ -106,30 +105,6 @@ function paginationLabel(label) {
     return raw
         .replace(/&laquo;/g, '«')
         .replace(/&raquo;/g, '»');
-}
-
-function SortableHead({ column, label, activeSort, direction, onSort, className }) {
-    const isActive = activeSort === column;
-    const ariaSort = isActive ? (direction === 'asc' ? 'ascending' : 'descending') : 'none';
-    const Icon = isActive ? (direction === 'asc' ? ChevronUp : ChevronDown) : ChevronsUpDown;
-    const nextDirection = isActive && direction === 'asc' ? 'desc' : 'asc';
-
-    return (
-        <TableHead className={className} aria-sort={ariaSort}>
-            <button
-                type="button"
-                onClick={() => onSort(column)}
-                title={`Urutkan berdasarkan ${label} ${nextDirection === 'asc' ? 'menaik' : 'menurun'}`}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-                <span>{label}</span>
-                <Icon
-                    className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-primary' : 'text-muted-foreground')}
-                    aria-hidden="true"
-                />
-            </button>
-        </TableHead>
-    );
 }
 
 function Pagination({ links }) {
@@ -199,25 +174,9 @@ export default function ServiceCategoriesIndex({
 
     const rowsKey = rows.map((row) => row.id).join(',');
     const currentUrl = page.url ?? basePath;
-    const searchQuery = String(filters.search ?? '').trim();
-    const manualMode = String(filters.sort ?? '') === 'manual';
-    const activeSort = !manualMode && SORT_COLUMNS.includes(filters.sort) ? filters.sort : '';
-    const sortDirection = String(filters.direction ?? '').toLowerCase() === 'desc' ? 'desc' : 'asc';
-    const isSorted = activeSort !== '';
-    const manualOrderParams = { sort: 'manual' };
-
-    if (searchQuery !== '') {
-        manualOrderParams.search = searchQuery;
-    }
-
-    if (rowsPerPage !== DEFAULT_ROWS) {
-        manualOrderParams.rows = rowsPerPage;
-    }
-
-    const manualOrderHref = `${basePath}?${new URLSearchParams(manualOrderParams).toString()}`;
     const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
     const someSelected = selectedIds.length > 0 && !allSelected;
-    const dragDisabled = processing || reorderSaving || isSorted || orderedRows.length <= 1;
+    const dragDisabled = processing || reorderSaving || orderedRows.length <= 1;
 
     useEffect(() => {
         if (!rowsHydratedRef.current || previousFiltersRowsRef.current === filtersRows) {
@@ -310,25 +269,6 @@ export default function ServiceCategoriesIndex({
         }
 
         submitNow();
-    };
-
-    const handleSort = (column) => {
-        const nextDirection = activeSort === column && sortDirection === 'asc' ? 'desc' : 'asc';
-        const params = { sort: column, direction: nextDirection };
-
-        if (searchQuery !== '') {
-            params.search = searchQuery;
-        }
-
-        if (rowsPerPage !== DEFAULT_ROWS) {
-            params.rows = rowsPerPage;
-        }
-
-        router.get(basePath, params, {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-        });
     };
 
     const moveRow = (list, activeId, targetId) => {
@@ -696,13 +636,6 @@ export default function ServiceCategoriesIndex({
                                     placeholder="Ketik nama kategori…"
                                     autoComplete="off"
                                 />
-                                {isSorted && (
-                                    <>
-                                        <input type="hidden" name="sort" value={activeSort} />
-                                        <input type="hidden" name="direction" value={sortDirection} />
-                                    </>
-                                )}
-                                {manualMode && <input type="hidden" name="sort" value="manual" />}
                             </div>
                             {/* Select Radix memicu event change native yang bubble;
                                 submit sudah dilakukan eksplisit oleh applyRows sehingga
@@ -742,24 +675,9 @@ export default function ServiceCategoriesIndex({
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
                         <div className="space-y-1">
                             <CardTitle>Daftar Kategori Layanan</CardTitle>
-                            {isSorted ? (
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <p className="text-xs text-muted-foreground">
-                                        Urutan manual nonaktif saat tabel diurutkan berdasarkan kolom. Klik Urutan Manual
-                                        untuk mengaktifkan drag &amp; drop.
-                                    </p>
-                                    <Button variant="outline" size="sm" asChild>
-                                        <Link href={manualOrderHref} preserveScroll>
-                                            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                            Urutan Manual
-                                        </Link>
-                                    </Button>
-                                </div>
-                            ) : (
-                                <p className="text-xs text-muted-foreground">
-                                    Seret ikon atau gunakan tombol panah atas/bawah pada handle untuk mengubah urutan kategori.
-                                </p>
-                            )}
+                            <p className="text-xs text-muted-foreground">
+                                Seret ikon atau gunakan tombol panah atas/bawah pada handle untuk mengubah urutan kategori.
+                            </p>
                         </div>
                         {selectedIds.length > 0 && (
                             <div className="flex items-center gap-2">
@@ -796,35 +714,10 @@ export default function ServiceCategoriesIndex({
                                                 aria-label="Pilih semua kategori layanan"
                                             />
                                         </TableHead>
-                                        <SortableHead
-                                            column="id"
-                                            label="ID"
-                                            activeSort={activeSort}
-                                            direction={sortDirection}
-                                            onSort={handleSort}
-                                            className="w-[10%]"
-                                        />
-                                        <SortableHead
-                                            column="name"
-                                            label="Nama"
-                                            activeSort={activeSort}
-                                            direction={sortDirection}
-                                            onSort={handleSort}
-                                        />
-                                        <SortableHead
-                                            column="slug"
-                                            label="Slug"
-                                            activeSort={activeSort}
-                                            direction={sortDirection}
-                                            onSort={handleSort}
-                                        />
-                                        <SortableHead
-                                            column="services_count"
-                                            label="Jumlah Layanan"
-                                            activeSort={activeSort}
-                                            direction={sortDirection}
-                                            onSort={handleSort}
-                                        />
+                                        <TableHead className="w-[10%]">ID</TableHead>
+                                        <TableHead>Nama</TableHead>
+                                        <TableHead>Slug</TableHead>
+                                        <TableHead>Jumlah Layanan</TableHead>
                                         <TableHead className="w-[20%] text-center">Aksi</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -861,18 +754,14 @@ export default function ServiceCategoriesIndex({
                                                             onPointerCancel={handlePointerCancel}
                                                             onKeyDown={(event) => handleHandleKeyDown(event, category.id)}
                                                             title={
-                                                                isSorted
-                                                                    ? 'Urutan manual nonaktif saat tabel diurutkan berdasarkan kolom. Pilih Urutan Manual untuk mengaktifkan kembali.'
-                                                                    : dragDisabled
-                                                                      ? 'Urutan kategori tidak dapat diubah saat ini'
-                                                                      : `Seret atau tekan panah atas/bawah untuk mengubah urutan kategori ${category.name ?? category.id}`
+                                                                dragDisabled
+                                                                    ? 'Urutan kategori tidak dapat diubah saat ini'
+                                                                    : `Seret atau tekan panah atas/bawah untuk mengubah urutan kategori ${category.name ?? category.id}`
                                                             }
                                                             aria-label={
-                                                                isSorted
-                                                                    ? `Urutan manual nonaktif untuk kategori ${category.name ?? category.id}`
-                                                                    : dragDisabled
-                                                                      ? `Urutan kategori ${category.name ?? category.id} tidak dapat diubah saat ini`
-                                                                      : `Ubah urutan kategori ${category.name ?? category.id} dengan seret atau tombol panah atas/bawah`
+                                                                dragDisabled
+                                                                    ? `Urutan kategori ${category.name ?? category.id} tidak dapat diubah saat ini`
+                                                                    : `Ubah urutan kategori ${category.name ?? category.id} dengan seret atau tombol panah atas/bawah`
                                                             }
                                                             aria-disabled={dragDisabled}
                                                             aria-roledescription="pegangan urutan"
