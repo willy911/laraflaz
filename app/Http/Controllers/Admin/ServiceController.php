@@ -37,6 +37,13 @@ class ServiceController extends Controller
 {
     private const INDEX_URL = '/admin/service';
 
+    /**
+     * Pilihan jumlah baris per halaman yang diizinkan untuk daftar admin.
+     */
+    private const ROWS_OPTIONS = [10, 15, 25, 50, 100];
+
+    private const DEFAULT_ROWS = 15;
+
     public function index(Request $request): InertiaResponse
     {
         $search = trim((string) $request->input('search', ''));
@@ -44,8 +51,30 @@ class ServiceController extends Controller
         $status = $request->input('status');
         $apiId = $request->input('api_id');
 
+        $rowsInput = $request->input('rows');
+        $rowsInput = is_int($rowsInput)
+            ? (string) $rowsInput
+            : (is_string($rowsInput) ? trim($rowsInput) : '');
+        $perPage = self::DEFAULT_ROWS;
+
+        if (preg_match('/^[0-9]+$/', $rowsInput) === 1) {
+            $rowsCandidate = (int) $rowsInput;
+
+            if (in_array($rowsCandidate, self::ROWS_OPTIONS, true)) {
+                $perPage = $rowsCandidate;
+            }
+        }
+
         $baseQuery = $this->serviceQuery(withDescription: false)
-            ->when($search !== '', fn ($query) => $query->where('service.name', 'like', '%'.$search.'%'))
+            ->when($search !== '', function ($query) use ($search) {
+                $like = '%'.$search.'%';
+
+                $query->where(function ($query) use ($like) {
+                    $query->where('service.name', 'like', $like)
+                        ->orWhereRaw('CAST(service.id AS CHAR) LIKE ?', [$like])
+                        ->orWhereRaw('CAST(service.api_service_id AS CHAR) LIKE ?', [$like]);
+                });
+            })
             ->when($categoryId !== null && $categoryId !== '' && is_numeric($categoryId), fn ($query) => $query->where('service.service_category_id', (int) $categoryId))
             ->when($apiId !== null && $apiId !== '' && is_numeric($apiId), fn ($query) => $query->where('service.api_id', (int) $apiId));
 
@@ -59,7 +88,7 @@ class ServiceController extends Controller
         $services = (clone $baseQuery)
             ->when($status !== null && $status !== '' && in_array((string) $status, ['0', '1'], true), fn ($query) => $query->where('service.status', (int) $status))
             ->orderByDesc('service.id')
-            ->paginate(15)
+            ->paginate($perPage)
             ->appends($request->except(['detail', 'edit', 'page']));
 
         $detailParam = filter_var($request->input('detail'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -68,11 +97,13 @@ class ServiceController extends Controller
         return Inertia::render('admin/services/Index', [
             'services' => $services,
             'queries' => $queries,
+            'rowsOptions' => self::ROWS_OPTIONS,
             'filters' => [
                 'search' => $search,
                 'category_id' => $categoryId !== null && $categoryId !== '' ? (string) $categoryId : '',
                 'status' => $status !== null && $status !== '' ? (string) $status : '',
                 'api_id' => $apiId !== null && $apiId !== '' ? (string) $apiId : '',
+                'rows' => (string) $perPage,
             ],
             'categories' => $this->categoryOptions(),
             'providers' => $this->providerOptions(),

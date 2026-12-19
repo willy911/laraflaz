@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
@@ -63,6 +64,55 @@ function paginationLabel(label) {
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
+const DEFAULT_ROWS = '15';
+const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
+const ROWS_STORAGE_KEY = 'flazpedia.admin.service.rows';
+
+function readSavedRows(validOptions) {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+
+    try {
+        const saved = String(window.localStorage.getItem(ROWS_STORAGE_KEY) ?? '').trim();
+
+        if (saved === '') {
+            return '';
+        }
+
+        const allowed = (Array.isArray(validOptions) ? validOptions : []).map(String);
+
+        return allowed.includes(saved) ? saved : '';
+    } catch {
+        return '';
+    }
+}
+
+function saveRowsPreference(value) {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        window.localStorage.setItem(ROWS_STORAGE_KEY, String(value));
+    } catch {
+        // localStorage tidak tersedia/diblokir: preferensi baris tidak dipersist.
+    }
+}
+
+function hasRowsInQuery(url) {
+    const rawUrl = String(url ?? '');
+    const queryIndex = rawUrl.indexOf('?');
+
+    if (queryIndex === -1) {
+        return false;
+    }
+
+    const query = rawUrl.slice(queryIndex + 1).split('#')[0];
+
+    return new URLSearchParams(query).has('rows');
+}
+
 function Pagination({ links }) {
     if (!links?.length) {
         return null;
@@ -93,6 +143,7 @@ export default function ServicesIndex({
     categories = [],
     providers = [],
     queries = {},
+    rowsOptions = DEFAULT_ROWS_OPTIONS,
     openDetailId = null,
     openEditId = null,
 }) {
@@ -101,7 +152,18 @@ export default function ServicesIndex({
     const basePath = (page.url ?? '/admin/service').split('?')[0];
     const rows = services?.data ?? [];
     const links = services?.links ?? [];
+    const resolvedRowsOptions =
+        Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
+    const filtersRows = String(filters.rows ?? '').trim() || DEFAULT_ROWS;
+    const hasRowsInUrl = hasRowsInQuery(page.url);
+    const initialSavedRows = readSavedRows(resolvedRowsOptions);
+    const initialRows = hasRowsInUrl ? filtersRows : initialSavedRows || filtersRows;
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
+
+    const [rowsPerPage, setRowsPerPage] = useState(initialRows);
+    const rowsInputRef = useRef(null);
+    const rowsHydratedRef = useRef(false);
+    const previousFiltersRowsRef = useRef(filtersRows);
 
     const [categoryFilter, setCategoryFilter] = useState(() => String(filters.category_id ?? ''));
     const categoryMountedRef = useRef(false);
@@ -269,6 +331,57 @@ export default function ServicesIndex({
         const next = String(value ?? '');
         categoryFilterValueRef.current = next;
         setCategoryFilter(next);
+    };
+
+    useEffect(() => {
+        if (!rowsHydratedRef.current || previousFiltersRowsRef.current === filtersRows) {
+            return;
+        }
+
+        previousFiltersRowsRef.current = filtersRows;
+        setRowsPerPage(filtersRows);
+
+        if (rowsInputRef.current) {
+            rowsInputRef.current.value = filtersRows;
+        }
+    }, [filtersRows]);
+
+    useEffect(() => {
+        if (rowsHydratedRef.current) {
+            return;
+        }
+
+        rowsHydratedRef.current = true;
+
+        const urlHasRows = hasRowsInQuery(page.url);
+        const savedRows = readSavedRows(resolvedRowsOptions);
+        const targetRows = urlHasRows ? filtersRows : savedRows || filtersRows;
+
+        if (urlHasRows) {
+            saveRowsPreference(filtersRows);
+        }
+
+        setRowsPerPage(targetRows);
+
+        if (rowsInputRef.current) {
+            rowsInputRef.current.value = targetRows;
+        }
+
+        if (targetRows !== filtersRows) {
+            submitNow();
+        }
+    }, [filtersRows, page.url, resolvedRowsOptions, submitNow]);
+
+    const applyRows = (value) => {
+        const next = String(value);
+        saveRowsPreference(next);
+        setRowsPerPage(next);
+
+        if (rowsInputRef.current) {
+            rowsInputRef.current.value = next;
+        }
+
+        submitNow();
     };
 
     useEffect(() => {
@@ -489,14 +602,15 @@ export default function ServicesIndex({
                     </CardHeader>
                     <CardContent>
                         <form ref={formRef} onSubmit={onSubmit} onChange={onChange} className="flex flex-wrap items-end gap-3">
+                            <input ref={rowsInputRef} type="hidden" name="rows" defaultValue={rowsPerPage} />
                             <div className="grid min-w-52 flex-1 gap-2">
-                                <Label htmlFor="service-search">Cari nama layanan</Label>
+                                <Label htmlFor="service-search">Cari layanan</Label>
                                 <Input
                                     id="service-search"
                                     name="search"
                                     type="text"
                                     defaultValue={filters.search ?? ''}
-                                    placeholder="Ketik nama layanan…"
+                                    placeholder="Cari ID, API Layanan ID, atau nama layanan…"
                                     autoComplete="off"
                                 />
                             </div>
@@ -532,6 +646,27 @@ export default function ServicesIndex({
                                     <option value="1">Aktif</option>
                                     <option value="0">Nonaktif</option>
                                 </select>
+                            </div>
+                            {/* Select Radix memicu event change native yang bubble;
+                                submit sudah dilakukan eksplisit oleh applyRows sehingga
+                                event itu tidak diteruskan ke onChange form. */}
+                            <div
+                                className="grid w-32 shrink-0 gap-2"
+                                onChange={(event) => event.stopPropagation()}
+                            >
+                                <Label htmlFor="service-rows">Baris</Label>
+                                <Select value={String(rowsPerPage)} onValueChange={applyRows}>
+                                    <SelectTrigger id="service-rows">
+                                        <SelectValue placeholder="Per Halaman" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {resolvedRowsOptions.map((option) => (
+                                            <SelectItem key={option} value={String(option)}>
+                                                {option}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
                             <div className="flex items-center gap-2">
                                 <Button type="submit">Filter</Button>
