@@ -121,6 +121,175 @@ function resolveBrandImage(value) {
     return fileName ? `/images/brand/${fileName}` : null;
 }
 
+// Sanitasi konten HTML popup informasi (data admin legacy) tanpa dependency:
+// hanya tag/atribut aman yang lolos, sisanya dibuang atau di-unwrap.
+const POPUP_ALLOWED_TAGS = new Set([
+    'p',
+    'br',
+    'strong',
+    'b',
+    'em',
+    'i',
+    'u',
+    's',
+    'del',
+    'ins',
+    'span',
+    'div',
+    'ul',
+    'ol',
+    'li',
+    'a',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'blockquote',
+    'code',
+    'pre',
+    'hr',
+    'small',
+    'sub',
+    'sup',
+]);
+
+const POPUP_DANGEROUS_TAGS = new Set([
+    'script',
+    'style',
+    'iframe',
+    'object',
+    'embed',
+    'form',
+    'input',
+    'button',
+    'textarea',
+    'select',
+    'option',
+    'link',
+    'meta',
+    'base',
+    'svg',
+    'math',
+    'template',
+    'noscript',
+]);
+
+function escapePopupHtml(value) {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sanitizePopupHref(value) {
+    if (typeof value !== 'string') {
+        return null;
+    }
+
+    const trimmed = value.trim();
+
+    if (!trimmed) {
+        return null;
+    }
+
+    // Path relatif tunggal atau anchor halaman.
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\')) {
+        return trimmed;
+    }
+
+    if (trimmed.startsWith('#')) {
+        return trimmed;
+    }
+
+    if (/^(https?:\/\/|mailto:|tel:)/i.test(trimmed)) {
+        return trimmed;
+    }
+
+    return null;
+}
+
+function sanitizePopupChildren(parent) {
+    // Snapshot diperlukan karena node bisa dihapus/di-unwrap saat iterasi.
+    const children = Array.from(parent.childNodes);
+
+    children.forEach((node) => {
+        // Komentar HTML tidak perlu ikut dirender.
+        if (node.nodeType === 8) {
+            parent.removeChild(node);
+            return;
+        }
+
+        if (node.nodeType !== 1) {
+            return;
+        }
+
+        const tag = node.tagName.toLowerCase();
+
+        if (POPUP_DANGEROUS_TAGS.has(tag)) {
+            parent.removeChild(node);
+            return;
+        }
+
+        if (!POPUP_ALLOWED_TAGS.has(tag)) {
+            // Tag netral: buang pembungkusnya, pertahankan isi yang sudah disaring.
+            sanitizePopupChildren(node);
+
+            const fragment = (parent.ownerDocument ?? document).createDocumentFragment();
+
+            while (node.firstChild) {
+                fragment.appendChild(node.firstChild);
+            }
+
+            parent.replaceChild(fragment, node);
+            return;
+        }
+
+        const rawHref = tag === 'a' ? node.getAttribute('href') : null;
+
+        // Semua atribut (on*, style, class, dst.) dibuang.
+        while (node.attributes.length > 0) {
+            node.removeAttribute(node.attributes[0].name);
+        }
+
+        if (tag === 'a') {
+            const safeHref = sanitizePopupHref(rawHref);
+
+            if (safeHref) {
+                node.setAttribute('href', safeHref);
+                node.setAttribute('target', '_blank');
+                node.setAttribute('rel', 'noopener noreferrer nofollow');
+            }
+        }
+
+        sanitizePopupChildren(node);
+    });
+}
+
+/**
+ * Render konten HTML legacy popup sebagai HTML terformat yang aman.
+ * Non-string/kosong -> ''. Saat SSR (tanpa DOM) teks di-escape agar aman.
+ */
+function sanitizePopupHtml(value) {
+    if (typeof value !== 'string' || value === '') {
+        return '';
+    }
+
+    if (typeof document === 'undefined') {
+        return escapePopupHtml(value);
+    }
+
+    const template = document.createElement('template');
+    template.innerHTML = value;
+
+    sanitizePopupChildren(template.content);
+
+    return template.innerHTML;
+}
+
 /**
  * Tampilkan tanggal popup: format Indonesia bila tanggal bisa diparse,
  * selain itu teks asli dari server (jangan menelan informasi).
@@ -793,8 +962,10 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                                             <span className="text-xs text-muted-foreground">{displayDateTime(createdAt)}</span>
                                         )}
                                     </div>
-                                    {/* Konten sebagai teks, bukan HTML mentah. */}
-                                    <p className="whitespace-pre-line">{String(content)}</p>
+                                    <div
+                                        className="prose prose-sm max-w-none text-sm break-words [&_a]:text-primary [&_a]:underline [&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+                                        dangerouslySetInnerHTML={{ __html: sanitizePopupHtml(content) }}
+                                    />
                                 </div>
                             );
                         })}

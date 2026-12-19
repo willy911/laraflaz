@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\Admin\WebsiteConfigController;
+use App\Support\LegacyText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -468,6 +469,10 @@ class HandleInertiaRequests extends Middleware
      * user login (guard web) yang menerima daftarnya; tamu/admin
      * mendapat array kosong.
      *
+     * Teks legacy di DB bisa tersimpan sebagai mojibake (mis. "â™»ï¸");
+     * category dan content dipulihkan saat dibaca via
+     * LegacyText::repairMojibake tanpa menulis balik ke database.
+     *
      * @return array<int, array{id: mixed, category: mixed, content: mixed, created_at: mixed}>
      */
     protected function infoPopup(Request $request): array
@@ -491,7 +496,19 @@ class HandleInertiaRequests extends Middleware
                 ->orderByDesc('id')
                 ->limit(5)
                 ->get()
-                ->map(static fn ($row) => (array) $row)
+                ->map(static function ($row): array {
+                    $data = (array) $row;
+
+                    if (is_string($data['category'] ?? null)) {
+                        $data['category'] = LegacyText::repairMojibake($data['category']);
+                    }
+
+                    if (is_string($data['content'] ?? null)) {
+                        $data['content'] = LegacyText::repairMojibake($data['content']);
+                    }
+
+                    return $data;
+                })
                 ->all();
         } catch (\Throwable $e) {
             return [];
