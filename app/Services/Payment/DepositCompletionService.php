@@ -156,7 +156,8 @@ class DepositCompletionService
 
     /**
      * Untuk GoPay (server.js): selesaikan deposit Pending PERTAMA (id asc)
-     * yang amount-nya persis sama, ala CI Callback::gopay().
+     * yang amount-nya persis sama, ala CI Callback::gopay(). Masih dipakai
+     * MutationNotifController dan CronDepositRunCommand.
      *
      * @return Deposit|null deposit yang diselesaikan (status sudah Success)
      *                      atau null bila tidak ada yang cocok / sudah final.
@@ -173,6 +174,70 @@ class DepositCompletionService
                     ->first();
 
                 if (! $deposit) {
+                    return null;
+                }
+
+                if (! $this->transitionToSuccessAndCredit($deposit, $rawCallback)) {
+                    return null;
+                }
+
+                return $deposit->fresh() ?? $deposit;
+            });
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Untuk GoPay (server.js): selesaikan deposit Pending dengan
+     * payment_gateway 'gopay' yang reference-nya cocok dengan salah satu
+     * identifier unik dari callback (reference/order_id/merchant_ref).
+     *
+     * Lookup wajib menghasilkan TEPAT SATU baris; nol atau lebih dari satu
+     * (ambigu) dianggap tidak ditemukan. Bila nominal callback tersedia
+     * ($expectedAmount !== null), nominal deposit wajib cocok.
+     *
+     * @param  array<int, string>  $references
+     * @return Deposit|null deposit yang diselesaikan (status sudah Success)
+     *                      atau null bila tidak ada/ambigu/tidak cocok/gagal.
+     */
+    public function completePendingGopayByReferences(array $references, ?float $expectedAmount, ?string $rawCallback): ?Deposit
+    {
+        $normalized = [];
+
+        foreach ($references as $reference) {
+            if (! is_scalar($reference)) {
+                continue;
+            }
+
+            $trimmed = trim((string) $reference);
+
+            if ($trimmed !== '' && ! in_array($trimmed, $normalized, true)) {
+                $normalized[] = $trimmed;
+            }
+        }
+
+        if ($normalized === []) {
+            return null;
+        }
+
+        try {
+            return DB::transaction(function () use ($normalized, $expectedAmount, $rawCallback): ?Deposit {
+                $deposits = Deposit::query()
+                    ->where('payment_gateway', 'gopay')
+                    ->whereIn('reference', $normalized)
+                    ->where('status', 'Pending')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($deposits->count() !== 1) {
+                    return null;
+                }
+
+                $deposit = $deposits->first();
+
+                if ($expectedAmount !== null
+                    && abs((float) $deposit->amount - $expectedAmount) >= 0.00001) {
                     return null;
                 }
 
@@ -344,7 +409,8 @@ class DepositCompletionService
     /**
      * Kredit bonus referral (bila ada) lalu kredit pemilik deposit,
      * masing-masing dengan satu baris log_balance_usage. Dipakai bersama
-     * oleh semua jalur penyelesaian (reference, JSON Tripay, by amount).
+     * oleh semua jalur penyelesaian (reference, JSON Tripay, by amount,
+     * GoPay references).
      *
      * Urutan CI dipertahankan: bonus referral dulu (dengan username pemilik
      * deposit di deskripsi), baru saldo pemilik + log 'Deposit #<id>.'.

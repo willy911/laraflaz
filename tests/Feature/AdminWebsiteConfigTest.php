@@ -41,6 +41,7 @@ class AdminWebsiteConfigTest extends TestCase
         'turnstile_secret_key',
         'cekmutasi_token',
         'borneo_gateway_token',
+        'gopay_callback_secret',
         'waysender_api_key',
         'cdn_secret_access_key',
     ];
@@ -58,7 +59,7 @@ class AdminWebsiteConfigTest extends TestCase
         'tripay' => 3,
         'paydisini' => 4,
         'waysender' => 3,
-        'others' => 10,
+        'others' => 11,
         'qrisneo' => 2,
         'cdn' => 6,
     ];
@@ -121,6 +122,7 @@ class AdminWebsiteConfigTest extends TestCase
         'cdn_access_key_id',
         'cdn_secret_access_key',
         'last_orders_marquee_show',
+        'gopay_callback_secret',
     ];
 
     /** @var array<string, array{id: int, value: string|null}|null> */
@@ -233,7 +235,7 @@ class AdminWebsiteConfigTest extends TestCase
             }
         }
 
-        $this->assertGreaterThanOrEqual(84, count($flat), '14 seksi harus memuat seluruh 84 key kanonis (74 + 3 Turnstile + 6 CDN + 1 key operasional marquee).');
+        $this->assertGreaterThanOrEqual(85, count($flat), '14 seksi harus memuat seluruh 85 key kanonis (74 + 3 Turnstile + 6 CDN + 2 key operasional others).');
 
         // Key hidden non-CI tetap ada di tabs dengan hidden=true.
         foreach (self::HIDDEN_KEYS as $hiddenKey) {
@@ -945,6 +947,84 @@ class AdminWebsiteConfigTest extends TestCase
                 "Nilai {$looseValue} harus dinormalisasi ke 'on'."
             );
         }
+    }
+
+    public function test_others_section_saves_and_masks_gopay_callback_secret(): void
+    {
+        $response = $this->post('/admin/website-config', [
+            'section' => 'others',
+            'values' => [
+                'others' => [
+                    'gopay_callback_secret' => 'zz-gopay-callback-secret-initial',
+                ],
+            ],
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('responseSuccess');
+        $this->assertSame(
+            'zz-gopay-callback-secret-initial',
+            (string) DB::table('website_config')->where('name', 'gopay_callback_secret')->value('value')
+        );
+
+        // Index: secret GoPay wajib dimasking dan tidak bocor di props.
+        $request = $this->inertiaRequest('/admin/website-config');
+        $props = app(WebsiteConfigController::class)->index()->toResponse($request)->getData(true)['props'] ?? [];
+        $serialized = (string) json_encode($props);
+        $this->assertFalse(
+            str_contains($serialized, 'zz-gopay-callback-secret-initial'),
+            'Props tidak boleh memuat nilai asli gopay_callback_secret.'
+        );
+
+        $gopayItem = null;
+        foreach ($props['tabs']['others'] ?? [] as $candidate) {
+            if (($candidate['name'] ?? null) === 'gopay_callback_secret') {
+                $gopayItem = $candidate;
+                break;
+            }
+        }
+
+        $this->assertNotNull($gopayItem, 'gopay_callback_secret harus ada di tabs others.');
+        $this->assertTrue($gopayItem['secret'] ?? false);
+        $this->assertTrue($gopayItem['filled'] ?? false);
+        $this->assertFalse($gopayItem['hidden'] ?? true, 'gopay_callback_secret tidak boleh hidden.');
+        $this->assertSame('password', $gopayItem['type'] ?? null);
+        $this->assertSame('Secret Callback GoPay', $gopayItem['label'] ?? null);
+        $this->assertSame('••••••••', $gopayItem['value'] ?? null);
+
+        // Secret kosong / placeholder tidak menimpa nilai lama.
+        foreach (['', '••••••••'] as $submittedSecret) {
+            $preserve = $this->post('/admin/website-config', [
+                'section' => 'others',
+                'values' => [
+                    'others' => [
+                        'gopay_callback_secret' => $submittedSecret,
+                    ],
+                ],
+            ]);
+            $preserve->assertRedirect();
+            $preserve->assertSessionHas('responseSuccess');
+            $this->assertSame(
+                'zz-gopay-callback-secret-initial',
+                (string) DB::table('website_config')->where('name', 'gopay_callback_secret')->value('value'),
+                'Secret kosong/placeholder harus mempertahankan nilai lama.'
+            );
+        }
+
+        // Nilai secret baru non-kosong mengganti nilai lama.
+        $replace = $this->post('/admin/website-config', [
+            'section' => 'others',
+            'values' => [
+                'others' => [
+                    'gopay_callback_secret' => 'zz-gopay-callback-secret-new',
+                ],
+            ],
+        ]);
+        $replace->assertRedirect();
+        $this->assertSame(
+            'zz-gopay-callback-secret-new',
+            (string) DB::table('website_config')->where('name', 'gopay_callback_secret')->value('value')
+        );
     }
 
     private function inertiaRequest(string $uri): Request

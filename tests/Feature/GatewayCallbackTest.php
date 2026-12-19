@@ -30,6 +30,12 @@ class GatewayCallbackTest extends TestCase
 {
     private int $depositMethodId;
 
+    private bool $gopaySecretSnapshotReady = false;
+
+    private bool $gopaySecretExisted = false;
+
+    private ?string $gopaySecretOriginal = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -49,6 +55,7 @@ class GatewayCallbackTest extends TestCase
 
         DepositCompletionService::flushWebsiteConfigCache();
         $this->cleanupDisposableData();
+        $this->snapshotGopaySecret();
 
         $methodId = DB::table('deposit_method')->min('id');
 
@@ -64,6 +71,7 @@ class GatewayCallbackTest extends TestCase
         if (env('DB_DATABASE') === 'fp_test_dev'
             && DB::connection()->getDatabaseName() === 'fp_test_dev') {
             $this->cleanupDisposableData();
+            $this->restoreGopaySecret();
         }
 
         DepositCompletionService::flushWebsiteConfigCache();
@@ -344,55 +352,286 @@ class GatewayCallbackTest extends TestCase
     }
 
     // ------------------------------------------------------------------
-    // (d) GoPay (server.js)
+    // (d) GoPay (server.js) — HMAC wajib, lookup reference unik + gateway gopay
     // ------------------------------------------------------------------
 
-    public function test_gopay_completes_pending_deposit_by_amount(): void
+    public function test_gopay_empty_secret_is_fail_closed(): void
     {
         $userId = $this->makeUser('zz_callback_test', 4000.0);
         $amount = random_int(900000, 999999);
-        $reference = $this->uniqueReference('gopay');
+        $reference = $this->uniqueReference('gopaynokey');
         $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
 
-        $response = $this->controller()->gopay(Request::create('/callback/gopay', 'POST', [
-            'amount' => $amount,
-            'order_id' => 'zz-order-'.$amount,
-            'reference' => 'zz-gopay-ref-'.$amount,
-        ]));
+        $rawBody = json_encode(['reference' => $reference, 'amount' => $amount]);
+        $signatureForAnySecret = hash_hmac('sha256', $rawBody, 'any-secret');
 
+        // Key tidak ada di website_config -> 401 fail-closed.
+        DB::table('website_config')->where('name', 'gopay_callback_secret')->delete();
+
+        $missingRow = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, $signatureForAnySecret)
+        );
+
+        $this->assertSame(401, $missingRow->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Invalid signature'],
+            json_decode((string) $missingRow->getContent(), true)
+        );
+
+        // Key ada tetapi kosong -> tetap 401 fail-closed.
+        DB::table('website_config')->updateOrInsert(
+            ['name' => 'gopay_callback_secret'],
+            ['value' => '']
+        );
+
+        $emptyRow = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, $signatureForAnySecret)
+        );
+
+        $this->assertSame(401, $emptyRow->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Invalid signature'],
+            json_decode((string) $emptyRow->getContent(), true)
+        );
+
+        $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_gopay_invalid_or_missing_signature_is_rejected(): void
+    {
+        $secret = $this->useGopayTestSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopaybadsig');
+        $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
+
+        $rawBody = json_encode(['reference' => $reference, 'amount' => $amount]);
+
+        $wrongSignature = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, hash_hmac('sha256', $rawBody, $secret.'-wrong'))
+        );
+
+        $this->assertSame(401, $wrongSignature->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Invalid signature'],
+            json_decode((string) $wrongSignature->getContent(), true)
+        );
+
+        $missingSignature = $this->controller()->gopay($this->gopayRequest($rawBody));
+
+        $this->assertSame(401, $missingSignature->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Invalid signature'],
+            json_decode((string) $missingSignature->getContent(), true)
+        );
+
+        $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_gopay_payload_without_reference_is_rejected(): void
+    {
+        $secret = $this->useGopayTestSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopaynoref');
+        $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
+
+        // Payload hanya amount, walau signature valid -> 400 reference missing.
+        $rawBody = json_encode(['amount' => $amount]);
+        $response = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, hash_hmac('sha256', $rawBody, $secret))
+        );
+
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'reference missing'],
+            json_decode((string) $response->getContent(), true)
+        );
+
+        // Payload JSON skalar (bukan object/array) -> 400 invalid payload.
+        $scalarBody = 'null';
+        $invalidPayload = $this->controller()->gopay(
+            $this->gopayRequest($scalarBody, hash_hmac('sha256', $scalarBody, $secret))
+        );
+
+        $this->assertSame(400, $invalidPayload->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'invalid payload'],
+            json_decode((string) $invalidPayload->getContent(), true)
+        );
+
+        $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_gopay_valid_signature_completes_pending_deposit_once(): void
+    {
+        $secret = $this->useGopayTestSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopayok');
+        $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
+
+        $rawBody = json_encode([
+            'reference' => $reference,
+            'order_id' => 'zz-order-'.$amount,
+            'amount' => $amount,
+        ]);
+        $signature = 'sha256='.hash_hmac('sha256', $rawBody, $secret);
+
+        $response = $this->controller()->gopay($this->gopayRequest($rawBody, $signature));
         $body = json_decode((string) $response->getContent(), true);
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame('success', $body['status']);
         $this->assertSame('Deposit with amount Rp '.$amount.' is successful', $body['message']);
         $this->assertSame('zz-order-'.$amount, $body['order_id']);
-        $this->assertSame('zz-gopay-ref-'.$amount, $body['reference']);
+        $this->assertSame($reference, $body['reference']);
 
+        $deposit = $this->depositRow($depositId);
+        $this->assertSame('Success', $deposit->status);
+        $this->assertSame($rawBody, $deposit->payment_gateway_callback);
+        $this->assertEqualsWithDelta(4000.0 + ($amount - 500), $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+
+        // Kirim ulang (retry gateway): tidak boleh double credit.
+        $retry = $this->controller()->gopay($this->gopayRequest($rawBody, $signature));
+
+        $this->assertSame(404, $retry->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Deposit not found'],
+            json_decode((string) $retry->getContent(), true)
+        );
         $this->assertSame('Success', $this->depositRow($depositId)->status);
         $this->assertEqualsWithDelta(4000.0 + ($amount - 500), $this->userBalance($userId), 0.001);
         $this->assertSame(1, $this->depositLogCount($userId));
     }
 
-    public function test_gopay_missing_and_unknown_amount_are_rejected(): void
+    public function test_gopay_order_id_alias_resolves_pending_deposit(): void
     {
-        $missing = $this->controller()->gopay(Request::create('/callback/gopay', 'POST', []));
+        $secret = $this->useGopayTestSecret();
 
-        $this->assertSame(400, $missing->getStatusCode());
-        $this->assertSame(
-            ['status' => 'error', 'message' => 'amount missing'],
-            json_decode((string) $missing->getContent(), true)
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopayalias');
+        $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
+
+        // Tanpa field reference dan tanpa amount: identifier order_id cukup
+        // (amount opsional; HMAC mengikat payload ke deposit).
+        $rawBody = json_encode(['order_id' => $reference]);
+        $response = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, hash_hmac('sha256', $rawBody, $secret), 'HTTP_X_GOPAY_SIGNATURE')
+        );
+        $body = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('success', $body['status']);
+        $this->assertSame('Deposit with amount Rp '.$amount.' is successful', $body['message']);
+        $this->assertSame($reference, $body['order_id']);
+        $this->assertNull($body['reference']);
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0 + ($amount - 500), $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+    }
+
+    public function test_gopay_amount_formatted_is_normalized(): void
+    {
+        $secret = $this->useGopayTestSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopayfmt');
+        $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
+
+        $formatted = 'Rp '.number_format($amount, 0, ',', '.');
+        $rawBody = json_encode(['reference' => $reference, 'amount_formatted' => $formatted]);
+        $response = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, hash_hmac('sha256', $rawBody, $secret))
         );
 
-        $unknownAmount = random_int(800000, 899999);
-        $notFound = $this->controller()->gopay(Request::create('/callback/gopay', 'POST', [
-            'amount' => $unknownAmount,
-        ]));
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0 + ($amount - 500), $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+    }
 
-        $this->assertSame(404, $notFound->getStatusCode());
-        $this->assertSame(
-            ['status' => 'error', 'message' => 'Deposit not found for amount'],
-            json_decode((string) $notFound->getContent(), true)
+    public function test_gopay_does_not_complete_deposit_from_other_gateway(): void
+    {
+        $secret = $this->useGopayTestSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopayothergw');
+        $depositId = $this->makeDeposit($userId, $reference, 'paydisini', (float) $amount, (float) ($amount - 500));
+
+        $rawBody = json_encode(['reference' => $reference, 'amount' => $amount]);
+        $response = $this->controller()->gopay(
+            $this->gopayRequest($rawBody, hash_hmac('sha256', $rawBody, $secret))
         );
+
+        $this->assertSame(404, $response->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Deposit not found'],
+            json_decode((string) $response->getContent(), true)
+        );
+        $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_gopay_amount_mismatch_and_unknown_reference_are_rejected(): void
+    {
+        $secret = $this->useGopayTestSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 4000.0);
+        $amount = random_int(900000, 999999);
+        $reference = $this->uniqueReference('gopaymismatch');
+        $depositId = $this->makeDeposit($userId, $reference, 'gopay', (float) $amount, (float) ($amount - 500));
+
+        $mismatchBody = json_encode(['reference' => $reference, 'amount' => $amount + 1]);
+        $mismatch = $this->controller()->gopay(
+            $this->gopayRequest($mismatchBody, hash_hmac('sha256', $mismatchBody, $secret))
+        );
+
+        $this->assertSame(404, $mismatch->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Deposit not found'],
+            json_decode((string) $mismatch->getContent(), true)
+        );
+
+        $unknownBody = json_encode(['reference' => $this->uniqueReference('gopayunknown'), 'amount' => $amount]);
+        $unknown = $this->controller()->gopay(
+            $this->gopayRequest($unknownBody, hash_hmac('sha256', $unknownBody, $secret))
+        );
+
+        $this->assertSame(404, $unknown->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'Deposit not found'],
+            json_decode((string) $unknown->getContent(), true)
+        );
+
+        $invalidAmountBody = json_encode(['reference' => $reference, 'amount' => 'not-a-number']);
+        $invalidAmount = $this->controller()->gopay(
+            $this->gopayRequest($invalidAmountBody, hash_hmac('sha256', $invalidAmountBody, $secret))
+        );
+
+        $this->assertSame(400, $invalidAmount->getStatusCode());
+        $this->assertSame(
+            ['status' => 'error', 'message' => 'invalid amount'],
+            json_decode((string) $invalidAmount->getContent(), true)
+        );
+
+        $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(4000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
     }
 
     // ------------------------------------------------------------------
@@ -459,6 +698,71 @@ class GatewayCallbackTest extends TestCase
             'HTTP_X_CALLBACK_EVENT' => $event,
             'CONTENT_TYPE' => 'application/json',
         ], $rawBody);
+    }
+
+    /**
+     * Pasang secret HMAC GoPay khusus test (bukan nilai produksi) sebagai
+     * row website_config, lalu kembalikan nilainya untuk menghitung signature.
+     */
+    private function useGopayTestSecret(): string
+    {
+        $secret = 'zz-gopay-test-secret-'.bin2hex(random_bytes(8));
+        DB::table('website_config')->updateOrInsert(
+            ['name' => 'gopay_callback_secret'],
+            ['value' => $secret]
+        );
+
+        return $secret;
+    }
+
+    private function snapshotGopaySecret(): void
+    {
+        $row = DB::table('website_config')
+            ->where('name', 'gopay_callback_secret')
+            ->first(['value']);
+
+        $this->gopaySecretExisted = $row !== null;
+        $this->gopaySecretOriginal = $row !== null && $row->value !== null ? (string) $row->value : null;
+        $this->gopaySecretSnapshotReady = true;
+    }
+
+    private function restoreGopaySecret(): void
+    {
+        if (! $this->gopaySecretSnapshotReady) {
+            return;
+        }
+
+        if (! $this->gopaySecretExisted) {
+            DB::table('website_config')->where('name', 'gopay_callback_secret')->delete();
+
+            return;
+        }
+
+        DB::table('website_config')->updateOrInsert(
+            ['name' => 'gopay_callback_secret'],
+            ['value' => $this->gopaySecretOriginal]
+        );
+    }
+
+    /**
+     * Request callback GoPay: payload hanya di raw body JSON (tanpa
+     * parameter request) + header signature opsional.
+     */
+    private function gopayRequest(
+        string $rawBody,
+        ?string $signature = null,
+        string $signatureHeader = 'HTTP_X_CALLBACK_SIGNATURE'
+    ): Request {
+        $server = [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+        ];
+
+        if ($signature !== null) {
+            $server[$signatureHeader] = $signature;
+        }
+
+        return Request::create('/callback/gopay', 'POST', [], [], [], $server, $rawBody);
     }
 
     private function uniqueReference(string $prefix): string

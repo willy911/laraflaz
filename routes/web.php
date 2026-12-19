@@ -528,7 +528,13 @@ Route::post('/request/ticket/reply', [LegacyWriteAjaxController::class, 'ticketR
 
 // Callback gateway pembayaran (URL dibekukan dari CI lama; CSRF exception di bootstrap/app.php).
 Route::post('/callback/tripay', [GatewayCallbackController::class, 'tripay'])->name('callback.tripay');
-Route::post('/callback/gopay', [GatewayCallbackController::class, 'gopay'])->name('callback.gopay');
+// GoPay (server.js) nonaktif secara default: route tidak didaftarkan bila
+// flag false, sehingga POST /callback/gopay menghasilkan 404. Aktifkan hanya
+// bila server.js memang dipakai dan secret gopay_callback_secret sudah terisi
+// di website_config (dikelola lewat admin Website Config).
+if (config('flazpedia.gopay_callback_enabled', false)) {
+    Route::post('/callback/gopay', [GatewayCallbackController::class, 'gopay'])->name('callback.gopay');
+}
 Route::post('/paydisini/callback', [GatewayCallbackController::class, 'paydisiniCallback'])->name('paydisini.callback');
 Route::post('/notif/paydisini', [GatewayCallbackController::class, 'notifPaydisini'])->name('notif.paydisini');
 Route::post('/notif/flazpay', [GatewayCallbackController::class, 'notifFlazpay'])->name('notif.flazpay');

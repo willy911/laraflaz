@@ -29,8 +29,9 @@ use Throwable;
  *  - paydisini_api_key -> paydisini (hidden)
  *  - cekmutasi_token & borneo_gateway_token -> others (hidden)
  * Seluruh 74 key §4 terpetakan tepat satu kali, ditambah 3 key Cloudflare
- * Turnstile di seksi recaptcha, 6 key CDN, dan key operasional
- * last_orders_marquee_show di seksi others (total 84 key kanonis).
+ * Turnstile di seksi recaptcha, 6 key CDN, serta key operasional
+ * last_orders_marquee_show dan gopay_callback_secret di seksi others
+ * (total 85 key kanonis).
  *
  * Masking secret: daftar SECRET_KEYS tidak pernah dikirim nilainya ke
  * browser. Props hanya berisi '••••••••' bila terisi + filled=true.
@@ -65,6 +66,7 @@ class WebsiteConfigController extends Controller
         'turnstile_secret_key',
         'cekmutasi_token',
         'borneo_gateway_token',
+        'gopay_callback_secret',
         'waysender_api_key',
         'cdn_secret_access_key',
     ];
@@ -168,6 +170,7 @@ class WebsiteConfigController extends Controller
             'limit_order', 'kpi_target_order_monthly',
             'kpi_target_revenue_monthly', 'kpi_target_profit_monthly',
             'cekmutasi_token', 'borneo_gateway_token',
+            'gopay_callback_secret',
         ],
         'qrisneo' => [
             'qrisneo', 'qrisdana',
@@ -467,6 +470,12 @@ class WebsiteConfigController extends Controller
             'label' => 'Borneo Gateway Token',
             'type' => 'password',
             'hidden' => true,
+        ],
+        'gopay_callback_secret' => [
+            'label' => 'Secret Callback GoPay',
+            'type' => 'password',
+            'placeholder' => 'Secret Callback GoPay',
+            'help' => 'Secret HMAC-SHA256 raw body untuk POST /callback/gopay. Kosongkan untuk mempertahankan nilai lama.',
         ],
 
         // Qris

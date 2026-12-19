@@ -97,46 +97,107 @@ class GatewayCallbackController extends Controller
     }
 
     /**
-     * GoPay via server.js: payload JSON (fallback parameter request),
-     * deposit Pending pertama dengan amount persis yang diselesaikan.
+     * GoPay via server.js — callback wajib membawa signature HMAC-SHA256
+     * atas body mentah. Secret hanya dibaca dari website_config key
+     * 'gopay_callback_secret' (kosong/tidak ada = fail-closed 401 tanpa
+     * menyentuh DB). Payload hanya diambil dari body mentah yang
+     * ditandatangani (bukan query/parameter request), lalu deposit dicari
+     * berdasarkan identifier unik (reference/order_id/merchant_ref) dengan
+     * filter payment_gateway 'gopay' — tidak pernah lookup hanya dari amount.
      * Tanpa notifikasi eksternal (CI mengirimnya sesudah sukses).
      */
     public function gopay(Request $request): JsonResponse
     {
         $rawBody = $this->rawBody($request);
-        $payload = $this->payloadFromRequest($request, $rawBody);
 
+        $secret = $this->websiteConfig('gopay_callback_secret');
+
+        if ($secret === null || (string) $secret === '') {
+            return $this->gopayInvalidSignature();
+        }
+
+        $providedSignature = $this->gopaySignatureHeader($request);
+
+        if ($providedSignature === null) {
+            return $this->gopayInvalidSignature();
+        }
+
+        $providedSignature = trim($providedSignature);
+
+        if (stripos($providedSignature, 'sha256=') === 0) {
+            $providedSignature = trim(substr($providedSignature, 7));
+        }
+
+        $expectedSignature = hash_hmac('sha256', $rawBody, (string) $secret);
+
+        if (! hash_equals($expectedSignature, strtolower($providedSignature))) {
+            return $this->gopayInvalidSignature();
+        }
+
+        $payload = $this->gopayPayload($rawBody);
+
+        if ($payload === []) {
+            return response()->json(['status' => 'error', 'message' => 'invalid payload'], 400);
+        }
+
+        $identifiers = [];
+
+        foreach (['reference', 'order_id', 'merchant_ref'] as $field) {
+            $value = $payload[$field] ?? null;
+
+            if (is_scalar($value) && ! is_bool($value)) {
+                $trimmed = trim((string) $value);
+
+                if ($trimmed !== '') {
+                    $identifiers[] = $trimmed;
+                }
+            }
+        }
+
+        $identifiers = array_values(array_unique($identifiers));
+
+        if ($identifiers === []) {
+            return response()->json(['status' => 'error', 'message' => 'reference missing'], 400);
+        }
+
+        $expectedAmount = null;
         $amountRaw = $payload['amount'] ?? null;
         $amountFormatted = $payload['amount_formatted'] ?? ($payload['amount_formated'] ?? null);
 
-        if ($amountRaw === null && $amountFormatted === null) {
-            return response()->json(['status' => 'error', 'message' => 'amount missing'], 400);
-        }
+        if ($amountRaw !== null) {
+            if (! is_scalar($amountRaw) || is_bool($amountRaw)
+                || ! is_numeric(trim((string) $amountRaw))) {
+                return response()->json(['status' => 'error', 'message' => 'invalid amount'], 400);
+            }
 
-        if ($amountRaw === null && $amountFormatted !== null) {
+            $expectedAmount = (float) trim((string) $amountRaw);
+        } elseif ($amountFormatted !== null) {
+            if (! is_scalar($amountFormatted) || is_bool($amountFormatted)) {
+                return response()->json(['status' => 'error', 'message' => 'invalid amount'], 400);
+            }
+
             // Normalisasi formatted string: digit saja (ala CI).
-            $amountRaw = is_scalar($amountFormatted)
-                ? preg_replace('/[^0-9]/', '', (string) $amountFormatted)
-                : null;
+            $digits = preg_replace('/[^0-9]/', '', (string) $amountFormatted);
+
+            if (! is_string($digits) || $digits === '') {
+                return response()->json(['status' => 'error', 'message' => 'invalid amount'], 400);
+            }
+
+            $expectedAmount = (float) $digits;
         }
 
-        if ($amountRaw === null || is_array($amountRaw) || is_object($amountRaw)) {
+        if ($expectedAmount !== null && $expectedAmount <= 0) {
             return response()->json(['status' => 'error', 'message' => 'invalid amount'], 400);
         }
 
-        $amountInt = (int) $amountRaw;
-
-        if ($amountInt <= 0) {
-            return response()->json(['status' => 'error', 'message' => 'invalid amount'], 400);
-        }
-
-        $deposit = $this->completion()->completePendingByAmount(
-            $amountInt,
+        $deposit = $this->completion()->completePendingGopayByReferences(
+            $identifiers,
+            $expectedAmount,
             $rawBody !== '' ? $rawBody : json_encode($payload)
         );
 
         if (! $deposit) {
-            return response()->json(['status' => 'error', 'message' => 'Deposit not found for amount'], 404);
+            return response()->json(['status' => 'error', 'message' => 'Deposit not found'], 404);
         }
 
         return response()->json([
@@ -366,6 +427,61 @@ class GatewayCallbackController extends Controller
         }
 
         return $this->websiteConfigCache[$name];
+    }
+
+    private function gopayInvalidSignature(): JsonResponse
+    {
+        return response()->json(['status' => 'error', 'message' => 'Invalid signature'], 401);
+    }
+
+    /**
+     * Header signature GoPay yang pertama non-kosong (setelah trim).
+     */
+    private function gopaySignatureHeader(Request $request): ?string
+    {
+        foreach (['X-Callback-Signature', 'X-Gopay-Signature', 'X-Signature'] as $header) {
+            $value = $request->header($header);
+
+            if (is_string($value)) {
+                $value = trim($value);
+
+                if ($value !== '') {
+                    return $value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Payload GoPay hanya dari body mentah yang sudah ditandatangani:
+     * JSON object/array, atau form-urlencoded via parse_str. Query string
+     * dan parameter request lain sengaja tidak dibaca.
+     *
+     * @return array<string, mixed>
+     */
+    private function gopayPayload(string $rawBody): array
+    {
+        if ($rawBody === '') {
+            return [];
+        }
+
+        $decoded = json_decode($rawBody, true);
+
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        // JSON valid tapi bukan object/array (skalar/null) bukan payload sah.
+        if (json_last_error() === JSON_ERROR_NONE) {
+            return [];
+        }
+
+        $form = [];
+        parse_str($rawBody, $form);
+
+        return is_array($form) ? $form : [];
     }
 
     private function rawBody(Request $request): string
