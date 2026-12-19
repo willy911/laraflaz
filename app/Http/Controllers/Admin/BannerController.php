@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Banner;
 use App\Services\Media\ImageUploadService;
@@ -27,14 +28,20 @@ use Inertia\Response as InertiaResponse;
  */
 class BannerController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/banner';
 
     private const UPLOAD_PATH = 'images/uploads/banner';
 
     public function __construct(private readonly ImageUploadService $imageUpload) {}
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
 
         $banners = Banner::query()
@@ -52,13 +59,21 @@ class BannerController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/banners/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'url' => ['required', 'string'],
             'image' => ['required', 'image', 'mimes:jpeg,jpg,png,gif,svg,webp', 'max:10240'],
@@ -76,8 +91,12 @@ class BannerController extends Controller
             ->with('responseSuccess', "Data #{$banner->id} berhasil ditambahkan.");
     }
 
-    public function edit($id): InertiaResponse
+    public function edit($id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $banner = Banner::query()->findOrFail($id);
 
         return Inertia::render('admin/banners/Edit', [
@@ -87,6 +106,10 @@ class BannerController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $banner = Banner::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -110,6 +133,10 @@ class BannerController extends Controller
 
     public function destroy($id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $banner = Banner::query()->findOrFail($id);
 
         $banner->delete();

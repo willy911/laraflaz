@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,8 @@ use Inertia\Response as InertiaResponse;
  */
 class SmsGatewayController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/sms-gateways';
 
     /** Placeholder untuk secret yang terisi (bukan nilai asli). */
@@ -62,6 +65,10 @@ class SmsGatewayController extends Controller
 
     public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         if (! $this->tableExists()) {
             return $this->unavailable();
         }
@@ -94,6 +101,10 @@ class SmsGatewayController extends Controller
 
     public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         if (! $this->tableExists()) {
             return $this->unavailable();
         }
@@ -106,6 +117,10 @@ class SmsGatewayController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         if (! $this->tableExists()) {
             return $this->unavailable();
         }
@@ -120,6 +135,10 @@ class SmsGatewayController extends Controller
 
     public function edit(int $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         if (! $this->tableExists()) {
             return $this->unavailable();
         }
@@ -136,6 +155,10 @@ class SmsGatewayController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         if (! $this->tableExists()) {
             return $this->unavailable();
         }
@@ -156,6 +179,10 @@ class SmsGatewayController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         if (! $this->tableExists()) {
             return $this->unavailable();
         }

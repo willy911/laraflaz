@@ -233,6 +233,8 @@ class AdminOrdersDepositsTicketsTest extends TestCase
 
     public function test_balance_log_index_filters_by_disposable_user(): void
     {
+        $this->actingAs($this->admin, 'admin');
+
         $logId = (int) DB::table('log_balance_usage')->insertGetId([
             'user_id' => $this->userId,
             'type' => 'plus',

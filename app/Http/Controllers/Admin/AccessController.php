@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,35 +30,61 @@ use Illuminate\Http\Request;
  */
 class AccessController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/access';
 
     public function index(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         return $this->unavailable();
     }
 
     public function create(): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return $this->unavailable();
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         return $this->unavailable();
     }
 
     public function edit(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return $this->unavailable();
     }
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         return $this->unavailable();
     }
 
     public function destroy(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return $this->unavailable();
     }
 

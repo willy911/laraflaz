@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\DepositMethod;
 use App\Models\DepositMethodeParam;
@@ -30,6 +31,8 @@ use Inertia\Response as InertiaResponse;
  */
 class DepositMethodController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const TYPES = ['auto', 'manual', 'direct'];
 
     private const CATEGORIES = ['bank', 'emoney', 'pulsa', 'va', 'qris', 'mart', 'usd'];
@@ -46,8 +49,12 @@ class DepositMethodController extends Controller
 
     public function __construct(private readonly ImageUploadService $imageUpload) {}
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', '');
         $type = (string) $request->query('type', '');
@@ -75,8 +82,12 @@ class DepositMethodController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/deposit-methods/Create', [
             'options' => $this->options(),
         ]);
@@ -84,6 +95,10 @@ class DepositMethodController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $this->validateMethod($request);
 
         $image = $this->storeImage($request);
@@ -113,8 +128,12 @@ class DepositMethodController extends Controller
             ->with('responseSuccess', 'Data berhasil ditambahkan.');
     }
 
-    public function edit(Request $request, $id): InertiaResponse
+    public function edit(Request $request, $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $method = DepositMethod::query()->findOrFail($id);
 
         $params = DepositMethodeParam::query()
@@ -137,6 +156,10 @@ class DepositMethodController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $method = DepositMethod::query()->findOrFail($id);
 
         $validated = $this->validateMethod($request, (int) $method->id);
@@ -176,6 +199,10 @@ class DepositMethodController extends Controller
 
     public function destroy(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $method = DepositMethod::query()->findOrFail($id);
 
         DB::transaction(function () use ($method) {
@@ -189,6 +216,10 @@ class DepositMethodController extends Controller
 
     public function toggleStatus(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $method = DepositMethod::query()->findOrFail($id);
 
         if ($request->has('status')) {

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Admin\DirectDepositController;
+use App\Models\Admin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,13 +19,16 @@ use Tests\TestCase;
  *
  * WAJIB DB_DATABASE=fp_test_dev pada proses: test SKIP bila bukan, dan
  * MENGASSERT nama database terpilih sebelum menulis apa pun. Semua data
- * disposable berawalan zz_direct_dep_ / "ZZ Direct Deposit Test" dibersihkan
- * di setUp dan tearDown. Nilai website_config.bonus_refferal (bisa null)
+ * disposable berawalan zz_direct_dep_ / "ZZ Direct Deposit Test" (termasuk
+ * admin owner `zz_direct_dep_owner`) dibersihkan di setUp dan tearDown.
+ * Nilai website_config.bonus_refferal (bisa null)
  * di-snapshot di setUp dan dipulihkan di tearDown.
  */
 class AdminDirectDepositTest extends TestCase
 {
     private const USER_PREFIX = 'zz_direct_dep_';
+
+    private const ADMIN_USERNAME = 'zz_direct_dep_owner';
 
     private const METHOD_PREFIX = 'ZZ Direct Deposit Test';
 
@@ -35,6 +39,8 @@ class AdminDirectDepositTest extends TestCase
     private bool $bonusConfigRowExisted = false;
 
     private ?string $bonusConfigOriginalValue = null;
+
+    private ?Admin $owner = null;
 
     protected function setUp(): void
     {
@@ -54,6 +60,9 @@ class AdminDirectDepositTest extends TestCase
         }
 
         $this->cleanupDisposableData();
+
+        $this->owner = $this->makeOwnerAdmin();
+        $this->actingAs($this->owner, 'admin');
 
         $row = DB::table('website_config')->where('name', 'bonus_refferal')->first();
         $this->bonusConfigRowExisted = $row !== null;
@@ -330,6 +339,18 @@ class AdminDirectDepositTest extends TestCase
         }
     }
 
+    private function makeOwnerAdmin(): Admin
+    {
+        DB::table('admin')->insert([
+            'username' => self::ADMIN_USERNAME,
+            'password' => Hash::make(self::PASSWORD),
+            'full_name' => 'ZZ Direct Deposit Test Owner',
+            'level' => 'owner',
+        ]);
+
+        return Admin::query()->where('username', self::ADMIN_USERNAME)->firstOrFail();
+    }
+
     private function makeUser(string $username, float $balance): int
     {
         $now = now()->format('Y-m-d H:i:s');
@@ -466,5 +487,7 @@ class AdminDirectDepositTest extends TestCase
         if ($methodIds->isNotEmpty()) {
             DB::table('deposit_method')->whereIn('id', $methodIds)->delete();
         }
+
+        DB::table('admin')->where('username', self::ADMIN_USERNAME)->delete();
     }
 }

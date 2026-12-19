@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\ApiProvider;
 use App\Models\Service;
@@ -35,6 +36,8 @@ use Inertia\Response as InertiaResponse;
  */
 class ServiceController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/service';
 
     /**
@@ -44,8 +47,12 @@ class ServiceController extends Controller
 
     private const DEFAULT_ROWS = 15;
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
         $categoryId = $request->input('category_id', $request->input('service_category_id'));
         $status = $request->input('status');
@@ -114,6 +121,10 @@ class ServiceController extends Controller
 
     public function show(Request $request, int $id): JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $service = $this->serviceQuery()
             ->where('service.id', $id)
             ->firstOrFail();
@@ -138,8 +149,12 @@ class ServiceController extends Controller
         return redirect()->to(self::INDEX_URL.'?detail='.$id);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/services/Create', [
             'categories' => $this->categoryOptions(),
             'providers' => $this->providerOptions(),
@@ -148,6 +163,10 @@ class ServiceController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $this->normalizeCategoryInput($request);
         $validated = $this->validateService($request);
 
@@ -159,6 +178,10 @@ class ServiceController extends Controller
 
     public function edit(Request $request, int $id): JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $service = Service::query()->findOrFail($id);
         $data = $service->toArray();
         // Harga dasar form (CI): price tersimpan sudah termasuk profit.
@@ -177,6 +200,10 @@ class ServiceController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $this->normalizeCategoryInput($request);
         $service = Service::query()->findOrFail($id);
         $validated = $this->validateService($request, $service);
@@ -189,6 +216,10 @@ class ServiceController extends Controller
 
     public function destroy(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $service = Service::query()->findOrFail($id);
 
         DB::transaction(function () use ($service): void {
@@ -211,6 +242,10 @@ class ServiceController extends Controller
 
     public function toggleStatus(Request $request, int $id): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $service = Service::query()->findOrFail($id);
 
         if ($request->filled('status') && in_array((string) $request->input('status'), ['0', '1'], true)) {
@@ -251,6 +286,10 @@ class ServiceController extends Controller
      */
     public function bulkAction(Request $request): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'action' => ['required', 'string', Rule::in(['disable', 'activate', 'delete'])],
             'ids' => ['required', 'array', 'min:1', 'max:500'],

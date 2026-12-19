@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\ApiProvider;
 use Illuminate\Http\JsonResponse;
@@ -44,6 +45,8 @@ use Throwable;
  */
 class ApiProviderController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** Placeholder untuk secret provider yang terisi (bukan nilai asli). */
     private const MASK = '••••••••';
 
@@ -107,8 +110,12 @@ class ApiProviderController extends Controller
     /** @var list<string> */
     private const PARAM_TARGETS = ['api_key', 'secret_key', 'api_id'];
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
         $status = $request->input('status');
 
@@ -137,8 +144,12 @@ class ApiProviderController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/providers/form', [
             'provider' => null,
             'endpoints' => $this->defaultEndpoints(),
@@ -147,6 +158,10 @@ class ApiProviderController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate($this->rules());
 
         $currency = $validated['currency'] ?? 'idr';
@@ -205,8 +220,12 @@ class ApiProviderController extends Controller
             ->with('responseSuccess', 'Data #'.$provider->id.' berhasil ditambahkan.');
     }
 
-    public function show(int $id, ?Request $request = null): InertiaResponse|JsonResponse
+    public function show(int $id, ?Request $request = null): InertiaResponse|JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $provider = ApiProvider::query()->findOrFail($id);
 
         $profileConfig = null;
@@ -235,8 +254,12 @@ class ApiProviderController extends Controller
         return Inertia::render('admin/providers/show', $data);
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $provider = ApiProvider::query()->findOrFail($id);
 
         return Inertia::render('admin/providers/form', [
@@ -260,6 +283,10 @@ class ApiProviderController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $provider = ApiProvider::query()->findOrFail($id);
 
         $validated = $request->validate($this->rules($id));
@@ -347,6 +374,10 @@ class ApiProviderController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $provider = ApiProvider::query()->findOrFail($id);
 
         DB::transaction(function () use ($id, $provider): void {
@@ -375,6 +406,10 @@ class ApiProviderController extends Controller
      */
     public function toggleStatus(int $id, mixed $status = null): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $provider = ApiProvider::query()->findOrFail($id);
 
         if ($status !== null) {
@@ -411,6 +446,10 @@ class ApiProviderController extends Controller
      */
     public function profile(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $provider = ApiProvider::query()->findOrFail($id);
 
         if ((int) ($provider->status ?? 1) === 0) {

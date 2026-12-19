@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Info;
 use Illuminate\Http\RedirectResponse;
@@ -23,12 +24,18 @@ use Inertia\Response as InertiaResponse;
  */
 class InfoController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/info';
 
     private const CATEGORIES = ['info', 'service', 'maintenance', 'update'];
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
         $category = (string) $request->query('category', '');
 
@@ -50,8 +57,12 @@ class InfoController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/infos/Create', [
             'options' => $this->options(),
         ]);
@@ -59,6 +70,10 @@ class InfoController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $this->validateInfo($request);
 
         $info = DB::transaction(function () use ($validated): Info {
@@ -79,8 +94,12 @@ class InfoController extends Controller
             ->with('responseSuccess', "Data #{$info->id} berhasil ditambahkan.");
     }
 
-    public function edit($id): InertiaResponse
+    public function edit($id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $info = Info::query()->findOrFail($id);
 
         return Inertia::render('admin/infos/Edit', [
@@ -91,6 +110,10 @@ class InfoController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $info = Info::query()->findOrFail($id);
 
         $validated = $this->validateInfo($request);
@@ -112,6 +135,10 @@ class InfoController extends Controller
 
     public function destroy($id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $info = Info::query()->findOrFail($id);
 
         $info->delete();

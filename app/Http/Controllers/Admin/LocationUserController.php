@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,10 +33,16 @@ use Inertia\Response as InertiaResponse;
  */
 class LocationUserController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/location-users';
 
     public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         if (! Schema::hasTable('location')) {
             return redirect()->back(fallback: self::INDEX_URL)
                 ->with('responseError', 'Modul belum tersedia');

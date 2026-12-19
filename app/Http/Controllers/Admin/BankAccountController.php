@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
 use Illuminate\Http\RedirectResponse;
@@ -63,6 +64,8 @@ use Throwable;
  */
 class BankAccountController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/bank-accounts';
 
     /** Placeholder untuk secret yang terisi (bukan nilai asli). */
@@ -77,8 +80,12 @@ class BankAccountController extends Controller
     /** @var list<string> */
     private const CEKMUTASI_PROVIDERS = ['bca', 'bri', 'mandiri', 'bni', 'mandiri_online', 'btpn_jenius'];
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
 
         $accounts = BankAccount::query()
@@ -127,8 +134,12 @@ class BankAccountController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/bank-accounts/Create', [
             'bankAccount' => null,
         ]);
@@ -136,6 +147,10 @@ class BankAccountController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $this->validateAccount($request);
 
         $account = BankAccount::create($this->buildPayload($validated, null));
@@ -144,8 +159,12 @@ class BankAccountController extends Controller
             ->with('responseSuccess', "Data #{$account->id} berhasil ditambahkan.");
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $account = BankAccount::query()->findOrFail($id);
 
         return Inertia::render('admin/bank-accounts/Edit', [
@@ -155,6 +174,10 @@ class BankAccountController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $account = BankAccount::query()->findOrFail($id);
         $validated = $this->validateAccount($request, $account);
 
@@ -166,6 +189,10 @@ class BankAccountController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $account = BankAccount::query()->findOrFail($id);
         $account->delete();
 
@@ -179,6 +206,10 @@ class BankAccountController extends Controller
      */
     public function borneoGateway(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $token = $this->stringInput($request, 'borneo_gateway_token');
 
         if ($token !== '' && $token !== self::MASK) {
@@ -214,6 +245,10 @@ class BankAccountController extends Controller
      */
     public function cekMutasi(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $token = $this->stringInput($request, 'cekmutasi_token');
 
         if ($token === '') {
@@ -253,6 +288,10 @@ class BankAccountController extends Controller
      */
     public function gopay(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $token = (string) (BankAccount::query()->where('name', 'gopay')->first()?->access_token ?? '');
 
         if ($token === '') {
@@ -288,6 +327,10 @@ class BankAccountController extends Controller
      */
     public function ovo(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $token = (string) (BankAccount::query()->where('name', 'ovo')->first()?->access_token ?? '');
 
         if ($token === '') {
@@ -320,6 +363,10 @@ class BankAccountController extends Controller
      */
     public function bca(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         return back()->with('responseError', 'Aksi BCA belum diimplementasikan pada porting ini.');
     }
 

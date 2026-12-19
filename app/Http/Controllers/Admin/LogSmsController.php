@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\LogSms;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -36,10 +38,16 @@ use Inertia\Response as InertiaResponse;
  */
 class LogSmsController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const MASK = '••••••';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
         $operator = trim((string) $request->query('operator', ''));
         $status = (string) $request->query('status', '');

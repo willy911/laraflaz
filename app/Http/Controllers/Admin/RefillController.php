@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\RefillList;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,8 @@ use Inertia\Response as InertiaResponse;
  */
 class RefillController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** Daftar status persis CI Refill::status(). */
     public const STATUSES = ['Pending', 'In progress', 'Processing', 'Success', 'Error', 'Partial'];
 
@@ -54,8 +57,12 @@ class RefillController extends Controller
 
     private const INDEX_PATH = '/admin/refill';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $status = (string) $request->query('status', '');
         $userId = trim((string) $request->query('user_id', ''));
         $apiId = trim((string) $request->query('api_id', ''));
@@ -115,8 +122,12 @@ class RefillController extends Controller
         ]);
     }
 
-    public function show(Request $request, $id): InertiaResponse|JsonResponse
+    public function show(Request $request, $id): InertiaResponse|JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $refill = RefillList::query()
             ->leftJoin('user as u', 'u.id', '=', 'refill_list.user_id')
             ->leftJoin('api as a', 'a.id', '=', 'refill_list.api_id')
@@ -148,6 +159,10 @@ class RefillController extends Controller
      */
     public function updateStatus(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $refill = RefillList::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -168,6 +183,10 @@ class RefillController extends Controller
 
     public function destroy(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $refill = RefillList::query()->findOrFail($id);
         $refill->delete();
 
@@ -182,6 +201,10 @@ class RefillController extends Controller
      */
     public function filter(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $params = [];
 
         $apiId = trim((string) $request->input('api_id', $request->input('api', '')));

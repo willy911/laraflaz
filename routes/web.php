@@ -221,24 +221,25 @@ Route::prefix('admin')->name('admin.')->group(function () {
     */
 
     Route::middleware('auth:admin')->group(function () {
-        // Users (CI admin/User)
-        Route::get('/user', [AdminUserController::class, 'index'])->name('user.index');
-        Route::get('/user/create', [AdminUserController::class, 'create'])->name('user.create');
-        Route::post('/user', [AdminUserController::class, 'store'])->name('user.store');
-        Route::get('/user/{id}', [AdminUserController::class, 'show'])->whereNumber('id')->name('user.show');
-        Route::get('/user/{id}/edit', [AdminUserController::class, 'edit'])->whereNumber('id')->name('user.edit');
-        Route::match(['put', 'patch'], '/user/{id}', [AdminUserController::class, 'update'])->whereNumber('id')->name('user.update');
-        Route::delete('/user/{id}', [AdminUserController::class, 'destroy'])->whereNumber('id')->name('user.destroy');
-        Route::post('/user/{id}/status', [AdminUserController::class, 'toggleStatus'])->whereNumber('id')->name('user.status');
-        Route::post('/user/{id}/verif', [AdminUserController::class, 'toggleVerif'])->whereNumber('id')->name('user.verif');
-        Route::post('/user/{id}/generate-api-key', [AdminUserController::class, 'generateApiKey'])->whereNumber('id')->name('user.generate-api-key');
-
-        // Hall of Fame admin (CI admin/User::hof) — owner-only ditegakkan controller.
-        Route::get('/hall-of-fame', [AdminHallOfFameController::class, 'index'])->name('hall-of-fame.index');
-        Route::get('/user/hof', [AdminHallOfFameController::class, 'index'])->name('user.hof');
-
-        // Admin accounts (CI admin/Admin) — owner-only.
+        // Users, Hall of Fame, dan akun admin — owner-only (legacy CI).
         Route::middleware('admin.owner')->group(function () {
+            // Users (CI admin/User)
+            Route::get('/user', [AdminUserController::class, 'index'])->name('user.index');
+            Route::get('/user/create', [AdminUserController::class, 'create'])->name('user.create');
+            Route::post('/user', [AdminUserController::class, 'store'])->name('user.store');
+            Route::get('/user/{id}', [AdminUserController::class, 'show'])->whereNumber('id')->name('user.show');
+            Route::get('/user/{id}/edit', [AdminUserController::class, 'edit'])->whereNumber('id')->name('user.edit');
+            Route::match(['put', 'patch'], '/user/{id}', [AdminUserController::class, 'update'])->whereNumber('id')->name('user.update');
+            Route::delete('/user/{id}', [AdminUserController::class, 'destroy'])->whereNumber('id')->name('user.destroy');
+            Route::post('/user/{id}/status', [AdminUserController::class, 'toggleStatus'])->whereNumber('id')->name('user.status');
+            Route::post('/user/{id}/verif', [AdminUserController::class, 'toggleVerif'])->whereNumber('id')->name('user.verif');
+            Route::post('/user/{id}/generate-api-key', [AdminUserController::class, 'generateApiKey'])->whereNumber('id')->name('user.generate-api-key');
+
+            // Hall of Fame admin (CI admin/User::hof).
+            Route::get('/hall-of-fame', [AdminHallOfFameController::class, 'index'])->name('hall-of-fame.index');
+            Route::get('/user/hof', [AdminHallOfFameController::class, 'index'])->name('user.hof');
+
+            // Admin accounts (CI admin/Admin).
             Route::get('/admin', [AdminAccountController::class, 'index'])->name('admin.index');
             Route::get('/admin/create', [AdminAccountController::class, 'create'])->name('admin.create');
             Route::post('/admin', [AdminAccountController::class, 'store'])->name('admin.store');
@@ -247,59 +248,70 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::delete('/admin/{id}', [AdminAccountController::class, 'destroy'])->whereNumber('id')->name('admin.destroy');
         });
 
-        // Services (CI admin/Service)
-        Route::get('/service', [AdminServiceController::class, 'index'])->name('service.index');
-        Route::get('/service/create', [AdminServiceController::class, 'create'])->name('service.create');
-        Route::post('/service', [AdminServiceController::class, 'store'])->name('service.store');
-        Route::get('/service/{id}', [AdminServiceController::class, 'show'])->whereNumber('id')->name('service.show');
-        Route::get('/service/{id}/edit', [AdminServiceController::class, 'edit'])->whereNumber('id')->name('service.edit');
-        Route::match(['put', 'patch'], '/service/{id}', [AdminServiceController::class, 'update'])->whereNumber('id')->name('service.update');
-        Route::delete('/service/{id}', [AdminServiceController::class, 'destroy'])->whereNumber('id')->name('service.destroy');
-        Route::post('/service/{id}/status', [AdminServiceController::class, 'toggleStatus'])->whereNumber('id')->name('service.status');
-        Route::post('/service/bulk', [AdminServiceController::class, 'bulkAction'])->name('service.bulk');
+        // Services & kategori layanan — owner-only (legacy CI).
+        Route::middleware('admin.owner')->group(function () {
+            // Services (CI admin/Service)
+            Route::get('/service', [AdminServiceController::class, 'index'])->name('service.index');
+            Route::get('/service/create', [AdminServiceController::class, 'create'])->name('service.create');
+            Route::post('/service', [AdminServiceController::class, 'store'])->name('service.store');
+            Route::get('/service/{id}', [AdminServiceController::class, 'show'])->whereNumber('id')->name('service.show');
+            Route::get('/service/{id}/edit', [AdminServiceController::class, 'edit'])->whereNumber('id')->name('service.edit');
+            Route::match(['put', 'patch'], '/service/{id}', [AdminServiceController::class, 'update'])->whereNumber('id')->name('service.update');
+            Route::delete('/service/{id}', [AdminServiceController::class, 'destroy'])->whereNumber('id')->name('service.destroy');
+            Route::post('/service/{id}/status', [AdminServiceController::class, 'toggleStatus'])->whereNumber('id')->name('service.status');
+            Route::post('/service/bulk', [AdminServiceController::class, 'bulkAction'])->name('service.bulk');
 
-        // Service categories (CI admin/Service_category)
-        Route::get('/service-category', [AdminServiceCategoryController::class, 'index'])->name('service-category.index');
-        Route::get('/service-category/get-data', [AdminServiceCategoryController::class, 'getData'])->name('service-category.get-data');
-        Route::get('/service-category/create', [AdminServiceCategoryController::class, 'create'])->name('service-category.create');
-        Route::post('/service-category', [AdminServiceCategoryController::class, 'store'])->name('service-category.store');
-        Route::get('/service-category/{id}/edit', [AdminServiceCategoryController::class, 'edit'])->whereNumber('id')->name('service-category.edit');
-        Route::match(['put', 'patch'], '/service-category/{id}', [AdminServiceCategoryController::class, 'update'])->whereNumber('id')->name('service-category.update');
-        Route::delete('/service-category/{id}', [AdminServiceCategoryController::class, 'destroy'])->whereNumber('id')->name('service-category.destroy');
-        Route::post('/service-category/bulk-delete', [AdminServiceCategoryController::class, 'bulkDestroy'])->name('service-category.bulk-delete');
-        Route::post('/service-category/reorder', [AdminServiceCategoryController::class, 'reorder'])->name('service-category.reorder');
+            // Service categories (CI admin/Service_category)
+            Route::get('/service-category', [AdminServiceCategoryController::class, 'index'])->name('service-category.index');
+            Route::get('/service-category/get-data', [AdminServiceCategoryController::class, 'getData'])->name('service-category.get-data');
+            Route::get('/service-category/create', [AdminServiceCategoryController::class, 'create'])->name('service-category.create');
+            Route::post('/service-category', [AdminServiceCategoryController::class, 'store'])->name('service-category.store');
+            Route::get('/service-category/{id}/edit', [AdminServiceCategoryController::class, 'edit'])->whereNumber('id')->name('service-category.edit');
+            Route::match(['put', 'patch'], '/service-category/{id}', [AdminServiceCategoryController::class, 'update'])->whereNumber('id')->name('service-category.update');
+            Route::delete('/service-category/{id}', [AdminServiceCategoryController::class, 'destroy'])->whereNumber('id')->name('service-category.destroy');
+            Route::post('/service-category/bulk-delete', [AdminServiceCategoryController::class, 'bulkDestroy'])->name('service-category.bulk-delete');
+            Route::post('/service-category/reorder', [AdminServiceCategoryController::class, 'reorder'])->name('service-category.reorder');
+        });
 
-        // Orders (CI admin/Order)
+        // Orders (CI admin/Order): index/detail boleh non-owner, aksi lain owner-only.
         Route::get('/order', [AdminOrderController::class, 'index'])->name('order.index');
-        Route::get('/order/report', [AdminOrderReportController::class, 'index'])->name('order.report');
-        Route::match(['get', 'post'], '/order/mass-edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit');
-        Route::match(['get', 'post'], '/order/mass_edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit.legacy');
-        Route::post('/order/bulk-update', [AdminOrderController::class, 'bulkUpdate'])->name('order.bulk-update');
+        Route::middleware('admin.owner')->group(function () {
+            Route::get('/order/report', [AdminOrderReportController::class, 'index'])->name('order.report');
+            Route::match(['get', 'post'], '/order/mass-edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit');
+            Route::match(['get', 'post'], '/order/mass_edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit.legacy');
+            Route::post('/order/bulk-update', [AdminOrderController::class, 'bulkUpdate'])->name('order.bulk-update');
+        });
         Route::get('/order/{id}', [AdminOrderController::class, 'show'])->whereNumber('id')->name('order.show');
-        Route::post('/order/{id}/status', [AdminOrderController::class, 'updateStatus'])->whereNumber('id')->name('order.status');
-        Route::post('/order/{id}/force-refill', [AdminOrderController::class, 'forceRefill'])->whereNumber('id')->name('order.force-refill');
-        Route::post('/order/{id}/force-cancel', [AdminOrderController::class, 'forceCancel'])->whereNumber('id')->name('order.force-cancel');
-        Route::delete('/order/{id}', [AdminOrderController::class, 'destroy'])->whereNumber('id')->name('order.destroy');
+        Route::middleware('admin.owner')->group(function () {
+            Route::post('/order/{id}/status', [AdminOrderController::class, 'updateStatus'])->whereNumber('id')->name('order.status');
+            Route::post('/order/{id}/force-refill', [AdminOrderController::class, 'forceRefill'])->whereNumber('id')->name('order.force-refill');
+            Route::post('/order/{id}/force-cancel', [AdminOrderController::class, 'forceCancel'])->whereNumber('id')->name('order.force-cancel');
+            Route::delete('/order/{id}', [AdminOrderController::class, 'destroy'])->whereNumber('id')->name('order.destroy');
+        });
 
-        // Deposits (CI admin/Deposit)
-        Route::get('/deposit', [AdminDepositController::class, 'index'])->name('deposit.index');
+        // Laporan deposit tetap boleh non-owner (perilaku legacy yang dipertahankan test).
         Route::get('/deposit/report', [AdminDepositReportController::class, 'index'])->name('deposit.report');
-        Route::get('/deposit/direct', [AdminDirectDepositController::class, 'index'])->name('deposit.direct');
-        Route::post('/deposit/direct', [AdminDirectDepositController::class, 'store'])->name('deposit.direct.store');
-        Route::get('/deposit/{id}', [AdminDepositController::class, 'show'])->whereNumber('id')->name('deposit.show');
-        Route::post('/deposit/{id}/confirm', [AdminDepositController::class, 'confirm'])->whereNumber('id')->name('deposit.confirm');
-        Route::post('/deposit/{id}/status', [AdminDepositController::class, 'updateStatus'])->whereNumber('id')->name('deposit.status');
-        Route::delete('/deposit/{id}', [AdminDepositController::class, 'destroy'])->whereNumber('id')->name('deposit.destroy');
 
-        // Deposit methods (CI admin/Deposit_method)
-        Route::get('/deposit-method', [AdminDepositMethodController::class, 'index'])->name('deposit-method.index');
-        Route::get('/deposit-method/create', [AdminDepositMethodController::class, 'create'])->name('deposit-method.create');
-        Route::post('/deposit-method', [AdminDepositMethodController::class, 'store'])->name('deposit-method.store');
-        Route::get('/deposit-method/{id}/edit', [AdminDepositMethodController::class, 'edit'])->whereNumber('id')->name('deposit-method.edit');
-        // Edit.jsx mengirim POST (bukan PUT) karena form membawa file; terima keduanya.
-        Route::match(['post', 'put', 'patch'], '/deposit-method/{id}', [AdminDepositMethodController::class, 'update'])->whereNumber('id')->name('deposit-method.update');
-        Route::delete('/deposit-method/{id}', [AdminDepositMethodController::class, 'destroy'])->whereNumber('id')->name('deposit-method.destroy');
-        Route::post('/deposit-method/{id}/toggle-status', [AdminDepositMethodController::class, 'toggleStatus'])->whereNumber('id')->name('deposit-method.toggle-status');
+        // Deposits & deposit methods — owner-only (legacy CI).
+        Route::middleware('admin.owner')->group(function () {
+            Route::get('/deposit', [AdminDepositController::class, 'index'])->name('deposit.index');
+            Route::get('/deposit/direct', [AdminDirectDepositController::class, 'index'])->name('deposit.direct');
+            Route::post('/deposit/direct', [AdminDirectDepositController::class, 'store'])->name('deposit.direct.store');
+            Route::get('/deposit/{id}', [AdminDepositController::class, 'show'])->whereNumber('id')->name('deposit.show');
+            Route::post('/deposit/{id}/confirm', [AdminDepositController::class, 'confirm'])->whereNumber('id')->name('deposit.confirm');
+            Route::post('/deposit/{id}/status', [AdminDepositController::class, 'updateStatus'])->whereNumber('id')->name('deposit.status');
+            Route::delete('/deposit/{id}', [AdminDepositController::class, 'destroy'])->whereNumber('id')->name('deposit.destroy');
+
+            // Deposit methods (CI admin/Deposit_method)
+            Route::get('/deposit-method', [AdminDepositMethodController::class, 'index'])->name('deposit-method.index');
+            Route::get('/deposit-method/create', [AdminDepositMethodController::class, 'create'])->name('deposit-method.create');
+            Route::post('/deposit-method', [AdminDepositMethodController::class, 'store'])->name('deposit-method.store');
+            Route::get('/deposit-method/{id}/edit', [AdminDepositMethodController::class, 'edit'])->whereNumber('id')->name('deposit-method.edit');
+            // Edit.jsx mengirim POST (bukan PUT) karena form membawa file; terima keduanya.
+            Route::match(['post', 'put', 'patch'], '/deposit-method/{id}', [AdminDepositMethodController::class, 'update'])->whereNumber('id')->name('deposit-method.update');
+            Route::delete('/deposit-method/{id}', [AdminDepositMethodController::class, 'destroy'])->whereNumber('id')->name('deposit-method.destroy');
+            Route::post('/deposit-method/{id}/toggle-status', [AdminDepositMethodController::class, 'toggleStatus'])->whereNumber('id')->name('deposit-method.toggle-status');
+        });
 
         // Tickets (CI admin/Ticket)
         Route::get('/ticket', [AdminTicketController::class, 'index'])->name('ticket.index');
@@ -308,132 +320,151 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/ticket/{id}/status', [AdminTicketController::class, 'updateStatus'])->whereNumber('id')->name('ticket.status');
         Route::delete('/ticket/{id}', [AdminTicketController::class, 'destroy'])->whereNumber('id')->name('ticket.destroy');
 
-        // Log saldo (CI admin/Log_balance_usage)
-        Route::get('/balance-log', [AdminLogBalanceUsageController::class, 'index'])->name('balance-log.index');
+        // Log saldo, provider upstream, fetch layanan, website config, konten situs,
+        // harga khusus, gateway SMS, rekening bank, lokasi user, access — owner-only (legacy CI).
+        Route::middleware('admin.owner')->group(function () {
+            // Log saldo (CI admin/Log_balance_usage)
+            Route::get('/balance-log', [AdminLogBalanceUsageController::class, 'index'])->name('balance-log.index');
 
-        // Provider upstream (CI admin/Api + admin/Apis)
-        Route::get('/api-providers', [AdminApiProviderController::class, 'index'])->name('api-providers.index');
-        Route::get('/api-providers/create', [AdminApiProviderController::class, 'create'])->name('api-providers.create');
-        Route::post('/api-providers', [AdminApiProviderController::class, 'store'])->name('api-providers.store');
-        Route::get('/api-providers/{id}', [AdminApiProviderController::class, 'show'])->whereNumber('id')->name('api-providers.show');
-        Route::get('/api-providers/{id}/edit', [AdminApiProviderController::class, 'edit'])->whereNumber('id')->name('api-providers.edit');
-        Route::match(['put', 'patch'], '/api-providers/{id}', [AdminApiProviderController::class, 'update'])->whereNumber('id')->name('api-providers.update');
-        Route::delete('/api-providers/{id}', [AdminApiProviderController::class, 'destroy'])->whereNumber('id')->name('api-providers.destroy');
-        Route::post('/api-providers/{id}/status', [AdminApiProviderController::class, 'toggleStatus'])->whereNumber('id')->name('api-providers.status');
-        Route::post('/api-providers/{id}/profile', [AdminApiProviderController::class, 'profile'])->whereNumber('id')->name('api-providers.profile');
+            // Provider upstream (CI admin/Api + admin/Apis)
+            Route::get('/api-providers', [AdminApiProviderController::class, 'index'])->name('api-providers.index');
+            Route::get('/api-providers/create', [AdminApiProviderController::class, 'create'])->name('api-providers.create');
+            Route::post('/api-providers', [AdminApiProviderController::class, 'store'])->name('api-providers.store');
+            Route::get('/api-providers/{id}', [AdminApiProviderController::class, 'show'])->whereNumber('id')->name('api-providers.show');
+            Route::get('/api-providers/{id}/edit', [AdminApiProviderController::class, 'edit'])->whereNumber('id')->name('api-providers.edit');
+            Route::match(['put', 'patch'], '/api-providers/{id}', [AdminApiProviderController::class, 'update'])->whereNumber('id')->name('api-providers.update');
+            Route::delete('/api-providers/{id}', [AdminApiProviderController::class, 'destroy'])->whereNumber('id')->name('api-providers.destroy');
+            Route::post('/api-providers/{id}/status', [AdminApiProviderController::class, 'toggleStatus'])->whereNumber('id')->name('api-providers.status');
+            Route::post('/api-providers/{id}/profile', [AdminApiProviderController::class, 'profile'])->whereNumber('id')->name('api-providers.profile');
 
-        // Fetch layanan provider (CI Fetch_service_* + Get_services) — owner-only ditegakkan controller.
-        Route::get('/fetch-service/by-id', [AdminServiceFetchController::class, 'byId'])->name('fetch-service.by-id');
-        Route::post('/fetch-service/by-id/fetch', [AdminServiceFetchController::class, 'fetchById'])->name('fetch-service.by-id.fetch');
-        Route::get('/fetch-service/single', [AdminServiceFetchController::class, 'single'])->name('fetch-service.single');
-        Route::post('/fetch-service/single/categories', [AdminServiceFetchController::class, 'singleCategories'])->name('fetch-service.single.categories');
-        Route::post('/fetch-service/single/services', [AdminServiceFetchController::class, 'singleServices'])->name('fetch-service.single.services');
-        Route::post('/fetch-service/single/import', [AdminServiceFetchController::class, 'singleImport'])->name('fetch-service.single.import');
-        Route::get('/fetch-service/cat-on-cat', [AdminServiceFetchController::class, 'catOnCat'])->name('fetch-service.cat-on-cat');
-        Route::post('/fetch-service/cat-on-cat/categories', [AdminServiceFetchController::class, 'catOnCatCategories'])->name('fetch-service.cat-on-cat.categories');
-        Route::post('/fetch-service/cat-on-cat/import', [AdminServiceFetchController::class, 'catOnCatImport'])->name('fetch-service.cat-on-cat.import');
-        Route::get('/fetch-service/massal-by-category', [AdminServiceFetchController::class, 'massalByCategory'])->name('fetch-service.massal-by-category');
-        Route::post('/fetch-service/massal-by-category/categories', [AdminServiceFetchController::class, 'massalByCategoryCategories'])->name('fetch-service.massal-by-category.categories');
-        Route::post('/fetch-service/massal-by-category/import', [AdminServiceFetchController::class, 'massalByCategoryImport'])->name('fetch-service.massal-by-category.import');
-        Route::get('/fetch-service/massal', [AdminServiceFetchController::class, 'massal'])->name('fetch-service.massal');
-        Route::post('/fetch-service/massal/import', [AdminServiceFetchController::class, 'massalImport'])->name('fetch-service.massal.import');
-        Route::get('/fetch-service/get-services', [AdminServiceFetchController::class, 'getServices'])->name('fetch-service.get-services');
-        Route::post('/fetch-service/get-services/fetch', [AdminServiceFetchController::class, 'getServicesFetch'])->name('fetch-service.get-services.fetch');
-        Route::post('/fetch-service/get-services/import', [AdminServiceFetchController::class, 'getServicesImport'])->name('fetch-service.get-services.import');
+            // Fetch layanan provider (CI Fetch_service_* + Get_services) — owner-only ditegakkan controller.
+            Route::get('/fetch-service/by-id', [AdminServiceFetchController::class, 'byId'])->name('fetch-service.by-id');
+            Route::post('/fetch-service/by-id/fetch', [AdminServiceFetchController::class, 'fetchById'])->name('fetch-service.by-id.fetch');
+            Route::get('/fetch-service/single', [AdminServiceFetchController::class, 'single'])->name('fetch-service.single');
+            Route::post('/fetch-service/single/categories', [AdminServiceFetchController::class, 'singleCategories'])->name('fetch-service.single.categories');
+            Route::post('/fetch-service/single/services', [AdminServiceFetchController::class, 'singleServices'])->name('fetch-service.single.services');
+            Route::post('/fetch-service/single/import', [AdminServiceFetchController::class, 'singleImport'])->name('fetch-service.single.import');
+            Route::get('/fetch-service/cat-on-cat', [AdminServiceFetchController::class, 'catOnCat'])->name('fetch-service.cat-on-cat');
+            Route::post('/fetch-service/cat-on-cat/categories', [AdminServiceFetchController::class, 'catOnCatCategories'])->name('fetch-service.cat-on-cat.categories');
+            Route::post('/fetch-service/cat-on-cat/import', [AdminServiceFetchController::class, 'catOnCatImport'])->name('fetch-service.cat-on-cat.import');
+            Route::get('/fetch-service/massal-by-category', [AdminServiceFetchController::class, 'massalByCategory'])->name('fetch-service.massal-by-category');
+            Route::post('/fetch-service/massal-by-category/categories', [AdminServiceFetchController::class, 'massalByCategoryCategories'])->name('fetch-service.massal-by-category.categories');
+            Route::post('/fetch-service/massal-by-category/import', [AdminServiceFetchController::class, 'massalByCategoryImport'])->name('fetch-service.massal-by-category.import');
+            Route::get('/fetch-service/massal', [AdminServiceFetchController::class, 'massal'])->name('fetch-service.massal');
+            Route::post('/fetch-service/massal/import', [AdminServiceFetchController::class, 'massalImport'])->name('fetch-service.massal.import');
+            Route::get('/fetch-service/get-services', [AdminServiceFetchController::class, 'getServices'])->name('fetch-service.get-services');
+            Route::post('/fetch-service/get-services/fetch', [AdminServiceFetchController::class, 'getServicesFetch'])->name('fetch-service.get-services.fetch');
+            Route::post('/fetch-service/get-services/import', [AdminServiceFetchController::class, 'getServicesImport'])->name('fetch-service.get-services.import');
 
-        // Website config (CI admin/Website_config)
-        Route::get('/website-config', [AdminWebsiteConfigController::class, 'index'])->name('website-config.index');
-        Route::post('/website-config', [AdminWebsiteConfigController::class, 'update'])->name('website-config.update');
-        Route::post('/website-config/smtp-test', [AdminWebsiteConfigController::class, 'smtpTest'])->name('website-config.smtp-test');
-        Route::post('/website-config/cdn-test', [AdminWebsiteConfigController::class, 'cdnTest'])->name('website-config.cdn-test');
+            // Website config (CI admin/Website_config)
+            Route::get('/website-config', [AdminWebsiteConfigController::class, 'index'])->name('website-config.index');
+            Route::post('/website-config', [AdminWebsiteConfigController::class, 'update'])->name('website-config.update');
+            Route::post('/website-config/smtp-test', [AdminWebsiteConfigController::class, 'smtpTest'])->name('website-config.smtp-test');
+            Route::post('/website-config/cdn-test', [AdminWebsiteConfigController::class, 'cdnTest'])->name('website-config.cdn-test');
 
-        // Konten situs (CI admin/Banner, Page, Info, Auto_desc, Replace_keyword, Service_recommended)
-        Route::get('/banner', [AdminBannerController::class, 'index'])->name('banner.index');
-        Route::get('/banner/create', [AdminBannerController::class, 'create'])->name('banner.create');
-        Route::post('/banner', [AdminBannerController::class, 'store'])->name('banner.store');
-        Route::get('/banner/{id}/edit', [AdminBannerController::class, 'edit'])->whereNumber('id')->name('banner.edit');
-        Route::match(['put', 'patch'], '/banner/{id}', [AdminBannerController::class, 'update'])->whereNumber('id')->name('banner.update');
-        Route::delete('/banner/{id}', [AdminBannerController::class, 'destroy'])->whereNumber('id')->name('banner.destroy');
+            // Konten situs (CI admin/Banner, Page, Info, Auto_desc, Replace_keyword, Service_recommended)
+            Route::get('/banner', [AdminBannerController::class, 'index'])->name('banner.index');
+            Route::get('/banner/create', [AdminBannerController::class, 'create'])->name('banner.create');
+            Route::post('/banner', [AdminBannerController::class, 'store'])->name('banner.store');
+            Route::get('/banner/{id}/edit', [AdminBannerController::class, 'edit'])->whereNumber('id')->name('banner.edit');
+            Route::match(['put', 'patch'], '/banner/{id}', [AdminBannerController::class, 'update'])->whereNumber('id')->name('banner.update');
+            Route::delete('/banner/{id}', [AdminBannerController::class, 'destroy'])->whereNumber('id')->name('banner.destroy');
 
-        Route::get('/page', [AdminPageController::class, 'index'])->name('page.index');
-        Route::get('/page/create', [AdminPageController::class, 'create'])->name('page.create');
-        Route::post('/page', [AdminPageController::class, 'store'])->name('page.store');
-        Route::get('/page/{id}/edit', [AdminPageController::class, 'edit'])->whereNumber('id')->name('page.edit');
-        Route::match(['put', 'patch'], '/page/{id}', [AdminPageController::class, 'update'])->whereNumber('id')->name('page.update');
-        Route::delete('/page/{id}', [AdminPageController::class, 'destroy'])->whereNumber('id')->name('page.destroy');
+            Route::get('/page', [AdminPageController::class, 'index'])->name('page.index');
+            Route::get('/page/create', [AdminPageController::class, 'create'])->name('page.create');
+            Route::post('/page', [AdminPageController::class, 'store'])->name('page.store');
+            Route::get('/page/{id}/edit', [AdminPageController::class, 'edit'])->whereNumber('id')->name('page.edit');
+            Route::match(['put', 'patch'], '/page/{id}', [AdminPageController::class, 'update'])->whereNumber('id')->name('page.update');
+            Route::delete('/page/{id}', [AdminPageController::class, 'destroy'])->whereNumber('id')->name('page.destroy');
 
-        Route::get('/info', [AdminInfoController::class, 'index'])->name('info.index');
-        Route::get('/info/create', [AdminInfoController::class, 'create'])->name('info.create');
-        Route::post('/info', [AdminInfoController::class, 'store'])->name('info.store');
-        Route::get('/info/{id}/edit', [AdminInfoController::class, 'edit'])->whereNumber('id')->name('info.edit');
-        Route::match(['put', 'patch'], '/info/{id}', [AdminInfoController::class, 'update'])->whereNumber('id')->name('info.update');
-        Route::delete('/info/{id}', [AdminInfoController::class, 'destroy'])->whereNumber('id')->name('info.destroy');
+            Route::get('/info', [AdminInfoController::class, 'index'])->name('info.index');
+            Route::get('/info/create', [AdminInfoController::class, 'create'])->name('info.create');
+            Route::post('/info', [AdminInfoController::class, 'store'])->name('info.store');
+            Route::get('/info/{id}/edit', [AdminInfoController::class, 'edit'])->whereNumber('id')->name('info.edit');
+            Route::match(['put', 'patch'], '/info/{id}', [AdminInfoController::class, 'update'])->whereNumber('id')->name('info.update');
+            Route::delete('/info/{id}', [AdminInfoController::class, 'destroy'])->whereNumber('id')->name('info.destroy');
 
-        Route::get('/auto-desc', [AdminAutoDescController::class, 'index'])->name('auto-desc.index');
-        Route::get('/auto-desc/create', [AdminAutoDescController::class, 'create'])->name('auto-desc.create');
-        Route::post('/auto-desc', [AdminAutoDescController::class, 'store'])->name('auto-desc.store');
-        Route::get('/auto-desc/{id}/edit', [AdminAutoDescController::class, 'edit'])->whereNumber('id')->name('auto-desc.edit');
-        Route::match(['put', 'patch'], '/auto-desc/{id}', [AdminAutoDescController::class, 'update'])->whereNumber('id')->name('auto-desc.update');
-        Route::delete('/auto-desc/{id}', [AdminAutoDescController::class, 'destroy'])->whereNumber('id')->name('auto-desc.destroy');
-        Route::post('/auto-desc/bulk-delete', [AdminAutoDescController::class, 'bulkDestroy'])->name('auto-desc.bulk-delete');
+            Route::get('/auto-desc', [AdminAutoDescController::class, 'index'])->name('auto-desc.index');
+            Route::get('/auto-desc/create', [AdminAutoDescController::class, 'create'])->name('auto-desc.create');
+            Route::post('/auto-desc', [AdminAutoDescController::class, 'store'])->name('auto-desc.store');
+            Route::get('/auto-desc/{id}/edit', [AdminAutoDescController::class, 'edit'])->whereNumber('id')->name('auto-desc.edit');
+            Route::match(['put', 'patch'], '/auto-desc/{id}', [AdminAutoDescController::class, 'update'])->whereNumber('id')->name('auto-desc.update');
+            Route::delete('/auto-desc/{id}', [AdminAutoDescController::class, 'destroy'])->whereNumber('id')->name('auto-desc.destroy');
+            Route::post('/auto-desc/bulk-delete', [AdminAutoDescController::class, 'bulkDestroy'])->name('auto-desc.bulk-delete');
 
-        Route::get('/replace-keyword', [AdminReplaceKeywordController::class, 'index'])->name('replace-keyword.index');
-        Route::get('/replace-keyword/create', [AdminReplaceKeywordController::class, 'create'])->name('replace-keyword.create');
-        Route::post('/replace-keyword', [AdminReplaceKeywordController::class, 'store'])->name('replace-keyword.store');
-        Route::get('/replace-keyword/{id}/edit', [AdminReplaceKeywordController::class, 'edit'])->whereNumber('id')->name('replace-keyword.edit');
-        Route::match(['put', 'patch'], '/replace-keyword/{id}', [AdminReplaceKeywordController::class, 'update'])->whereNumber('id')->name('replace-keyword.update');
-        Route::delete('/replace-keyword/{id}', [AdminReplaceKeywordController::class, 'destroy'])->whereNumber('id')->name('replace-keyword.destroy');
-        Route::post('/replace-keyword/bulk-delete', [AdminReplaceKeywordController::class, 'bulkDestroy'])->name('replace-keyword.bulk-delete');
+            Route::get('/replace-keyword', [AdminReplaceKeywordController::class, 'index'])->name('replace-keyword.index');
+            Route::get('/replace-keyword/create', [AdminReplaceKeywordController::class, 'create'])->name('replace-keyword.create');
+            Route::post('/replace-keyword', [AdminReplaceKeywordController::class, 'store'])->name('replace-keyword.store');
+            Route::get('/replace-keyword/{id}/edit', [AdminReplaceKeywordController::class, 'edit'])->whereNumber('id')->name('replace-keyword.edit');
+            Route::match(['put', 'patch'], '/replace-keyword/{id}', [AdminReplaceKeywordController::class, 'update'])->whereNumber('id')->name('replace-keyword.update');
+            Route::delete('/replace-keyword/{id}', [AdminReplaceKeywordController::class, 'destroy'])->whereNumber('id')->name('replace-keyword.destroy');
+            Route::post('/replace-keyword/bulk-delete', [AdminReplaceKeywordController::class, 'bulkDestroy'])->name('replace-keyword.bulk-delete');
 
-        Route::get('/service-recommended', [AdminServiceRecommendedController::class, 'index'])->name('service-recommended.index');
-        Route::get('/service-recommended/service-list', [AdminServiceRecommendedController::class, 'serviceList'])->name('service-recommended.service-list');
-        Route::get('/service-recommended/create', [AdminServiceRecommendedController::class, 'create'])->name('service-recommended.create');
-        Route::post('/service-recommended', [AdminServiceRecommendedController::class, 'store'])->name('service-recommended.store');
-        Route::get('/service-recommended/{id}/edit', [AdminServiceRecommendedController::class, 'edit'])->whereNumber('id')->name('service-recommended.edit');
-        Route::match(['put', 'patch'], '/service-recommended/{id}', [AdminServiceRecommendedController::class, 'update'])->whereNumber('id')->name('service-recommended.update');
-        Route::delete('/service-recommended/{id}', [AdminServiceRecommendedController::class, 'destroy'])->whereNumber('id')->name('service-recommended.destroy');
-        Route::post('/service-recommended/bulk-delete', [AdminServiceRecommendedController::class, 'bulkDestroy'])->name('service-recommended.bulk-delete');
+            Route::get('/service-recommended', [AdminServiceRecommendedController::class, 'index'])->name('service-recommended.index');
+            Route::get('/service-recommended/service-list', [AdminServiceRecommendedController::class, 'serviceList'])->name('service-recommended.service-list');
+            Route::get('/service-recommended/create', [AdminServiceRecommendedController::class, 'create'])->name('service-recommended.create');
+            Route::post('/service-recommended', [AdminServiceRecommendedController::class, 'store'])->name('service-recommended.store');
+            Route::get('/service-recommended/{id}/edit', [AdminServiceRecommendedController::class, 'edit'])->whereNumber('id')->name('service-recommended.edit');
+            Route::match(['put', 'patch'], '/service-recommended/{id}', [AdminServiceRecommendedController::class, 'update'])->whereNumber('id')->name('service-recommended.update');
+            Route::delete('/service-recommended/{id}', [AdminServiceRecommendedController::class, 'destroy'])->whereNumber('id')->name('service-recommended.destroy');
+            Route::post('/service-recommended/bulk-delete', [AdminServiceRecommendedController::class, 'bulkDestroy'])->name('service-recommended.bulk-delete');
 
-        // Harga khusus, gateway SMS, rekening bank, lokasi user, access
-        Route::get('/custom-prices', [AdminCustomPriceController::class, 'index'])->name('custom-prices.index');
-        Route::get('/custom-prices/create', [AdminCustomPriceController::class, 'create'])->name('custom-prices.create');
-        Route::post('/custom-prices', [AdminCustomPriceController::class, 'store'])->name('custom-prices.store');
-        Route::get('/custom-prices/{id}/edit', [AdminCustomPriceController::class, 'edit'])->whereNumber('id')->name('custom-prices.edit');
-        Route::match(['put', 'patch'], '/custom-prices/{id}', [AdminCustomPriceController::class, 'update'])->whereNumber('id')->name('custom-prices.update');
-        Route::delete('/custom-prices/{id}', [AdminCustomPriceController::class, 'destroy'])->whereNumber('id')->name('custom-prices.destroy');
+            // Harga khusus, gateway SMS, rekening bank, lokasi user, access
+            Route::get('/custom-prices', [AdminCustomPriceController::class, 'index'])->name('custom-prices.index');
+            Route::get('/custom-prices/create', [AdminCustomPriceController::class, 'create'])->name('custom-prices.create');
+            Route::post('/custom-prices', [AdminCustomPriceController::class, 'store'])->name('custom-prices.store');
+            Route::get('/custom-prices/{id}/edit', [AdminCustomPriceController::class, 'edit'])->whereNumber('id')->name('custom-prices.edit');
+            Route::match(['put', 'patch'], '/custom-prices/{id}', [AdminCustomPriceController::class, 'update'])->whereNumber('id')->name('custom-prices.update');
+            Route::delete('/custom-prices/{id}', [AdminCustomPriceController::class, 'destroy'])->whereNumber('id')->name('custom-prices.destroy');
 
-        Route::get('/sms-gateways', [AdminSmsGatewayController::class, 'index'])->name('sms-gateways.index');
-        Route::get('/sms-gateways/create', [AdminSmsGatewayController::class, 'create'])->name('sms-gateways.create');
-        Route::post('/sms-gateways', [AdminSmsGatewayController::class, 'store'])->name('sms-gateways.store');
-        Route::get('/sms-gateways/{id}/edit', [AdminSmsGatewayController::class, 'edit'])->whereNumber('id')->name('sms-gateways.edit');
-        Route::match(['put', 'patch'], '/sms-gateways/{id}', [AdminSmsGatewayController::class, 'update'])->whereNumber('id')->name('sms-gateways.update');
-        Route::delete('/sms-gateways/{id}', [AdminSmsGatewayController::class, 'destroy'])->whereNumber('id')->name('sms-gateways.destroy');
+            Route::get('/sms-gateways', [AdminSmsGatewayController::class, 'index'])->name('sms-gateways.index');
+            Route::get('/sms-gateways/create', [AdminSmsGatewayController::class, 'create'])->name('sms-gateways.create');
+            Route::post('/sms-gateways', [AdminSmsGatewayController::class, 'store'])->name('sms-gateways.store');
+            Route::get('/sms-gateways/{id}/edit', [AdminSmsGatewayController::class, 'edit'])->whereNumber('id')->name('sms-gateways.edit');
+            Route::match(['put', 'patch'], '/sms-gateways/{id}', [AdminSmsGatewayController::class, 'update'])->whereNumber('id')->name('sms-gateways.update');
+            Route::delete('/sms-gateways/{id}', [AdminSmsGatewayController::class, 'destroy'])->whereNumber('id')->name('sms-gateways.destroy');
 
-        Route::get('/bank-accounts', [AdminBankAccountController::class, 'index'])->name('bank-accounts.index');
-        Route::get('/bank-accounts/create', [AdminBankAccountController::class, 'create'])->name('bank-accounts.create');
-        Route::post('/bank-accounts', [AdminBankAccountController::class, 'store'])->name('bank-accounts.store');
-        Route::get('/bank-accounts/{id}/edit', [AdminBankAccountController::class, 'edit'])->whereNumber('id')->name('bank-accounts.edit');
-        Route::match(['put', 'patch'], '/bank-accounts/{id}', [AdminBankAccountController::class, 'update'])->whereNumber('id')->name('bank-accounts.update');
-        Route::delete('/bank-accounts/{id}', [AdminBankAccountController::class, 'destroy'])->whereNumber('id')->name('bank-accounts.destroy');
-        // Aksi provider: panggilan gateway aktif normal (tanpa gate env).
-        Route::post('/bank-accounts/borneo-gateway', [AdminBankAccountController::class, 'borneoGateway'])->name('bank-accounts.borneo');
-        Route::post('/bank-accounts/cek-mutasi', [AdminBankAccountController::class, 'cekMutasi'])->name('bank-accounts.cek-mutasi');
-        Route::post('/bank-accounts/gopay', [AdminBankAccountController::class, 'gopay'])->name('bank-accounts.gopay');
-        Route::post('/bank-accounts/ovo', [AdminBankAccountController::class, 'ovo'])->name('bank-accounts.ovo');
-        Route::post('/bank-accounts/bca', [AdminBankAccountController::class, 'bca'])->name('bank-accounts.bca');
+            Route::get('/bank-accounts', [AdminBankAccountController::class, 'index'])->name('bank-accounts.index');
+            Route::get('/bank-accounts/create', [AdminBankAccountController::class, 'create'])->name('bank-accounts.create');
+            Route::post('/bank-accounts', [AdminBankAccountController::class, 'store'])->name('bank-accounts.store');
+            Route::get('/bank-accounts/{id}/edit', [AdminBankAccountController::class, 'edit'])->whereNumber('id')->name('bank-accounts.edit');
+            Route::match(['put', 'patch'], '/bank-accounts/{id}', [AdminBankAccountController::class, 'update'])->whereNumber('id')->name('bank-accounts.update');
+            Route::delete('/bank-accounts/{id}', [AdminBankAccountController::class, 'destroy'])->whereNumber('id')->name('bank-accounts.destroy');
+            // Aksi provider: panggilan gateway aktif normal (tanpa gate env).
+            Route::post('/bank-accounts/borneo-gateway', [AdminBankAccountController::class, 'borneoGateway'])->name('bank-accounts.borneo');
+            Route::post('/bank-accounts/cek-mutasi', [AdminBankAccountController::class, 'cekMutasi'])->name('bank-accounts.cek-mutasi');
+            Route::post('/bank-accounts/gopay', [AdminBankAccountController::class, 'gopay'])->name('bank-accounts.gopay');
+            Route::post('/bank-accounts/ovo', [AdminBankAccountController::class, 'ovo'])->name('bank-accounts.ovo');
+            Route::post('/bank-accounts/bca', [AdminBankAccountController::class, 'bca'])->name('bank-accounts.bca');
 
-        Route::get('/location-users', [AdminLocationUserController::class, 'index'])->name('location-users.index');
-        Route::get('/access', [AccessController::class, 'index'])->name('access.index');
+            Route::get('/location-users', [AdminLocationUserController::class, 'index'])->name('location-users.index');
+            Route::get('/access', [AccessController::class, 'index'])->name('access.index');
+        });
 
-        // Pemetaan provider (CI admin/Api_cancel .. Api_status) — pola resource identik.
+        // Pemetaan provider: order/profile/service/status owner-only di CI;
+        // cancel/refill/refill-status tetap boleh non-owner seperti legacy.
+        Route::middleware('admin.owner')->group(function () {
+            $ownerApiMappings = [
+                'api-order' => AdminApiOrderController::class,
+                'api-profile' => AdminApiProfileController::class,
+                'api-service' => AdminApiServiceController::class,
+                'api-status' => AdminApiStatusController::class,
+            ];
+
+            foreach ($ownerApiMappings as $path => $controller) {
+                Route::get('/'.$path, [$controller, 'index'])->name($path.'.index');
+                Route::get('/'.$path.'/create', [$controller, 'create'])->name($path.'.create');
+                Route::post('/'.$path, [$controller, 'store'])->name($path.'.store');
+                Route::get('/'.$path.'/{id}/edit', [$controller, 'edit'])->whereNumber('id')->name($path.'.edit');
+                Route::match(['put', 'patch'], '/'.$path.'/{id}', [$controller, 'update'])->whereNumber('id')->name($path.'.update');
+                Route::delete('/'.$path.'/{id}', [$controller, 'destroy'])->whereNumber('id')->name($path.'.destroy');
+            }
+        });
+
         $apiMappings = [
             'api-cancel' => AdminApiCancelController::class,
-            'api-order' => AdminApiOrderController::class,
-            'api-profile' => AdminApiProfileController::class,
             'api-refill' => AdminApiRefillController::class,
             'api-refill-status' => AdminApiRefillStatusController::class,
-            'api-service' => AdminApiServiceController::class,
-            'api-status' => AdminApiStatusController::class,
         ];
 
         foreach ($apiMappings as $path => $controller) {
@@ -445,19 +476,21 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::delete('/'.$path.'/{id}', [$controller, 'destroy'])->whereNumber('id')->name($path.'.destroy');
         }
 
-        // Log & refill (CI admin/Log_*, Refill, Refferal, Request)
-        Route::get('/bank-mutation', [AdminLogBankMutationController::class, 'index'])->name('bank-mutation.index');
-        Route::get('/login-admin-log', [AdminLogLoginAdminController::class, 'index'])->name('login-admin-log.index');
-        Route::get('/login-user-log', [AdminLogLoginUserController::class, 'index'])->name('login-user-log.index');
-        Route::get('/register-log', [AdminLogRegisterUserController::class, 'index'])->name('register-log.index');
-        Route::get('/sms-log', [AdminLogSmsController::class, 'index'])->name('sms-log.index');
-        Route::get('/refill', [AdminRefillController::class, 'index'])->name('refill.index');
-        Route::post('/refill/filter', [AdminRefillController::class, 'filter'])->name('refill.filter');
-        Route::get('/refill/{id}', [AdminRefillController::class, 'show'])->whereNumber('id')->name('refill.show');
-        Route::post('/refill/{id}/status', [AdminRefillController::class, 'updateStatus'])->whereNumber('id')->name('refill.status');
-        Route::delete('/refill/{id}', [AdminRefillController::class, 'destroy'])->whereNumber('id')->name('refill.destroy');
-        Route::get('/referral', [AdminReferralController::class, 'index'])->name('referral.index');
-        Route::get('/request-user', [AdminRequestUserController::class, 'index'])->name('request-user.index');
+        // Log & refill (CI admin/Log_*, Refill, Refferal, Request) — owner-only.
+        Route::middleware('admin.owner')->group(function () {
+            Route::get('/bank-mutation', [AdminLogBankMutationController::class, 'index'])->name('bank-mutation.index');
+            Route::get('/login-admin-log', [AdminLogLoginAdminController::class, 'index'])->name('login-admin-log.index');
+            Route::get('/login-user-log', [AdminLogLoginUserController::class, 'index'])->name('login-user-log.index');
+            Route::get('/register-log', [AdminLogRegisterUserController::class, 'index'])->name('register-log.index');
+            Route::get('/sms-log', [AdminLogSmsController::class, 'index'])->name('sms-log.index');
+            Route::get('/refill', [AdminRefillController::class, 'index'])->name('refill.index');
+            Route::post('/refill/filter', [AdminRefillController::class, 'filter'])->name('refill.filter');
+            Route::get('/refill/{id}', [AdminRefillController::class, 'show'])->whereNumber('id')->name('refill.show');
+            Route::post('/refill/{id}/status', [AdminRefillController::class, 'updateStatus'])->whereNumber('id')->name('refill.status');
+            Route::delete('/refill/{id}', [AdminRefillController::class, 'destroy'])->whereNumber('id')->name('refill.destroy');
+            Route::get('/referral', [AdminReferralController::class, 'index'])->name('referral.index');
+            Route::get('/request-user', [AdminRequestUserController::class, 'index'])->name('request-user.index');
+        });
     });
 });
 

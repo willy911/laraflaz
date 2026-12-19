@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\AutoDesc;
 use Illuminate\Http\JsonResponse;
@@ -24,10 +25,16 @@ use Inertia\Response as InertiaResponse;
  */
 class AutoDescController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/auto-desc';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
 
         $autoDescs = AutoDesc::query()
@@ -45,13 +52,21 @@ class AutoDescController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/auto-descs/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $this->validateAutoDesc($request);
 
         $autoDesc = AutoDesc::query()->create([
@@ -63,8 +78,12 @@ class AutoDescController extends Controller
             ->with('responseSuccess', "Data #{$autoDesc->id} berhasil ditambahkan.");
     }
 
-    public function edit($id): InertiaResponse
+    public function edit($id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $autoDesc = AutoDesc::query()->findOrFail($id);
 
         return Inertia::render('admin/auto-descs/Edit', [
@@ -74,6 +93,10 @@ class AutoDescController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $autoDesc = AutoDesc::query()->findOrFail($id);
 
         $validated = $this->validateAutoDesc($request, (int) $autoDesc->id);
@@ -89,6 +112,10 @@ class AutoDescController extends Controller
 
     public function destroy($id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $autoDesc = AutoDesc::query()->findOrFail($id);
 
         $autoDesc->delete();
@@ -99,6 +126,10 @@ class AutoDescController extends Controller
 
     public function bulkDestroy(Request $request): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:500'],
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],

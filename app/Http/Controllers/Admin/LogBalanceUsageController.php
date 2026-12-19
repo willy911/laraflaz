@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\LogBalanceUsage;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -16,11 +18,17 @@ use Inertia\Response as InertiaResponse;
  */
 class LogBalanceUsageController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** Nilai type yang dikenal (plus/minus) pada log_balance_usage. */
     public const TYPES = ['plus', 'minus'];
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $userId = trim((string) $request->query('user_id', ''));
         $type = (string) $request->query('type', '');
         $category = trim((string) $request->query('category', ''));

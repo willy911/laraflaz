@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Admin\ServiceCategoryController;
+use App\Models\Admin;
 use App\Models\ServiceCategory;
 use App\Support\LegacyText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -18,6 +20,8 @@ use Tests\TestCase;
 class ServiceCategorySlugTest extends TestCase
 {
     private const DISPOSABLE_PREFIX = 'ZZ Slug Uji';
+
+    private const ADMIN_USERNAME = 'zz_slug_owner';
 
     /** @var array<int, int> */
     private array $createdIds = [];
@@ -34,6 +38,8 @@ class ServiceCategorySlugTest extends TestCase
         $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
 
         $this->cleanupDisposableData();
+
+        $this->actingAs($this->makeOwnerAdmin(), 'admin');
     }
 
     protected function tearDown(): void
@@ -153,6 +159,18 @@ class ServiceCategorySlugTest extends TestCase
         $this->assertFalse(DB::table('service_category')->where('id', $row->id)->exists());
     }
 
+    private function makeOwnerAdmin(): Admin
+    {
+        DB::table('admin')->insert([
+            'username' => self::ADMIN_USERNAME,
+            'password' => Hash::make(Str::random(32)),
+            'full_name' => 'ZZ Service Category Slug Test Owner',
+            'level' => 'owner',
+        ]);
+
+        return Admin::query()->where('username', self::ADMIN_USERNAME)->firstOrFail();
+    }
+
     private function makeRequest(string $method, string $uri, array $parameters = []): Request
     {
         return Request::create($uri, $method, $parameters, server: ['HTTP_X_INERTIA' => 'true']);
@@ -174,5 +192,7 @@ class ServiceCategorySlugTest extends TestCase
             DB::table('service')->whereIn('service_category_id', $categoryIds)->delete();
             DB::table('service_category')->whereIn('id', $categoryIds)->delete();
         }
+
+        DB::table('admin')->where('username', self::ADMIN_USERNAME)->delete();
     }
 }

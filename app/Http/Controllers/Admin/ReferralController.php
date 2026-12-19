@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\UserRefferal;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -22,8 +24,14 @@ use Inertia\Response as InertiaResponse;
  */
 class ReferralController extends Controller
 {
-    public function index(Request $request): InertiaResponse
+    use AuthorizesAdminOwner;
+
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
         $userId = trim((string) $request->query('user_id', ''));
         $referredId = trim((string) $request->query('referred_id', ''));

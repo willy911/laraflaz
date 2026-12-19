@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Page;
 use Illuminate\Http\RedirectResponse;
@@ -24,10 +25,16 @@ use Inertia\Response as InertiaResponse;
  */
 class PageController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/page';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
 
         $pages = Page::query()
@@ -45,13 +52,21 @@ class PageController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/pages/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string'],
@@ -78,8 +93,12 @@ class PageController extends Controller
             ->with('responseSuccess', "Data #{$page->id} berhasil ditambahkan.");
     }
 
-    public function edit($id): InertiaResponse
+    public function edit($id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $page = Page::query()->findOrFail($id);
 
         return Inertia::render('admin/pages/Edit', [
@@ -89,6 +108,10 @@ class PageController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $page = Page::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -118,6 +141,10 @@ class PageController extends Controller
 
     public function destroy($id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $page = Page::query()->findOrFail($id);
 
         $page->delete();

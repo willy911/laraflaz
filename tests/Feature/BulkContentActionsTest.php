@@ -6,10 +6,12 @@ use App\Http\Controllers\Admin\AutoDescController;
 use App\Http\Controllers\Admin\ReplaceKeywordController;
 use App\Http\Controllers\Admin\ServiceCategoryController;
 use App\Http\Controllers\Admin\ServiceRecommendedController;
+use App\Models\Admin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -23,6 +25,8 @@ use Tests\TestCase;
  */
 class BulkContentActionsTest extends TestCase
 {
+    private const ADMIN_USERNAME = 'zz_bulk_owner';
+
     /** @var array<int, int> */
     private array $recommendationIds = [];
 
@@ -44,6 +48,8 @@ class BulkContentActionsTest extends TestCase
         $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
 
         $this->cleanupDisposableData();
+
+        $this->actingAs($this->makeOwnerAdmin(), 'admin');
     }
 
     protected function tearDown(): void
@@ -175,6 +181,18 @@ class BulkContentActionsTest extends TestCase
         );
     }
 
+    private function makeOwnerAdmin(): Admin
+    {
+        DB::table('admin')->insert([
+            'username' => self::ADMIN_USERNAME,
+            'password' => Hash::make(Str::random(32)),
+            'full_name' => 'ZZ Bulk Content Test Owner',
+            'level' => 'owner',
+        ]);
+
+        return Admin::query()->where('username', self::ADMIN_USERNAME)->firstOrFail();
+    }
+
     private function insertKeyword(): int
     {
         return (int) DB::table('replace_keyword')->insertGetId([
@@ -293,5 +311,6 @@ class BulkContentActionsTest extends TestCase
         DB::table('service_category')->where('name', 'like', 'ZZ Bulk Category %')->delete();
         DB::table('replace_keyword')->where('name', 'like', 'zz_bulk_kw_%')->delete();
         DB::table('auto_desc')->where('name', 'like', 'zz_bulk_auto_%')->delete();
+        DB::table('admin')->where('username', self::ADMIN_USERNAME)->delete();
     }
 }

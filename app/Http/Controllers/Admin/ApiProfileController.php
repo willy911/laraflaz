@@ -19,12 +19,12 @@ class ApiProfileController extends Controller
 {
     use ManagesApiMapping;
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
         return $this->mappingIndex($request);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
         return $this->mappingCreate();
     }
@@ -34,7 +34,7 @@ class ApiProfileController extends Controller
         return $this->mappingStore($request);
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
         return $this->mappingEdit($id);
     }
@@ -58,6 +58,7 @@ class ApiProfileController extends Controller
             'indexUrl' => '/admin/api-profile',
             'title' => 'API Profil',
             'apiType' => 'profile',
+            'ownerOnly' => true,
             'methodMax' => 255,
             'keyFields' => [
                 'balance_key' => 'Response Balance',

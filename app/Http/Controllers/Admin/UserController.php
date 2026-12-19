@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -35,6 +36,8 @@ use Inertia\Response as InertiaResponse;
  */
 class UserController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** @var list<string> Kolom aman yang boleh tampil ke browser (admin). */
     private const SAFE_FIELDS = [
         'id',
@@ -65,8 +68,12 @@ class UserController extends Controller
 
     private const INDEX_URL = '/admin/user';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
         $status = $request->input('status');
         $isVerif = $request->input('is_verif');
@@ -109,8 +116,12 @@ class UserController extends Controller
         ]);
     }
 
-    public function show(int $id, ?Request $request = null): InertiaResponse|JsonResponse
+    public function show(int $id, ?Request $request = null): InertiaResponse|JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $user = User::query()->select(self::SAFE_FIELDS)->findOrFail($id);
 
         $totalOrder = DB::table('order_list')
@@ -137,13 +148,21 @@ class UserController extends Controller
         return Inertia::render('admin/users/Show', $data);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/users/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'username' => [
                 'required', 'string', 'min:5', 'max:12',
@@ -193,8 +212,12 @@ class UserController extends Controller
             ->with('responseSuccess', "Data #{$user->id} berhasil ditambahkan.");
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $user = User::query()->select(self::SAFE_FIELDS)->findOrFail($id);
 
         return Inertia::render('admin/users/Edit', [
@@ -204,6 +227,10 @@ class UserController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $user = User::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -264,6 +291,10 @@ class UserController extends Controller
 
     public function destroy(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $user = User::query()->findOrFail($id);
 
         // Semantik CI delete(): user beserta data terkaitnya dihapus.
@@ -283,6 +314,10 @@ class UserController extends Controller
 
     public function toggleStatus(Request $request, int $id): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $user = User::query()->findOrFail($id);
         $status = $this->toggleValue($request, (int) $user->status);
 
@@ -296,6 +331,10 @@ class UserController extends Controller
 
     public function toggleVerif(Request $request, int $id): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $user = User::query()->findOrFail($id);
         $isVerif = $this->toggleValue($request, (int) $user->is_verif);
 
@@ -309,6 +348,10 @@ class UserController extends Controller
 
     public function generateApiKey(Request $request, int $id): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $user = User::query()->findOrFail($id);
 
         $user->forceFill([

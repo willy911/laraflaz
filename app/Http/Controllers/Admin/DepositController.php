@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Deposit;
 use App\Services\Payment\DepositCompletionService;
@@ -32,6 +33,8 @@ use Inertia\Response as InertiaResponse;
  */
 class DepositController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** Daftar status persis CI admin/Deposit::index()/confirm()/status(). */
     public const STATUSES = ['Pending', 'Success', 'Canceled'];
 
@@ -42,8 +45,12 @@ class DepositController extends Controller
     ) {
     }
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
 
@@ -81,8 +88,12 @@ class DepositController extends Controller
         ]);
     }
 
-    public function show(Request $request, $id): InertiaResponse|JsonResponse
+    public function show(Request $request, $id): InertiaResponse|JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $deposit = Deposit::query()
             ->leftJoin('user as u', 'u.id', '=', 'deposit.user_id')
             ->leftJoin('deposit_method as m', 'm.id', '=', 'deposit.deposit_method_id')
@@ -116,6 +127,10 @@ class DepositController extends Controller
      */
     public function confirm(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $deposit = Deposit::query()->findOrFail($id);
 
         if ($deposit->status !== 'Pending') {
@@ -128,6 +143,10 @@ class DepositController extends Controller
 
     public function updateStatus(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $deposit = Deposit::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -159,6 +178,10 @@ class DepositController extends Controller
 
     public function destroy(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $deposit = Deposit::query()->findOrFail($id);
         $deposit->delete();
 

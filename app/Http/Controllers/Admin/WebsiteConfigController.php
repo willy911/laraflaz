@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Services\Mail\WebsiteConfigSmtp;
 use App\Services\Media\ImageUploadService;
@@ -46,6 +47,8 @@ use Throwable;
  */
 class WebsiteConfigController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** Placeholder untuk secret yang terisi (bukan nilai asli). */
     private const MASK = '••••••••';
 
@@ -555,8 +558,12 @@ class WebsiteConfigController extends Controller
 
     public function __construct(private readonly ImageUploadService $imageUpload) {}
 
-    public function index(): InertiaResponse
+    public function index(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $rows = DB::table('website_config')->pluck('value', 'name');
 
         $tabs = [];
@@ -586,6 +593,10 @@ class WebsiteConfigController extends Controller
 
     public function update(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $values = $request->input('values', []);
 
         if (! is_array($values)) {
@@ -745,6 +756,10 @@ class WebsiteConfigController extends Controller
      */
     public function smtpTest(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         try {
             app(WebsiteConfigSmtp::class)->apply();
 
@@ -786,6 +801,10 @@ class WebsiteConfigController extends Controller
      */
     public function cdnTest(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         try {
             $values = $request->input('values', []);
             $flat = is_array($values) ? $this->flattenValues($values) : [];

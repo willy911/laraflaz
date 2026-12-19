@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\LogRegisterUser;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -21,8 +23,14 @@ use Inertia\Response as InertiaResponse;
  */
 class LogRegisterUserController extends Controller
 {
-    public function index(Request $request): InertiaResponse
+    use AuthorizesAdminOwner;
+
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $userId = trim((string) $request->query('user_id', ''));
         $search = trim((string) $request->query('search', ''));
         $dateFrom = trim((string) $request->query('date_from', ''));

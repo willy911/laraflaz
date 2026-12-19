@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Service;
 use App\Models\ServiceCategory;
@@ -29,6 +30,8 @@ use Inertia\Response as InertiaResponse;
  */
 class ServiceCategoryController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/service-category';
 
     /**
@@ -38,8 +41,12 @@ class ServiceCategoryController extends Controller
 
     private const DEFAULT_ROWS = 15;
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
 
         // Tabel admin selalu memakai urutan manual tersimpan; parameter
@@ -98,13 +105,21 @@ class ServiceCategoryController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/service-categories/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:1', 'max:100'],
         ]);
@@ -129,6 +144,10 @@ class ServiceCategoryController extends Controller
 
     public function edit(Request $request, int $id): JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $category = ServiceCategory::query()->select(['id', 'slug', 'name'])->findOrFail($id);
 
         if ($request->wantsJson()) {
@@ -140,6 +159,10 @@ class ServiceCategoryController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $category = ServiceCategory::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -167,6 +190,10 @@ class ServiceCategoryController extends Controller
 
     public function destroy(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $category = ServiceCategory::query()->findOrFail($id);
 
         // Semantik CI delete(): layanan di kategori ini ikut terhapus.
@@ -185,6 +212,10 @@ class ServiceCategoryController extends Controller
      */
     public function bulkDestroy(Request $request): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:500'],
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
@@ -224,6 +255,10 @@ class ServiceCategoryController extends Controller
      */
     public function reorder(Request $request): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:500'],
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
@@ -254,8 +289,12 @@ class ServiceCategoryController extends Controller
      * Daftar kategori untuk dropdown AJAX admin: JSON {data: [{id, name}]}.
      * Mendukung filter opsional ?search=.
      */
-    public function getData(Request $request): JsonResponse
+    public function getData(Request $request): JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
 
         $data = ServiceCategory::query()

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\CustomPrice;
 use App\Models\Service;
@@ -41,12 +42,18 @@ use Inertia\Response as InertiaResponse;
  */
 class CustomPriceController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_URL = '/admin/custom-prices';
 
     public function __construct(private readonly CustomPriceCalculator $calculator) {}
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->input('search', ''));
 
         $query = CustomPrice::query()
@@ -81,8 +88,12 @@ class CustomPriceController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/custom-prices/Create', [
             'customPrice' => null,
             'users' => $this->userOptions(),
@@ -92,6 +103,10 @@ class CustomPriceController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $this->normalizeAliases($request);
 
         if ($this->hasDiscountInput($request)) {
@@ -116,8 +131,12 @@ class CustomPriceController extends Controller
             ->with('responseSuccess', "Data #{$customPrice->id} berhasil ditambahkan.");
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $customPrice = CustomPrice::query()->findOrFail($id);
 
         return Inertia::render('admin/custom-prices/Edit', [
@@ -129,6 +148,10 @@ class CustomPriceController extends Controller
 
     public function update(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $this->normalizeAliases($request);
         $customPrice = CustomPrice::query()->findOrFail($id);
 
@@ -156,6 +179,10 @@ class CustomPriceController extends Controller
 
     public function destroy(int $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $customPrice = CustomPrice::query()->findOrFail($id);
         $customPrice->delete();
 

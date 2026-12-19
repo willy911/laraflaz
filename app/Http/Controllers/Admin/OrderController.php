@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\CancelList;
 use App\Models\OrderList;
@@ -41,6 +42,8 @@ use Inertia\Response as InertiaResponse;
  */
 class OrderController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     /** Daftar status persis CI admin/Order::status()/index(). */
     public const STATUSES = ['Pending', 'In progress', 'Processing', 'Success', 'Error', 'Partial'];
 
@@ -298,6 +301,10 @@ class OrderController extends Controller
 
     public function updateStatus(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $order = OrderList::query()->findOrFail($id);
 
         $validated = $request->validate([
@@ -323,6 +330,10 @@ class OrderController extends Controller
      */
     public function forceRefill(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $order = OrderList::query()->findOrFail($id);
 
         if (! User::query()->whereKey($order->user_id)->exists()) {
@@ -372,6 +383,10 @@ class OrderController extends Controller
      */
     public function forceCancel(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $order = OrderList::query()->findOrFail($id);
 
         if (! User::query()->whereKey($order->user_id)->exists()) {
@@ -418,6 +433,10 @@ class OrderController extends Controller
 
     public function destroy(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $order = OrderList::query()->findOrFail($id);
         $order->delete();
 

@@ -19,12 +19,12 @@ class ApiOrderController extends Controller
 {
     use ManagesApiMapping;
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
         return $this->mappingIndex($request);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
         return $this->mappingCreate();
     }
@@ -34,7 +34,7 @@ class ApiOrderController extends Controller
         return $this->mappingStore($request);
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
         return $this->mappingEdit($id);
     }
@@ -58,6 +58,7 @@ class ApiOrderController extends Controller
             'indexUrl' => '/admin/api-order',
             'title' => 'API Order',
             'apiType' => 'order',
+            'ownerOnly' => true,
             'methodMax' => 255,
             'keyFields' => [
                 'order_id_key' => 'Response Order ID',

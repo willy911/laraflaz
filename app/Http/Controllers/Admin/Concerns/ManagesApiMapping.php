@@ -42,13 +42,32 @@ use Inertia\Response as InertiaResponse;
  */
 trait ManagesApiMapping
 {
+    use AuthorizesAdminOwner;
+
     /**
      * @return array<string, mixed>
      */
     abstract protected function mappingConfig(): array;
 
-    protected function mappingIndex(Request $request): InertiaResponse
+    /**
+     * Guard defensif: modul mapping ditandai `ownerOnly` di mappingConfig()
+     * hanya boleh diakses admin level `owner`.
+     */
+    protected function mappingOwnerDenied(): ?RedirectResponse
     {
+        if (! (bool) ($this->mappingConfig()['ownerOnly'] ?? false)) {
+            return null;
+        }
+
+        return $this->ownerDenied();
+    }
+
+    protected function mappingIndex(Request $request): InertiaResponse|RedirectResponse
+    {
+        if ($denied = $this->mappingOwnerDenied()) {
+            return $denied;
+        }
+
         $config = $this->mappingConfig();
         $search = trim((string) $request->input('search', ''));
         $table = $config['table'];
@@ -83,8 +102,12 @@ trait ManagesApiMapping
         ]);
     }
 
-    protected function mappingCreate(): InertiaResponse
+    protected function mappingCreate(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->mappingOwnerDenied()) {
+            return $denied;
+        }
+
         $config = $this->mappingConfig();
 
         return Inertia::render($config['component'].'/Create', [
@@ -94,6 +117,10 @@ trait ManagesApiMapping
 
     protected function mappingStore(Request $request): RedirectResponse
     {
+        if ($denied = $this->mappingOwnerDenied()) {
+            return $denied;
+        }
+
         $config = $this->mappingConfig();
         $validated = $this->validateMapping($request, $config);
 
@@ -115,8 +142,12 @@ trait ManagesApiMapping
             ->with('responseSuccess', "Data #{$row->id} berhasil ditambahkan.");
     }
 
-    protected function mappingEdit(int $id): InertiaResponse
+    protected function mappingEdit(int $id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->mappingOwnerDenied()) {
+            return $denied;
+        }
+
         $config = $this->mappingConfig();
         $row = $this->mappingModel($config)::query()->findOrFail($id);
 
@@ -134,6 +165,10 @@ trait ManagesApiMapping
 
     protected function mappingUpdate(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->mappingOwnerDenied()) {
+            return $denied;
+        }
+
         $config = $this->mappingConfig();
         $row = $this->mappingModel($config)::query()->findOrFail($id);
         $validated = $this->validateMapping($request, $config);
@@ -166,6 +201,10 @@ trait ManagesApiMapping
 
     protected function mappingDestroy(Request $request, int $id): RedirectResponse
     {
+        if ($denied = $this->mappingOwnerDenied()) {
+            return $denied;
+        }
+
         $config = $this->mappingConfig();
         $row = $this->mappingModel($config)::query()->findOrFail($id);
 

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Admin\CustomPriceController;
 use App\Http\Controllers\Ajax\LegacyServiceAjaxController;
+use App\Models\Admin;
 use App\Models\CustomPrice;
 use App\Models\Service;
 use App\Models\User;
@@ -28,6 +29,8 @@ use Tests\TestCase;
 class CustomPriceDiscountTest extends TestCase
 {
     private const USER_PREFIX = 'zz_cpd_user_';
+
+    private const ADMIN_USERNAME = 'zz_cpd_owner';
 
     private const SERVICE_PREFIX = 'zz_cpd_svc_';
 
@@ -55,6 +58,8 @@ class CustomPriceDiscountTest extends TestCase
         $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
 
         $this->cleanupAll();
+
+        $this->actingAs($this->makeOwnerAdmin(), 'admin');
     }
 
     protected function tearDown(): void
@@ -349,6 +354,18 @@ class CustomPriceDiscountTest extends TestCase
         return Request::create($uri, 'GET', server: ['HTTP_X_INERTIA' => 'true']);
     }
 
+    private function makeOwnerAdmin(): Admin
+    {
+        DB::table('admin')->insert([
+            'username' => self::ADMIN_USERNAME,
+            'password' => Hash::make(Str::random(32)),
+            'full_name' => 'ZZ Custom Price Discount Test Owner',
+            'level' => 'owner',
+        ]);
+
+        return Admin::query()->where('username', self::ADMIN_USERNAME)->firstOrFail();
+    }
+
     private function makeUser(string $suffix): User
     {
         $username = self::USER_PREFIX.$suffix;
@@ -471,6 +488,8 @@ class CustomPriceDiscountTest extends TestCase
         if ($serviceIds !== []) {
             DB::table('service')->whereIn('id', $serviceIds)->delete();
         }
+
+        DB::table('admin')->where('username', self::ADMIN_USERNAME)->delete();
 
         $this->userIds = [];
         $this->serviceIds = [];

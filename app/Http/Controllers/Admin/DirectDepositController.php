@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Deposit;
 use App\Models\DepositMethod;
@@ -37,10 +38,16 @@ use Inertia\Response as InertiaResponse;
  */
 class DirectDepositController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/deposit/direct';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $users = User::query()
             ->orderBy('username')
             ->get(['id', 'username', 'full_name', 'balance'])
@@ -73,6 +80,10 @@ class DirectDepositController extends Controller
 
     public function store(Request $request): JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'user' => ['required', 'integer', Rule::exists('user', 'id')],
             'deposit_method' => [

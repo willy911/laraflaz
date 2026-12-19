@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\ReplaceKeyword;
 use Illuminate\Http\JsonResponse;
@@ -20,10 +21,16 @@ use Inertia\Response as InertiaResponse;
  */
 class ReplaceKeywordController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/replace-keyword';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
 
         $replaceKeywords = ReplaceKeyword::query()
@@ -41,13 +48,21 @@ class ReplaceKeywordController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/replace-keywords/Create');
     }
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $this->validateKeyword($request);
 
         $keyword = ReplaceKeyword::query()->create([
@@ -59,8 +74,12 @@ class ReplaceKeywordController extends Controller
             ->with('responseSuccess', "Data #{$keyword->id} berhasil ditambahkan.");
     }
 
-    public function edit($id): InertiaResponse
+    public function edit($id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $keyword = ReplaceKeyword::query()->findOrFail($id);
 
         return Inertia::render('admin/replace-keywords/Edit', [
@@ -70,6 +89,10 @@ class ReplaceKeywordController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $keyword = ReplaceKeyword::query()->findOrFail($id);
 
         $validated = $this->validateKeyword($request, (int) $keyword->id);
@@ -85,6 +108,10 @@ class ReplaceKeywordController extends Controller
 
     public function destroy($id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $keyword = ReplaceKeyword::query()->findOrFail($id);
 
         $keyword->delete();
@@ -95,6 +122,10 @@ class ReplaceKeywordController extends Controller
 
     public function bulkDestroy(Request $request): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:500'],
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],

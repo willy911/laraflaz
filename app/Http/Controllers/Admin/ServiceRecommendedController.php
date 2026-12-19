@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Service;
 use App\Models\ServiceCategory;
@@ -30,10 +31,16 @@ use Inertia\Response as InertiaResponse;
  */
 class ServiceRecommendedController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const INDEX_PATH = '/admin/service-recommended';
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $search = trim((string) $request->query('search', ''));
 
         $recommendations = ServiceRecommended::query()
@@ -63,8 +70,12 @@ class ServiceRecommendedController extends Controller
         ]);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         return Inertia::render('admin/service-recommended/Create', [
             'serviceCategories' => $this->serviceCategories(),
             'services' => $this->activeServices(),
@@ -73,6 +84,10 @@ class ServiceRecommendedController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $this->validateRecommendation($request);
 
         $recommendation = ServiceRecommended::query()->create([
@@ -84,8 +99,12 @@ class ServiceRecommendedController extends Controller
             ->with('responseSuccess', "Data #{$recommendation->id} berhasil ditambahkan.");
     }
 
-    public function edit($id): InertiaResponse
+    public function edit($id): InertiaResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $recommendation = ServiceRecommended::query()->findOrFail($id);
 
         return Inertia::render('admin/service-recommended/Edit', [
@@ -97,6 +116,10 @@ class ServiceRecommendedController extends Controller
 
     public function update(Request $request, $id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $recommendation = ServiceRecommended::query()->findOrFail($id);
 
         $validated = $this->validateRecommendation($request, (int) $recommendation->id);
@@ -111,6 +134,10 @@ class ServiceRecommendedController extends Controller
 
     public function destroy($id): RedirectResponse
     {
+        if ($denied = $this->ownerDenied()) {
+            return $denied;
+        }
+
         $recommendation = ServiceRecommended::query()->findOrFail($id);
 
         $recommendation->delete();
@@ -121,6 +148,10 @@ class ServiceRecommendedController extends Controller
 
     public function bulkDestroy(Request $request): RedirectResponse|JsonResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:500'],
             'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
@@ -144,8 +175,12 @@ class ServiceRecommendedController extends Controller
      * Daftar layanan aktif untuk dropdown: JSON {data: [{id, name}]}.
      * Mendukung filter opsional ?service_category_id= dan ?search=.
      */
-    public function serviceList(Request $request): JsonResponse
+    public function serviceList(Request $request): JsonResponse|RedirectResponse
     {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
         $categoryId = $request->input('service_category_id')
             ?? $request->input('category_id')
             ?? $request->input('category');
