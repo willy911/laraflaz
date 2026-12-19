@@ -599,7 +599,7 @@ export default function OrderHistory({ orders, filters }) {
                             onSubmit={onSubmit}
                             className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_auto] md:items-end"
                         >
-                            <div className="space-y-2">
+                            <div className="flex flex-col gap-2">
                                 <Label htmlFor="order-search">Cari Pesanan</Label>
                                 <div className="relative">
                                     <Search
@@ -621,7 +621,7 @@ export default function OrderHistory({ orders, filters }) {
                                 </div>
                             </div>
 
-                            <div className="space-y-2">
+                            <div className="flex flex-col gap-2">
                                 <Label htmlFor="order-status">Status</Label>
                                 <Select
                                     value={statusFilter === '' ? 'all' : statusFilter}

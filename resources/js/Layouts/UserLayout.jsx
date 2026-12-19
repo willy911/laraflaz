@@ -88,6 +88,12 @@ function isActive(currentUrl, href) {
         return path === '/dashboard' || path === '/dashboard/' || path === '/';
     }
 
+    // Subroute order (`/order/history`, `/order/refill-history`, dst.) punya
+    // menu sendiri, jadi "Buat Pesanan" hanya aktif tepat di `/order`.
+    if (href === '/order') {
+        return path === '/order' || path === '/order/';
+    }
+
     return path === href || path.startsWith(`${href}/`);
 }
 
