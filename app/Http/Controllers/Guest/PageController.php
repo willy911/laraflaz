@@ -12,6 +12,7 @@ use App\Models\ServiceStatsCache;
 use App\Models\WebsiteConfig;
 use App\Support\LegacyText;
 use App\Support\ServiceAverage;
+use App\Support\ServiceCategoryOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -151,9 +152,13 @@ class PageController extends Controller
             ])
             ->leftJoin('service_category', 'service_category.id', '=', 'service.service_category_id')
             ->leftJoin('service_stats_cache', 'service_stats_cache.service_id', '=', 'service.id')
-            ->where('service.status', 1)
-            ->orderBy('service_category.name')
-            ->orderBy('service.price');
+            ->where('service.status', 1);
+
+        if (! ServiceCategoryOrder::applyToQuery($query, 'service.service_category_id')) {
+            $query->orderBy('service_category.name');
+        }
+
+        $query->orderBy('service.price');
 
         if ($category !== null && $category !== '') {
             $query->where('service.service_category_id', (int) $category);
@@ -208,9 +213,15 @@ class PageController extends Controller
             'is_favorite' => isset($favoriteLookup[(int) $service->id]),
         ]);
 
+        $categoryQuery = ServiceCategory::query();
+
+        if (! ServiceCategoryOrder::applyToQuery($categoryQuery, 'service_category.id')) {
+            $categoryQuery->orderBy('name');
+        }
+
         return inertia('guest/PriceList', [
             'services' => $services,
-            'categories' => ServiceCategory::query()->orderBy('name')->get(['id', 'name']),
+            'categories' => $categoryQuery->get(['id', 'name']),
             'filters' => [
                 'rows' => (string) $perPage,
                 'category' => $category !== null ? (string) $category : '',

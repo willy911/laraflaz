@@ -268,6 +268,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::match(['put', 'patch'], '/service-category/{id}', [AdminServiceCategoryController::class, 'update'])->whereNumber('id')->name('service-category.update');
         Route::delete('/service-category/{id}', [AdminServiceCategoryController::class, 'destroy'])->whereNumber('id')->name('service-category.destroy');
         Route::post('/service-category/bulk-delete', [AdminServiceCategoryController::class, 'bulkDestroy'])->name('service-category.bulk-delete');
+        Route::post('/service-category/reorder', [AdminServiceCategoryController::class, 'reorder'])->name('service-category.reorder');
 
         // Orders (CI admin/Order)
         Route::get('/order', [AdminOrderController::class, 'index'])->name('order.index');

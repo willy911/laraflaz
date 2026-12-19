@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Support\LegacyText;
+use App\Support\ServiceCategoryOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
@@ -33,15 +35,20 @@ class ServiceCategoryController extends Controller
     {
         $search = trim((string) $request->input('search', ''));
 
-        $categories = ServiceCategory::query()
+        $query = ServiceCategory::query()
             ->select([
                 'id',
                 'slug',
                 'name',
                 DB::raw('(SELECT COUNT(*) FROM service WHERE service.service_category_id = service_category.id) AS services_count'),
             ])
-            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))
-            ->orderByDesc('id')
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
+
+        if (! ServiceCategoryOrder::applyToQuery($query, 'service_category.id')) {
+            $query->orderByDesc('id');
+        }
+
+        $categories = $query
             ->paginate(15)
             ->withQueryString();
 
@@ -171,6 +178,37 @@ class ServiceCategoryController extends Controller
 
         if ($request->wantsJson()) {
             return response()->json(['status' => true, 'message' => $message]);
+        }
+
+        return redirect()->back(fallback: self::INDEX_URL)
+            ->with('responseSuccess', $message);
+    }
+
+    /**
+     * Simpan urutan kustom kategori layanan ke website_config.
+     */
+    public function reorder(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+
+        $ids = array_values(array_map(static fn ($id): int => (int) $id, $validated['ids']));
+        $order = ServiceCategoryOrder::saveOrder($ids);
+
+        if ($order === []) {
+            throw ValidationException::withMessages(['ids' => 'Kategori tidak ditemukan.']);
+        }
+
+        $message = 'Urutan kategori berhasil disimpan.';
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'status' => true,
+                'message' => $message,
+                'order' => $order,
+            ]);
         }
 
         return redirect()->back(fallback: self::INDEX_URL)

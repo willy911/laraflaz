@@ -8,6 +8,7 @@ use App\Models\ServiceFavorit;
 use App\Services\Order\OrderPlacementException;
 use App\Services\Order\OrderPlacementService;
 use App\Support\ServiceAverage;
+use App\Support\ServiceCategoryOrder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -175,7 +176,7 @@ class OrderController extends Controller
      */
     private function activeServices(?int $favoriteUserId = null): array
     {
-        $services = Service::query()
+        $query = Service::query()
             ->select(
                 'service.*',
                 'service_stats_cache.average_time_text',
@@ -190,8 +191,13 @@ class OrderController extends Controller
             )
             ->with('category')
             ->leftJoin('service_stats_cache', 'service_stats_cache.service_id', '=', 'service.id')
-            ->where('service.status', 1)
-            ->orderBy('service.service_category_id')
+            ->where('service.status', 1);
+
+        if (! ServiceCategoryOrder::applyToQuery($query, 'service.service_category_id')) {
+            $query->orderBy('service.service_category_id');
+        }
+
+        $services = $query
             ->orderBy('service.name')
             ->get();
 
