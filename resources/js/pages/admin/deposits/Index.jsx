@@ -256,17 +256,20 @@ export default function DepositIndex({ deposits, filters = {}, statuses = [] }) 
                                                 </TableCell>
                                                 <TableCell>
                                                     <div className="flex items-center gap-1.5">
-                                                        {deposit.status === 'Pending' && (
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                onClick={() => handleConfirm(deposit)}
-                                                                title="Konfirmasi"
-                                                            >
-                                                                <Check className="h-4 w-4" aria-hidden="true" />
-                                                                Konfirmasi
-                                                            </Button>
-                                                        )}
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={() => handleConfirm(deposit)}
+                                                            disabled={deposit.status !== 'Pending'}
+                                                            title={
+                                                                deposit.status === 'Pending'
+                                                                    ? 'Konfirmasi'
+                                                                    : 'Hanya deposit Pending yang dapat dikonfirmasi'
+                                                            }
+                                                        >
+                                                            <Check className="h-4 w-4" aria-hidden="true" />
+                                                            Konfirmasi
+                                                        </Button>
                                                         <Button
                                                             type="button"
                                                             variant="outline"

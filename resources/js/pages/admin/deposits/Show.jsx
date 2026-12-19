@@ -126,14 +126,13 @@ export function DepositDetailContent({ deposit, statuses = [], inDialog = false 
                 </CardHeader>
                 <CardContent>
                     <div className="space-y-4">
-                        {isPending ? (
-                            <div className="flex flex-wrap gap-2">
-                                <Button type="button" size="sm" onClick={handleConfirm}>
-                                    <Check className="h-4 w-4" aria-hidden="true" />
-                                    Konfirmasi Deposit (Success)
-                                </Button>
-                            </div>
-                        ) : (
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" size="sm" onClick={handleConfirm} disabled={!isPending}>
+                                <Check className="h-4 w-4" aria-hidden="true" />
+                                Konfirmasi Deposit (Success)
+                            </Button>
+                        </div>
+                        {!isPending && (
                             <p className="text-sm text-muted-foreground">
                                 Deposit sudah final ({deposit.status}); konfirmasi ulang tidak akan mengkredit lagi.
                             </p>
