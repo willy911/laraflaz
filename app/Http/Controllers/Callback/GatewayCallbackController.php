@@ -261,40 +261,41 @@ class GatewayCallbackController extends Controller
     }
 
     /**
-     * Notif::flazpay() CI.
+     * Notif::flazpay() CI — kontrak callback legacy FlazPay yang nyata.
      *
-     * Signature wajib HMAC-SHA256 dengan flazpay_client_secret (raw body
-     * atau canonical unique_code|status|amount); secret kosong/hilang
-     * fail-closed. Payload hanya dari raw body yang ditandatangani.
-     * Status Pending hanya menyimpan callback tanpa kredit; Success
-     * mengkredit tepat sekali; Canceled membatalkan dari Pending.
-     * Semua status wajib membawa nominal valid dan direkonsiliasi dengan
-     * deposit.amount.
+     * Payload (mid, client_id, client_secret opsional, pay_id opsional,
+     * unique_code, status, signature) hanya dari raw body. Signature wajib
+     * MD5: md5(merchant_id . client_id . client_secret . unique_code .
+     * 'CallbackStatus') dengan kredensial dari website_config, BUKAN nilai
+     * dari payload. Kredensial kosong/hilang, mid/client_id tidak cocok,
+     * client_secret payload salah, atau signature beda = fail-closed.
+     *
+     * Status case-insensitive: paid -> Success (kredit sekali); failed /
+     * expired -> Canceled. Tidak ada status Pending lagi. Amount opsional
+     * (kontrak nyata tidak mengirim amount); bila ada direkonsiliasi
+     * terhadap deposit.amount. client_secret tidak pernah disimpan/dilog.
      */
     public function notifFlazpay(Request $request): JsonResponse
     {
         $rawBody = $this->rawBody($request);
         $payload = $this->payloadFromRawBody($rawBody);
 
-        $uniqueCode = $payload['unique_code'] ?? null;
-        $status = $payload['status'] ?? null;
+        $required = [];
 
-        if (! is_scalar($uniqueCode) || is_bool($uniqueCode)
-            || ! is_scalar($status) || is_bool($status)) {
-            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
-        }
+        foreach (['mid', 'client_id', 'unique_code', 'status'] as $field) {
+            $value = $payload[$field] ?? null;
 
-        $uniqueCode = trim((string) $uniqueCode);
-        $status = trim((string) $status);
+            if (! is_scalar($value) || is_bool($value)) {
+                return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+            }
 
-        if ($uniqueCode === '' || $status === '') {
-            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
-        }
+            $value = trim((string) $value);
 
-        [$amountValid, $expectedAmount, $amountRaw] = $this->callbackAmount($payload);
+            if ($value === '') {
+                return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+            }
 
-        if (! $amountValid || $expectedAmount === null) {
-            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+            $required[$field] = $value;
         }
 
         $signature = $this->callbackSignature($request, $payload);
@@ -303,23 +304,73 @@ class GatewayCallbackController extends Controller
             return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
         }
 
+        $payloadClientSecret = $payload['client_secret'] ?? null;
+
+        if ($payloadClientSecret !== null
+            && (! is_scalar($payloadClientSecret) || is_bool($payloadClientSecret))) {
+            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+        }
+
+        $merchantId = $this->websiteConfig('flazpay_merchant_id');
+        $clientId = $this->websiteConfig('flazpay_client_id');
         $clientSecret = $this->websiteConfig('flazpay_client_secret');
 
-        // Nilai website_config kosong/hilang diperlakukan sebagai
+        // Kredensial website_config kosong/hilang diperlakukan sebagai
         // signature gagal (bukan exception 500) — fail-closed.
-        if ($clientSecret === null || $clientSecret === '') {
+        if ($merchantId === null || trim($merchantId) === ''
+            || $clientId === null || trim($clientId) === ''
+            || $clientSecret === null || trim($clientSecret) === '') {
             return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
         }
 
-        if (! $this->signatureMatches(
-            $rawBody,
-            $uniqueCode,
-            $status,
-            $amountRaw,
-            $clientSecret,
-            $signature
-        )) {
+        if (! hash_equals(trim($merchantId), $required['mid'])
+            || ! hash_equals(trim($clientId), $required['client_id'])) {
             return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
+        }
+
+        // client_secret payload tidak dipakai menghitung signature; bila
+        // dikirim non-kosong tetap harus cocok dengan config.
+        if ($payloadClientSecret !== null) {
+            $providedClientSecret = trim((string) $payloadClientSecret);
+
+            if ($providedClientSecret !== ''
+                && ! hash_equals(trim($clientSecret), $providedClientSecret)) {
+                return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
+            }
+        }
+
+        $uniqueCode = $required['unique_code'];
+
+        $expectedSignature = md5(
+            $merchantId.$clientId.$clientSecret.$uniqueCode.'CallbackStatus'
+        );
+
+        if (! hash_equals(strtolower($expectedSignature), strtolower(trim($signature)))) {
+            return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
+        }
+
+        $action = match (strtolower(trim($required['status']))) {
+            'paid' => 'success',
+            'failed', 'expired' => 'cancel',
+            default => null,
+        };
+
+        if ($action === null) {
+            return response()->json(['success' => false, 'message' => 'Unknown status'], 200);
+        }
+
+        $hasAmount = (array_key_exists('amount', $payload) && $payload['amount'] !== null)
+            || (array_key_exists('amount_formatted', $payload) && $payload['amount_formatted'] !== null)
+            || (array_key_exists('amount_formated', $payload) && $payload['amount_formated'] !== null);
+
+        $expectedAmount = null;
+
+        if ($hasAmount) {
+            [$amountValid, $expectedAmount] = $this->callbackAmount($payload);
+
+            if (! $amountValid || $expectedAmount === null) {
+                return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+            }
         }
 
         // FlazPay hanya boleh menyentuh deposit dengan gateway flazpay.
@@ -332,7 +383,8 @@ class GatewayCallbackController extends Controller
             return response()->json(['success' => false, 'message' => 'Deposit not found'], 200);
         }
 
-        if (abs((float) $deposit->amount - (float) $expectedAmount) >= 0.00001) {
+        if ($expectedAmount !== null
+            && abs((float) $deposit->amount - $expectedAmount) >= 0.00001) {
             return response()->json(['success' => false, 'message' => 'Amount mismatch'], 200);
         }
 
@@ -340,24 +392,17 @@ class GatewayCallbackController extends Controller
             return response()->json(['success' => true, 'message' => 'Already finalized'], 200);
         }
 
-        $rawToStore = $rawBody !== '' ? $rawBody : json_encode($payload);
+        // Jangan pernah menyimpan client_secret (maupun raw body yang
+        // memuatnya) ke deposit.payment_gateway_callback.
+        $safePayload = $payload;
+        unset($safePayload['client_secret'], $safePayload['clientSecret']);
+        $rawToStore = json_encode($safePayload);
 
-        if ($status === 'Pending') {
-            $recorded = $this->completion()->recordPendingCallback(
-                $uniqueCode,
-                'flazpay',
-                $rawToStore,
-                $expectedAmount
-            );
-
-            if (! $recorded) {
-                return response()->json(['success' => false, 'message' => 'Amount mismatch'], 200);
-            }
-
-            return response()->json(['success' => true, 'message' => 'Deposit set to Pending'], 200);
+        if (! is_string($rawToStore)) {
+            $rawToStore = '';
         }
 
-        if ($status === 'Success') {
+        if ($action === 'success') {
             $completed = $this->completion()->completeByReference(
                 $uniqueCode,
                 'flazpay',
@@ -382,28 +427,24 @@ class GatewayCallbackController extends Controller
             return response()->json(['success' => false, 'message' => 'User or method not found'], 200);
         }
 
-        if ($status === 'Canceled') {
-            $canceled = $this->completion()->cancelByReference(
-                $uniqueCode,
-                'flazpay',
-                $rawToStore,
-                $expectedAmount
-            );
+        $canceled = $this->completion()->cancelByReference(
+            $uniqueCode,
+            'flazpay',
+            $rawToStore,
+            $expectedAmount
+        );
 
-            if ($canceled) {
-                return response()->json(['success' => true, 'message' => 'Deposit canceled'], 200);
-            }
+        if ($canceled) {
+            return response()->json(['success' => true, 'message' => 'Deposit canceled'], 200);
+        }
 
-            $freshStatus = $deposit->fresh()?->status;
+        $freshStatus = $deposit->fresh()?->status;
 
-            if ($freshStatus === 'Pending') {
-                return response()->json(['success' => false, 'message' => 'Amount mismatch'], 200);
-            }
-
+        if (in_array($freshStatus, ['Success', 'Canceled'], true)) {
             return response()->json(['success' => true, 'message' => 'Already finalized'], 200);
         }
 
-        return response()->json(['success' => false, 'message' => 'Unknown status'], 200);
+        return response()->json(['success' => false, 'message' => 'Cancel failed'], 200);
     }
 
     // ------------------------------------------------------------------
