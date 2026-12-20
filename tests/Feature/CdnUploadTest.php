@@ -581,7 +581,7 @@ class CdnUploadTest extends TestCase
 
             $invalid = $service->testConnection();
             $this->assertFalse($invalid['ok']);
-            $this->assertSame('Endpoint CDN tidak valid.', $invalid['message']);
+            $this->assertSame('Endpoint CDN tidak valid atau tidak diizinkan.', $invalid['message']);
         }
 
         Http::assertNothingSent();
@@ -618,7 +618,7 @@ class CdnUploadTest extends TestCase
             ],
         ]);
         $invalid->assertRedirect();
-        $invalid->assertSessionHas('responseError', 'Endpoint CDN tidak valid.');
+        $invalid->assertSessionHas('responseError', 'Endpoint CDN tidak valid atau tidak diizinkan.');
         Http::assertNothingSent();
 
         $success = $this->post('/admin/website-config/cdn-test', [

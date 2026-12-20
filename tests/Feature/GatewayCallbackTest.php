@@ -196,7 +196,7 @@ class GatewayCallbackTest extends TestCase
             'updated_at' => now()->format('Y-m-d H:i:s'),
         ]);
 
-        $rawBody = json_encode(['merchant_ref' => $reference, 'status' => 'PAID']);
+        $rawBody = json_encode(['merchant_ref' => $reference, 'status' => 'PAID', 'amount' => 10000]);
         $signature = hash_hmac('sha256', $rawBody, $privateKey);
 
         $response = $this->controller()->tripay($this->tripayRequest($rawBody, $signature));
@@ -233,11 +233,18 @@ class GatewayCallbackTest extends TestCase
         $reference = $this->uniqueReference('paydisini');
         $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 5000.0, 4800.0);
 
-        $request = Request::create('/notif/paydisini', 'POST', [
+        $rawBody = json_encode([
             'unique_code' => $reference,
             'status' => 'Success',
-            'signature' => md5($secret.$reference.'CallbackStatus'),
+            'amount' => 5000,
         ]);
+
+        // Signature HMAC-SHA256 atas raw body lewat header.
+        $request = $this->signedRawRequest(
+            '/notif/paydisini',
+            $rawBody,
+            'sha256='.hash_hmac('sha256', $rawBody, $secret)
+        );
 
         $response = $this->controller()->notifPaydisini($request);
         $body = json_decode((string) $response->getContent(), true);
@@ -257,11 +264,21 @@ class GatewayCallbackTest extends TestCase
         $reference = $this->uniqueReference('paycb');
         $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 5000.0, 4800.0);
 
-        $makeRequest = fn (): Request => Request::create('/paydisini/callback', 'POST', [
+        // Form-urlencoded nyata di raw body; signature canonical
+        // unique_code|status|amount ada di field payload.
+        $rawBody = http_build_query([
             'unique_code' => $reference,
             'status' => 'Success',
-            'signature' => md5($secret.$reference.'CallbackStatus'),
+            'amount' => '5000',
+            'signature' => hash_hmac('sha256', $reference.'|Success|5000', $secret),
         ]);
+
+        $makeRequest = fn (): Request => $this->signedRawRequest(
+            '/paydisini/callback',
+            $rawBody,
+            null,
+            'application/x-www-form-urlencoded'
+        );
 
         $response = $this->controller()->paydisiniCallback($makeRequest());
         $body = json_decode((string) $response->getContent(), true);
@@ -285,17 +302,23 @@ class GatewayCallbackTest extends TestCase
 
     public function test_notif_flazpay_success_credits_and_canceled_does_not(): void
     {
+        $secret = $this->flazpaySecret();
         $userId = $this->makeUser('zz_callback_test', 3000.0);
 
         // Success -> kredit tepat sekali.
         $successReference = $this->uniqueReference('flazok');
         $successDepositId = $this->makeDeposit($userId, $successReference, 'flazpay', 7000.0, 7000.0);
 
-        $successResponse = $this->controller()->notifFlazpay(Request::create('/notif/flazpay', 'POST', [
+        $successRawBody = json_encode([
             'unique_code' => $successReference,
             'status' => 'Success',
-            'signature' => $this->flazpaySignature($successReference),
-        ]));
+            'amount' => '7000',
+            'signature' => $this->flazpaySignature($successReference, 'Success', '7000', $secret),
+        ]);
+
+        $successResponse = $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $successRawBody)
+        );
         $successBody = json_decode((string) $successResponse->getContent(), true);
 
         $this->assertSame(['success' => true, 'message' => 'Deposit success processed once'], $successBody);
@@ -308,11 +331,16 @@ class GatewayCallbackTest extends TestCase
         $cancelReference = $this->uniqueReference('flazcancel');
         $cancelDepositId = $this->makeDeposit($userId, $cancelReference, 'flazpay', 8000.0, 8000.0);
 
-        $pendingBody = json_decode((string) $this->controller()->notifFlazpay(Request::create('/notif/flazpay', 'POST', [
+        $pendingRawBody = json_encode([
             'unique_code' => $cancelReference,
             'status' => 'Pending',
-            'signature' => $this->flazpaySignature($cancelReference),
-        ]))->getContent(), true);
+            'amount' => '8000',
+            'signature' => $this->flazpaySignature($cancelReference, 'Pending', '8000', $secret),
+        ]);
+
+        $pendingBody = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $pendingRawBody)
+        )->getContent(), true);
 
         $this->assertSame(['success' => true, 'message' => 'Deposit set to Pending'], $pendingBody);
         $pendingRow = $this->depositRow($cancelDepositId);
@@ -321,11 +349,16 @@ class GatewayCallbackTest extends TestCase
         $this->assertStringContainsString($cancelReference, (string) $pendingRow->payment_gateway_callback);
         $this->assertEqualsWithDelta(10000.0, $this->userBalance($userId), 0.001);
 
-        $cancelBody = json_decode((string) $this->controller()->notifFlazpay(Request::create('/notif/flazpay', 'POST', [
+        $cancelRawBody = json_encode([
             'unique_code' => $cancelReference,
             'status' => 'Canceled',
-            'signature' => $this->flazpaySignature($cancelReference),
-        ]))->getContent(), true);
+            'amount' => '8000',
+            'signature' => $this->flazpaySignature($cancelReference, 'Canceled', '8000', $secret),
+        ]);
+
+        $cancelBody = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $cancelRawBody)
+        )->getContent(), true);
 
         $this->assertSame(['success' => true, 'message' => 'Deposit canceled'], $cancelBody);
         $this->assertSame('Canceled', $this->depositRow($cancelDepositId)->status);
@@ -339,11 +372,16 @@ class GatewayCallbackTest extends TestCase
         $reference = $this->uniqueReference('flazbad');
         $depositId = $this->makeDeposit($userId, $reference, 'flazpay', 7000.0, 7000.0);
 
-        $body = json_decode((string) $this->controller()->notifFlazpay(Request::create('/notif/flazpay', 'POST', [
+        $rawBody = json_encode([
             'unique_code' => $reference,
             'status' => 'Success',
+            'amount' => '7000',
             'signature' => 'invalid-signature-for-test',
-        ]))->getContent(), true);
+        ]);
+
+        $body = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $rawBody)
+        )->getContent(), true);
 
         $this->assertSame(['success' => false, 'message' => 'Invalid signature'], $body);
         $this->assertSame('Pending', $this->depositRow($depositId)->status);
@@ -635,6 +673,392 @@ class GatewayCallbackTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // (e) Keamanan callback T5: raw-body binding, HMAC, nominal, gateway
+    // ------------------------------------------------------------------
+
+    public function test_paydisini_payload_ignores_query_params_when_raw_body_signature_valid(): void
+    {
+        $secret = $this->effectivePaydisiniSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 2000.0);
+        $reference = $this->uniqueReference('payquery');
+        $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 5000.0, 4800.0);
+
+        $rawBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Success',
+            'amount' => 5000,
+        ]);
+        $signature = hash_hmac('sha256', $rawBody, $secret);
+
+        // Query string berisi field berbeda; payload tetap hanya raw body.
+        $uri = '/notif/paydisini?unique_code='.urlencode($this->uniqueReference('other'))
+            .'&status=Canceled&amount=1';
+        $request = $this->signedRawRequest($uri, $rawBody, $signature);
+
+        $response = $this->controller()->notifPaydisini($request);
+        $body = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(['success' => true], $body);
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(6800.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+    }
+
+    public function test_callback_tampered_amount_or_status_after_signature_is_rejected(): void
+    {
+        $secret = $this->effectivePaydisiniSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 2000.0);
+        $reference = $this->uniqueReference('paytamper');
+        $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 5000.0, 4800.0);
+
+        // Signature canonical dibuat untuk amount 5000, body diubah ke 6000.
+        $tamperedAmountBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Success',
+            'amount' => 6000,
+            'signature' => hash_hmac('sha256', $reference.'|Success|5000', $secret),
+        ]);
+
+        $amountTampered = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $tamperedAmountBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false], $amountTampered);
+
+        // Signature raw body dari body asli, lalu body ditukar status/amount.
+        $originalBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Success',
+            'amount' => 5000,
+        ]);
+        $rawBodySignature = hash_hmac('sha256', $originalBody, $secret);
+
+        $tamperedStatusBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Canceled',
+            'amount' => 5000,
+        ]);
+
+        $statusTampered = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $tamperedStatusBody, $rawBodySignature)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false], $statusTampered);
+        $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(2000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_paydisini_amount_mismatch_and_pending_mismatch_are_rejected(): void
+    {
+        $secret = $this->effectivePaydisiniSecret();
+        $flazSecret = $this->flazpaySecret();
+
+        $userId = $this->makeUser('zz_callback_test', 2000.0);
+
+        $payRef = $this->uniqueReference('paymismatch');
+        $payDepositId = $this->makeDeposit($userId, $payRef, 'paydisini', 5000.0, 4800.0);
+
+        $payBody = json_encode([
+            'unique_code' => $payRef,
+            'status' => 'Success',
+            'amount' => '4999',
+            'signature' => hash_hmac('sha256', $payRef.'|Success|4999', $secret),
+        ]);
+
+        $payResponse = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $payBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false], $payResponse);
+        $this->assertSame('Pending', $this->depositRow($payDepositId)->status);
+
+        $flazRef = $this->uniqueReference('flazmismatch');
+        $flazDepositId = $this->makeDeposit($userId, $flazRef, 'flazpay', 7000.0, 7000.0);
+
+        $flazBody = json_encode([
+            'unique_code' => $flazRef,
+            'status' => 'Success',
+            'amount' => '6999',
+            'signature' => $this->flazpaySignature($flazRef, 'Success', '6999', $flazSecret),
+        ]);
+
+        $flazBodyDecoded = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $flazBody)
+        )->getContent(), true);
+
+        $this->assertFalse($flazBodyDecoded['success'] ?? null);
+        $this->assertSame('Pending', $this->depositRow($flazDepositId)->status);
+
+        // FlazPay Pending dengan nominal mismatch: fail-closed, callback
+        // tidak disimpan.
+        $flazPendingRef = $this->uniqueReference('flazpendmismatch');
+        $flazPendingId = $this->makeDeposit($userId, $flazPendingRef, 'flazpay', 8000.0, 8000.0);
+
+        $flazPendingBody = json_encode([
+            'unique_code' => $flazPendingRef,
+            'status' => 'Pending',
+            'amount' => '7999',
+            'signature' => $this->flazpaySignature($flazPendingRef, 'Pending', '7999', $flazSecret),
+        ]);
+
+        $flazPendingDecoded = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $flazPendingBody)
+        )->getContent(), true);
+
+        $this->assertFalse($flazPendingDecoded['success'] ?? null);
+        $pendingRow = $this->depositRow($flazPendingId);
+        $this->assertSame('Pending', $pendingRow->status);
+        $this->assertNull($pendingRow->payment_gateway_callback);
+
+        $this->assertEqualsWithDelta(2000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_callback_gateway_filter_has_no_empty_fallback(): void
+    {
+        $paySecret = $this->effectivePaydisiniSecret();
+        $flazSecret = $this->flazpaySecret();
+
+        $userId = $this->makeUser('zz_callback_test', 2000.0);
+
+        // Paydisini tidak boleh menyentuh deposit tripay maupun gateway ''.
+        $tripayRef = $this->uniqueReference('paycross');
+        $tripayDepositId = $this->makeDeposit($userId, $tripayRef, 'tripay', 5000.0, 4800.0);
+
+        $payBodyForTripay = json_encode([
+            'unique_code' => $tripayRef,
+            'status' => 'Success',
+            'amount' => 5000,
+            'signature' => hash_hmac('sha256', $tripayRef.'|Success|5000', $paySecret),
+        ]);
+
+        $payCross = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $payBodyForTripay)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false], $payCross);
+        $this->assertSame('Pending', $this->depositRow($tripayDepositId)->status);
+
+        $emptyRef = $this->uniqueReference('payempty');
+        $emptyDepositId = $this->makeDeposit($userId, $emptyRef, '', 5000.0, 4800.0);
+
+        $payBodyForEmpty = json_encode([
+            'unique_code' => $emptyRef,
+            'status' => 'Success',
+            'amount' => 5000,
+            'signature' => hash_hmac('sha256', $emptyRef.'|Success|5000', $paySecret),
+        ]);
+
+        $payEmpty = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $payBodyForEmpty)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false], $payEmpty);
+        $this->assertSame('Pending', $this->depositRow($emptyDepositId)->status);
+
+        // FlazPay tidak boleh menyentuh deposit gateway lain (paydisini).
+        $flazRef = $this->uniqueReference('flazcross');
+        $flazDepositId = $this->makeDeposit($userId, $flazRef, 'paydisini', 7000.0, 7000.0);
+
+        $flazBody = json_encode([
+            'unique_code' => $flazRef,
+            'status' => 'Success',
+            'amount' => 7000,
+            'signature' => $this->flazpaySignature($flazRef, 'Success', '7000', $flazSecret),
+        ]);
+
+        $flazCross = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $flazBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false, 'message' => 'Deposit not found'], $flazCross);
+        $this->assertSame('Pending', $this->depositRow($flazDepositId)->status);
+
+        $this->assertEqualsWithDelta(2000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_legacy_md5_signatures_are_rejected(): void
+    {
+        $paySecret = $this->effectivePaydisiniSecret();
+        $flazSecret = $this->flazpaySecret();
+
+        $userId = $this->makeUser('zz_callback_test', 2000.0);
+
+        $payRef = $this->uniqueReference('paymd5');
+        $payDepositId = $this->makeDeposit($userId, $payRef, 'paydisini', 5000.0, 4800.0);
+
+        $payBody = json_encode([
+            'unique_code' => $payRef,
+            'status' => 'Success',
+            'amount' => 5000,
+            'signature' => md5($paySecret.$payRef.'CallbackStatus'),
+        ]);
+
+        $payResult = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $payBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false], $payResult);
+        $this->assertSame('Pending', $this->depositRow($payDepositId)->status);
+
+        $flazRef = $this->uniqueReference('flazmd5');
+        $flazDepositId = $this->makeDeposit($userId, $flazRef, 'flazpay', 7000.0, 7000.0);
+
+        $merchantId = $this->configValue('flazpay_merchant_id') ?? '';
+        $clientId = $this->configValue('flazpay_client_id') ?? '';
+
+        $flazBody = json_encode([
+            'unique_code' => $flazRef,
+            'status' => 'Success',
+            'amount' => 7000,
+            'signature' => md5($merchantId.$clientId.$flazSecret.$flazRef.'CallbackStatus'),
+        ]);
+
+        $flazResult = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $flazBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false, 'message' => 'Invalid signature'], $flazResult);
+        $this->assertSame('Pending', $this->depositRow($flazDepositId)->status);
+
+        $this->assertEqualsWithDelta(2000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_flazpay_missing_or_invalid_amount_is_rejected_for_all_statuses(): void
+    {
+        $flazSecret = $this->flazpaySecret();
+
+        $userId = $this->makeUser('zz_callback_test', 3000.0);
+        $reference = $this->uniqueReference('flaznoamt');
+        $depositId = $this->makeDeposit($userId, $reference, 'flazpay', 7000.0, 7000.0);
+
+        foreach (['Success', 'Canceled', 'Pending'] as $status) {
+            $rawBody = json_encode([
+                'unique_code' => $reference,
+                'status' => $status,
+                'signature' => hash_hmac('sha256', $reference.'|'.$status.'|', $flazSecret),
+            ]);
+
+            // Signature raw body valid sekalipun, amount absen tetap ditolak.
+            $result = json_decode((string) $this->controller()->notifFlazpay(
+                $this->signedRawRequest('/notif/flazpay', $rawBody, hash_hmac('sha256', $rawBody, $flazSecret))
+            )->getContent(), true);
+
+            $this->assertSame(['success' => false, 'message' => 'Bad payload'], $result);
+        }
+
+        $invalidBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Success',
+            'amount' => 'not-a-number',
+            'signature' => hash_hmac('sha256', $reference.'|Success|not-a-number', $flazSecret),
+        ]);
+
+        $invalidResult = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $invalidBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false, 'message' => 'Bad payload'], $invalidResult);
+
+        $zeroBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Success',
+            'amount' => '0',
+            'signature' => hash_hmac('sha256', $reference.'|Success|0', $flazSecret),
+        ]);
+
+        $zeroResult = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $zeroBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => false, 'message' => 'Bad payload'], $zeroResult);
+
+        $row = $this->depositRow($depositId);
+        $this->assertSame('Pending', $row->status);
+        $this->assertNull($row->payment_gateway_callback);
+        $this->assertEqualsWithDelta(3000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+    }
+
+    public function test_paydisini_amount_formatted_fallback_is_normalized(): void
+    {
+        $secret = $this->effectivePaydisiniSecret();
+
+        $userId = $this->makeUser('zz_callback_test', 2000.0);
+        $reference = $this->uniqueReference('payfmt');
+        $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 5000.0, 4800.0);
+
+        $rawBody = json_encode([
+            'unique_code' => $reference,
+            'status' => 'Success',
+            'amount_formatted' => 'Rp 5.000',
+            'signature' => hash_hmac('sha256', $reference.'|Success|5000', $secret),
+        ]);
+
+        $result = json_decode((string) $this->controller()->paydisiniCallback(
+            $this->signedRawRequest('/paydisini/callback', $rawBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => true], $result);
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(6800.0, $this->userBalance($userId), 0.001);
+    }
+
+    public function test_tripay_missing_or_mismatched_amount_leaves_deposit_pending(): void
+    {
+        $privateKey = $this->requireConfigValue('tripay_private_key');
+
+        $userId = $this->makeUser('zz_callback_test', 1000.0);
+        $reference = $this->uniqueReference('tripayamt');
+        $depositId = $this->makeDeposit($userId, $reference, 'tripay', 10000.0, 9900.0, [
+            'payment_gateway_response' => json_encode(['data' => ['merchant_ref' => $reference]]),
+        ]);
+
+        $bodies = [
+            ['merchant_ref' => $reference, 'status' => 'PAID'],
+            ['merchant_ref' => $reference, 'status' => 'PAID', 'amount' => 9999],
+            ['merchant_ref' => $reference, 'status' => 'PAID', 'amount' => 'not-a-number'],
+            ['merchant_ref' => $reference, 'status' => 'EXPIRED', 'amount' => 9999],
+        ];
+
+        foreach ($bodies as $payload) {
+            $rawBody = json_encode($payload);
+            $signature = hash_hmac('sha256', $rawBody, $privateKey);
+
+            $response = $this->controller()->tripay($this->tripayRequest($rawBody, $signature));
+
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('true', $response->getContent());
+            $this->assertSame('Pending', $this->depositRow($depositId)->status);
+        }
+
+        $this->assertEqualsWithDelta(1000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+
+        // Nested data.amount valid -> baru diselesaikan.
+        $nestedBody = json_encode([
+            'data' => [
+                'merchant_ref' => $reference,
+                'status' => 'PAID',
+                'amount' => 10000,
+            ],
+        ]);
+        $nestedSignature = hash_hmac('sha256', $nestedBody, $privateKey);
+
+        $nestedResponse = $this->controller()->tripay($this->tripayRequest($nestedBody, $nestedSignature));
+
+        $this->assertSame('true', $nestedResponse->getContent());
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(10900.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -677,18 +1101,37 @@ class GatewayCallbackTest extends TestCase
         return (string) $secret;
     }
 
-    /**
-     * Rumus CI Notif::flazpay() (tanpa nilai): md5(merchant_id . client_id
-     * . client_secret . unique_code . 'CallbackStatus'), komponen pertama
-     * dari website_config fp_test_dev.
-     */
-    private function flazpaySignature(string $uniqueCode): string
+    private function flazpaySecret(): string
     {
-        $merchantId = $this->requireConfigValue('flazpay_merchant_id');
-        $clientId = $this->requireConfigValue('flazpay_client_id');
-        $clientSecret = $this->requireConfigValue('flazpay_client_secret');
+        return $this->requireConfigValue('flazpay_client_secret');
+    }
 
-        return md5($merchantId.$clientId.$clientSecret.$uniqueCode.'CallbackStatus');
+    /**
+     * Signature kanonik FlazPay: HMAC-SHA256 unique_code|status|amount
+     * dengan flazpay_client_secret dari website_config fp_test_dev.
+     */
+    private function flazpaySignature(string $uniqueCode, string $status, string $amountRaw, string $secret): string
+    {
+        return hash_hmac('sha256', $uniqueCode.'|'.$status.'|'.$amountRaw, $secret);
+    }
+
+    /**
+     * Request callback dengan raw body nyata (JSON/form) dan signature
+     * opsional di header X-Callback-Signature.
+     */
+    private function signedRawRequest(
+        string $uri,
+        string $rawBody,
+        ?string $signature = null,
+        string $contentType = 'application/json'
+    ): Request {
+        $server = ['CONTENT_TYPE' => $contentType];
+
+        if ($signature !== null) {
+            $server['HTTP_X_CALLBACK_SIGNATURE'] = $signature;
+        }
+
+        return Request::create($uri, 'POST', [], [], [], $server, $rawBody);
     }
 
     private function tripayRequest(string $rawBody, string $signature, string $event = 'payment_status'): Request

@@ -3,6 +3,7 @@
 namespace App\Services\Cron;
 
 use App\Models\ApiRequestParam;
+use App\Support\ProviderParam;
 use Illuminate\Support\Collection;
 
 /**
@@ -35,7 +36,7 @@ class ProviderParamBuilder
 
         foreach ($this->rows($apiId, 'service') as $row) {
             if ($row->param_type === 'custom') {
-                $params[(string) $row->param_key] = $row->param_value;
+                $params[(string) $row->param_key] = ProviderParam::resolveValue($apiId, $row->param_value);
             }
         }
 
@@ -53,7 +54,7 @@ class ProviderParamBuilder
 
         foreach ($this->rows($apiId, 'status') as $row) {
             if ($row->param_type === 'custom') {
-                $params[(string) $row->param_key] = $row->param_value;
+                $params[(string) $row->param_key] = ProviderParam::resolveValue($apiId, $row->param_value);
             } elseif ((string) $row->param_value === 'id') {
                 $params[(string) $row->param_key] = $apiOrderId;
             }
@@ -73,7 +74,7 @@ class ProviderParamBuilder
 
         foreach ($this->rows($apiId, 'refill') as $row) {
             if ($row->param_type === 'custom') {
-                $params[(string) $row->param_key] = $row->param_value;
+                $params[(string) $row->param_key] = ProviderParam::resolveValue($apiId, $row->param_value);
             } elseif ((string) $row->param_value === 'order_id') {
                 $params[(string) $row->param_key] = $orderApiOrderId;
             }
@@ -93,7 +94,7 @@ class ProviderParamBuilder
 
         foreach ($this->rows($apiId, 'status_refill') as $row) {
             if ($row->param_type === 'custom') {
-                $params[(string) $row->param_key] = $row->param_value;
+                $params[(string) $row->param_key] = ProviderParam::resolveValue($apiId, $row->param_value);
             } elseif ((string) $row->param_value === 'order_id') {
                 $params[(string) $row->param_key] = $apiRefillId;
             }

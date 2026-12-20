@@ -174,7 +174,7 @@ class DepositCreationService
                 $phoneNumber
             );
         } elseif ($gateway === 'tripay') {
-            [$responseBody, $decoded] = $this->createViaTripay(
+            [$responseBody, $decoded, $reference] = $this->createViaTripay(
                 $user,
                 $method,
                 $amount,
@@ -227,27 +227,55 @@ class DepositCreationService
     }
 
     /**
-     * Reference pra-assign: paydisini memakai gaya CI time+random(1000,9999)
-     * sebagai unique_code; tripay memakai gaya merchantRef CI
-     * time+random(000,999); selain itu (manual/qrisneo) time+random(1000,9999).
+     * Reference pra-assign: acak kriptografis 128-bit (32 karakter hex
+     * uppercase), dicek unik terhadap tabel deposit dengan retry. Tabel
+     * legacy tidak punya unique index, jadi keunikan dijaga di aplikasi.
+     *
+     * @throws DepositCreationException CODE A400 bila gagal mendapat unik
      */
     private function makeReference(?string $gateway): string
     {
-        $generate = static function () use ($gateway): string {
-            if ($gateway === 'tripay') {
-                return time() . str_pad((string) random_int(0, 999), 3, '0', STR_PAD_LEFT);
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $reference = strtoupper(bin2hex(random_bytes(16)));
+
+            if (! Deposit::query()->where('reference', $reference)->exists()) {
+                return $reference;
             }
-
-            return time() . random_int(1000, 9999);
-        };
-
-        $reference = $generate();
-
-        for ($i = 0; $i < 10 && Deposit::query()->where('reference', $reference)->exists(); $i++) {
-            $reference = $generate();
         }
 
-        return substr($reference, 0, 120);
+        throw new DepositCreationException(self::GATEWAY_ERROR);
+    }
+
+    /**
+     * Validasi reference dari respons gateway (unique_code/merchant_ref):
+     * trim, maks 120 karakter, wajib non-empty, dan tidak boleh bertabrakan
+     * dengan deposit lain. Nilai null/absen memakai reference pra-assign.
+     *
+     * @throws DepositCreationException CODE A400 bila invalid/duplikat
+     */
+    private function resolveResponseReference(mixed $value, string $fallback): string
+    {
+        if ($value === null) {
+            return $fallback;
+        }
+
+        if (! is_scalar($value) || is_bool($value)) {
+            throw new DepositCreationException(self::GATEWAY_ERROR);
+        }
+
+        $candidate = trim((string) $value);
+
+        if ($candidate === '') {
+            throw new DepositCreationException(self::GATEWAY_ERROR);
+        }
+
+        $candidate = substr($candidate, 0, 120);
+
+        if (Deposit::query()->where('reference', $candidate)->exists()) {
+            throw new DepositCreationException(self::GATEWAY_ERROR);
+        }
+
+        return $candidate;
     }
 
     /**
@@ -313,10 +341,9 @@ class DepositCreationService
             throw new DepositCreationException(self::GATEWAY_ERROR);
         }
 
-        $responseReference = $decoded['data']['unique_code'] ?? null;
-        $referenceUsed = (is_scalar($responseReference) && (string) $responseReference !== '')
-            ? substr((string) $responseReference, 0, 120)
-            : $reference;
+        $responseData = is_array($decoded['data'] ?? null) ? $decoded['data'] : [];
+        $responseReference = $responseData['unique_code'] ?? null;
+        $referenceUsed = $this->resolveResponseReference($responseReference, $reference);
 
         return [$body, $decoded, $referenceUsed];
     }
@@ -327,7 +354,7 @@ class DepositCreationService
      * merchantCode.merchantRef.amount, Authorization Bearer api key.
      * merchant_ref adalah reference pra-assign yang sama dengan deposit.
      *
-     * @return array{0: string, 1: array} [body mentah, decoded]
+     * @return array{0: string, 1: array, 2: string} [body mentah, decoded, reference respons]
      *
      * @throws DepositCreationException CODE A400 bila gagal/non-sukses
      */
@@ -387,7 +414,11 @@ class DepositCreationService
             throw new DepositCreationException(self::GATEWAY_ERROR);
         }
 
-        return [$body, $decoded];
+        $responseData = is_array($decoded['data'] ?? null) ? $decoded['data'] : [];
+        $responseReference = $responseData['merchant_ref'] ?? null;
+        $referenceUsed = $this->resolveResponseReference($responseReference, $reference);
+
+        return [$body, $decoded, $referenceUsed];
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Models\OrderList;
 use App\Models\RefillList;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Order\OrderPlacementService;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -79,10 +80,12 @@ class CronSyncRefillStatusCommand extends Command
         $params = $paramBuilder->forRefillStatus((int) $value->api_id, $value->api_refill_id);
 
         try {
+            $endPoint = SafeOutboundUrl::assertSafe((string) $apiStatus->end_point);
             $response = Http::timeout(30)
+                ->withoutRedirecting()
                 ->withHeaders(['Accept' => 'application/json'])
                 ->asForm()
-                ->post($apiStatus->end_point, $params);
+                ->post($endPoint, $params);
         } catch (Throwable $e) {
             $this->error('Refill #'.$value->id.' gagal memanggil provider status refill: '.$e->getMessage());
 

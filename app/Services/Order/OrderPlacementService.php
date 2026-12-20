@@ -11,6 +11,9 @@ use App\Models\OrderList;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Pricing\CustomPriceCalculator;
+use App\Support\ProviderParam;
+use App\Support\SafeOutboundUrl;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -31,10 +34,15 @@ use Throwable;
  *    aksi cancel), jadi di sini dibiarkan null.
  *
  * PENGAMAN PROVIDER (syarat mutlak unit order-create):
- *  - Panggilan HTTP ke provider dilakukan untuk provider non-manual
- *    (perilaku CI); provider manual (is_manual = 1) tidak memanggil HTTP.
- *  - Kegagalan konfigurasi/HTTP/provider tanpa id -> OrderPlacementException
- *    'Layanan sedang mengalami gangguan', TANPA insert order.
+ *  - Konfigurasi provider divalidasi sebelum transaksi; konfigurasi tidak
+ *    lengkap -> OrderPlacementException 'Layanan sedang mengalami gangguan'
+ *    TANPA insert order.
+ *  - Saldo didebit + order Pending dibuat dalam SATU transaksi yang commit
+ *    sebelum HTTP ke provider non-manual (provider manual tanpa HTTP).
+ *  - Kegagalan HTTP/provider setelah commit dikompensasi (order Error +
+ *    is_refund=1, price/profit 0, saldo dikredit ulang + log 'refund order'),
+ *    lalu OrderPlacementException 'Layanan sedang mengalami gangguan'.
+ *  - idempotency_key opsional mencegah duplikasi sukses (cache hasil + lock).
  */
 class OrderPlacementService
 {
@@ -138,6 +146,95 @@ class OrderPlacementService
         }
         // END SET PRICE & PROFIT //
 
+        $idempotencyKey = $this->normalizeIdempotencyKey(
+            $data['idempotency_key'] ?? $data['idempotencyKey'] ?? null
+        );
+
+        if ($idempotencyKey === null) {
+            return $this->executePlacement(
+                $user,
+                $service,
+                $data,
+                $target,
+                $quantity,
+                $price,
+                $profit,
+                $customComments,
+                $customLink,
+                $isApiChannel
+            );
+        }
+
+        $hash = hash('sha256', $idempotencyKey);
+        $lockKey = 'order-placement-lock:' . $user->id . ':' . $hash;
+        $resultKey = 'order-placement-result:' . $user->id . ':' . $hash;
+
+        $lock = null;
+        try {
+            $lock = Cache::lock($lockKey, 60);
+            $lock->block(10);
+        } catch (Throwable) {
+            // Fail-safe: bila lock tidak tersedia, lanjut tanpa lock agar
+            // permintaan tidak crash (pemeriksaan cache tetap dijalankan).
+            $lock = null;
+        }
+
+        try {
+            $cachedOrder = $this->cachedIdempotentOrder($user, $resultKey);
+            if ($cachedOrder !== null) {
+                if ($user->exists) {
+                    $user->refresh();
+                }
+
+                return $cachedOrder;
+            }
+
+            $order = $this->executePlacement(
+                $user,
+                $service,
+                $data,
+                $target,
+                $quantity,
+                $price,
+                $profit,
+                $customComments,
+                $customLink,
+                $isApiChannel
+            );
+
+            Cache::put($resultKey, (int) $order->id, 86400);
+
+            return $order;
+        } finally {
+            if ($lock !== null) {
+                try {
+                    $lock->release();
+                } catch (Throwable) {
+                    // Abaikan kegagalan pelepasan lock.
+                }
+            }
+        }
+    }
+
+    /**
+     * Eksekusi penempatan setelah validasi & harga: precheck saldo,
+     * validasi konfigurasi provider, reservasi transaksional (debit + order
+     * Pending), commit, lalu panggil provider non-manual setelah commit.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function executePlacement(
+        User $user,
+        Service $service,
+        array $data,
+        string $target,
+        int $quantity,
+        float $price,
+        float $profit,
+        ?string $customComments,
+        ?string $customLink,
+        bool $isApiChannel
+    ): OrderList {
         // CHECK USER BALANCE (pra-cek ala CI sebelum memanggil provider,
         // agar tidak ada order provider yatim bila saldo jelas kurang) //
         if ($user->exists) {
@@ -150,19 +247,13 @@ class OrderPlacementService
         }
         // END CHECK USER BALANCE //
 
-        // CHECK API / PROVIDER (terjaga) //
-        [$providerOrderId, $apiLogOrder, $apiId] = $this->resolveProviderOrder(
-            $service,
-            $data,
-            $target,
-            $quantity,
-            $customComments
-        );
-        // END CHECK API / PROVIDER //
+        // SIAPKAN KONFIGURASI PROVIDER SEBELUM TRANSAKSI (tanpa HTTP) //
+        $provider = $this->prepareProviderOrder($service, $data, $target, $quantity, $customComments);
+        // END SIAPKAN KONFIGURASI PROVIDER //
 
         $now = now();
 
-        $order = DB::transaction(function () use ($user, $service, $target, $quantity, $price, $profit, $customComments, $customLink, $providerOrderId, $apiLogOrder, $apiId, $data, $isApiChannel, $now) {
+        $order = DB::transaction(function () use ($user, $service, $target, $quantity, $price, $profit, $customComments, $customLink, $provider, $data, $isApiChannel, $now) {
             // Kunci ulang user di dalam transaksi agar potong saldo atomik.
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
@@ -189,9 +280,9 @@ class OrderPlacementService
                 'is_refill' => (int) $service->is_refill,
                 'is_cancel' => (int) $service->is_cancel,
                 'total_refund' => 0,
-                'api_id' => $apiId,
-                'api_order_id' => $providerOrderId,
-                'api_log_order' => $apiLogOrder,
+                'api_id' => $provider['api_id'],
+                'api_order_id' => $provider['manual_order_id'],
+                'api_log_order' => null,
                 'ip_address' => $this->cleanNullableString($data['ip_address'] ?? null) ?: '127.0.0.1',
                 'custom_comments' => $customComments,
                 'custom_link' => $customLink,
@@ -216,22 +307,77 @@ class OrderPlacementService
             return $order;
         });
 
-        return $order;
+        // Provider manual: id lokal sudah dibuat, tanpa HTTP.
+        if ($provider['is_manual']) {
+            return $order;
+        }
+
+        // Provider non-manual: HTTP HANYA setelah order + debit committed.
+        try {
+            $response = Http::timeout(15)
+                ->withoutRedirecting()
+                ->asForm()
+                ->post((string) $provider['end_point'], $provider['params']);
+        } catch (Throwable $e) {
+            $this->compensateFailedProviderOrder($order);
+
+            throw new OrderPlacementException('Layanan sedang mengalami gangguan', 0, $e);
+        }
+
+        $failure = null;
+        $providerOrderId = null;
+        $apiLogOrder = null;
+
+        if ($response->status() !== 200) {
+            $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+        } else {
+            $body = $response->body();
+            $jsonResult = json_decode($body, true);
+
+            if (! is_array($jsonResult)) {
+                $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+            } else {
+                $candidate = $this->searchKey($jsonResult, (string) $provider['order_id_key']);
+
+                if (! is_scalar($candidate) || is_bool($candidate)) {
+                    $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+                } else {
+                    $candidate = trim((string) $candidate);
+
+                    if ($candidate === '' || $candidate === '0') {
+                        $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+                    } else {
+                        $providerOrderId = $candidate;
+                        // Respons dipotong wajar sebelum disimpan ke kolom text.
+                        $apiLogOrder = Str::limit($body, 10000, '');
+                    }
+                }
+            }
+        }
+
+        if ($failure !== null) {
+            $this->compensateFailedProviderOrder($order);
+
+            throw $failure;
+        }
+
+        OrderList::query()->whereKey($order->id)->update([
+            'api_order_id' => $providerOrderId,
+            'api_log_order' => $apiLogOrder,
+            'updated_at' => now()->toDateTimeString(),
+        ]);
+
+        return OrderList::query()->findOrFail($order->id);
     }
 
     /**
-     * Menentukan api_order_id + api_log_order + api_id.
-     *
-     * Urutan cabang (sengaja eksplisit agar mudah diaudit):
-     *  1. Provider manual (is_manual = 1): ala CI web, id buatan
-     *     random_int(1111,9999) tanpa HTTP. CI web mengirim pesan WA — WA
-     *     tidak direplikasi di sini.
-     *  2. Bukan manual: SATU-SATUNYA tempat Http:: dipanggil.
+     * Menentukan api_id, provider manual/non-manual, konfigurasi api_order,
+     * params provider, dan id manual (bila manual) TANPA HTTP.
      *
      * @param  array<string, mixed>  $data
-     * @return array{0: string, 1: ?string, 2: int}
+     * @return array{api_id: int, is_manual: bool, end_point: ?string, order_id_key: ?string, params: array<string, mixed>, manual_order_id: ?string}
      */
-    private function resolveProviderOrder(
+    private function prepareProviderOrder(
         Service $service,
         array $data,
         string $target,
@@ -243,52 +389,141 @@ class OrderPlacementService
         $isManual = $apiProvider !== null && (int) $apiProvider->is_manual === 1;
 
         if ($isManual) {
-            // Order manual menurut ApiProvider: tanpa HTTP ke provider.
-            $providerOrderId = (string) random_int(1111, 9999);
-
-            return [$providerOrderId, null, $apiId];
+            return [
+                'api_id' => $apiId,
+                'is_manual' => true,
+                'end_point' => null,
+                'order_id_key' => null,
+                'params' => [],
+                'manual_order_id' => $this->generateManualOrderId(),
+            ];
         }
 
-        // Bukan manual — satu-satunya jalur HTTP di unit ini.
         if (! $apiProvider) {
             throw new OrderPlacementException('Layanan sedang mengalami gangguan');
         }
 
         $apiOrder = ApiOrder::query()->where('api_id', $apiId)->first();
+        $endPoint = $apiOrder ? trim((string) $apiOrder->end_point) : '';
+        $orderIdKey = $apiOrder ? trim((string) $apiOrder->order_id_key) : '';
 
-        if (! $apiOrder || trim((string) $apiOrder->end_point) === '') {
+        if (! $apiOrder || $endPoint === '' || $orderIdKey === '') {
             throw new OrderPlacementException('Layanan sedang mengalami gangguan');
         }
 
-        $params = $this->buildProviderParams($service, $data, $target, $quantity, $customComments);
-
+        // Tolak endpoint non-publik/berbahaya sebelum reservasi saldo/order.
         try {
-            $response = Http::timeout(15)->asForm()->post($apiOrder->end_point, $params);
-        } catch (Throwable $e) {
+            $endPoint = SafeOutboundUrl::assertSafe($endPoint);
+        } catch (\InvalidArgumentException $e) {
             throw new OrderPlacementException('Layanan sedang mengalami gangguan', 0, $e);
         }
 
-        if ($response->status() !== 200) {
-            throw new OrderPlacementException('Layanan sedang mengalami gangguan');
+        return [
+            'api_id' => $apiId,
+            'is_manual' => false,
+            'end_point' => $endPoint,
+            'order_id_key' => $orderIdKey,
+            'params' => $this->buildProviderParams($service, $data, $target, $quantity, $customComments),
+            'manual_order_id' => null,
+        ];
+    }
+
+    /**
+     * Id manual tidak tertebak dan unik secara lokal (tanpa HTTP).
+     */
+    private function generateManualOrderId(): string
+    {
+        do {
+            $candidate = 'MAN-' . Str::upper(Str::random(24));
+        } while (OrderList::query()->where('api_order_id', $candidate)->exists());
+
+        return $candidate;
+    }
+
+    /**
+     * Kompensasi kegagalan provider: tandai order Error + refund penuh dan
+     * kredit ulang saldo user. Idempoten: hanya proses bila order masih
+     * Pending dan api_order_id masih null.
+     */
+    private function compensateFailedProviderOrder(OrderList $order): void
+    {
+        try {
+            $now = now();
+
+            DB::transaction(function () use ($order, $now): void {
+                $lockedOrder = OrderList::query()->whereKey($order->id)->lockForUpdate()->first();
+
+                if (! $lockedOrder
+                    || (string) $lockedOrder->status !== 'Pending'
+                    || $lockedOrder->api_order_id !== null
+                ) {
+                    return;
+                }
+
+                $originalPrice = (float) $lockedOrder->price;
+
+                OrderList::query()->whereKey($lockedOrder->id)->update([
+                    'status' => 'Error',
+                    'is_refund' => 1,
+                    'total_refund' => $originalPrice,
+                    'price' => 0,
+                    'profit' => 0,
+                    'updated_at' => $now->toDateTimeString(),
+                ]);
+
+                $lockedUser = User::query()->whereKey($lockedOrder->user_id)->lockForUpdate()->first();
+
+                if ($lockedUser) {
+                    $beginningBalance = (float) $lockedUser->balance;
+                    $lastBalance = $beginningBalance + $originalPrice;
+
+                    $lockedUser->forceFill(['balance' => $lastBalance])->save();
+
+                    LogBalanceUsage::query()->create([
+                        'user_id' => $lockedUser->id,
+                        'type' => 'plus',
+                        'category' => 'refund order',
+                        'amount' => $originalPrice,
+                        'beginning_balance' => $beginningBalance,
+                        'last_balance' => $lastBalance,
+                        'description' => 'Pengembalian dana pesanan #' . $lockedOrder->id . '.',
+                        'created_at' => $now->toDateTimeString(),
+                    ]);
+                }
+            });
+        } catch (Throwable $e) {
+            // Jangan tutupi kegagalan utama; catat bila kompensasi bermasalah.
+            report($e);
+        }
+    }
+
+    private function normalizeIdempotencyKey(mixed $value): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
         }
 
-        $body = $response->body();
-        $jsonResult = json_decode($body, true);
+        $key = trim((string) $value);
 
-        if (! is_array($jsonResult)) {
-            throw new OrderPlacementException('Layanan sedang mengalami gangguan');
+        if ($key === '' || strlen($key) > 128) {
+            return null;
         }
 
-        $providerOrderId = $this->searchKey($jsonResult, (string) $apiOrder->order_id_key);
+        return $key;
+    }
 
-        if (empty($providerOrderId)) {
-            throw new OrderPlacementException('Layanan sedang mengalami gangguan');
+    private function cachedIdempotentOrder(User $user, string $resultKey): ?OrderList
+    {
+        $orderId = Cache::get($resultKey);
+
+        if (! is_numeric($orderId)) {
+            return null;
         }
 
-        // Respons dipotong wajar sebelum disimpan ke kolom text.
-        $apiLogOrder = Str::limit($body, 10000, '');
-
-        return [(string) $providerOrderId, $apiLogOrder, (int) $apiProvider->id];
+        return OrderList::query()
+            ->whereKey((int) $orderId)
+            ->where('user_id', $user->id)
+            ->first();
     }
 
     /**
@@ -318,7 +553,7 @@ class OrderPlacementService
             $paramValue = (string) $row->param_value;
 
             if ($row->param_type === 'custom') {
-                $params[$paramKey] = $row->param_value;
+                $params[$paramKey] = ProviderParam::resolveValue((int) $service->api_id, $row->param_value);
                 continue;
             }
 

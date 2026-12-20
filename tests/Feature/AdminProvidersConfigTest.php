@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\Admin\ApiProviderController;
 use App\Http\Controllers\Admin\WebsiteConfigController;
 use App\Models\Admin;
+use App\Support\ProviderParam;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -348,6 +349,24 @@ class AdminProvidersConfigTest extends TestCase
                 'Provider balance must be updated from profile response.'
             );
             Http::assertSent(fn ($request) => str_contains($request->url(), 'example.test/profile'));
+
+            // Param profile tersimpan sebagai marker aman (bukan api_key
+            // plaintext), dan profile() mengirim api_key hasil resolve.
+            $storedParam = (string) DB::table('api_request_param')
+                ->where('api_id', $id)
+                ->where('api_type', 'profile')
+                ->where('param_key', 'key')
+                ->value('param_value');
+            $this->assertSame(ProviderParam::markerFor('api_key'), $storedParam);
+            $this->assertFalse(str_contains($storedParam, $apiKey));
+
+            Http::assertSent(function ($request) use ($apiKey): bool {
+                $data = $request->data();
+
+                return str_contains($request->url(), 'example.test/profile')
+                    && ($data['key'] ?? null) === $apiKey
+                    && ! str_contains((string) json_encode($data), ProviderParam::MARKER_PREFIX);
+            });
         } finally {
             app(ApiProviderController::class)->destroy($id);
         }
@@ -511,6 +530,7 @@ class AdminProvidersConfigTest extends TestCase
                     'params' => [
                         ['param_key' => 'key', 'param_type' => 'default_parameter', 'param_value' => '', 'param_target' => 'api_key'],
                         ['param_key' => 'secret', 'param_type' => 'default_parameter', 'param_value' => '', 'param_target' => 'secret_key'],
+                        ['param_key' => 'token', 'param_type' => 'custom', 'param_value' => $secretKey, 'param_target' => ''],
                         ['param_key' => 'action', 'param_type' => 'custom', 'param_value' => 'balance', 'param_target' => ''],
                     ],
                 ],
@@ -557,20 +577,35 @@ class AdminProvidersConfigTest extends TestCase
         $params = DB::table('api_request_param')->where('api_id', $id)->get();
         $profileParams = $params->where('api_type', 'profile');
         $this->assertSame(
-            $apiKey,
+            ProviderParam::markerFor('api_key'),
             (string) $profileParams->firstWhere('param_key', 'key')?->param_value,
-            'default_parameter api_key must resolve to provider api_key.'
+            'default_parameter api_key must be stored as a safe marker.'
         );
         $this->assertSame(
-            $secretKey,
+            ProviderParam::markerFor('secret_key'),
             (string) $profileParams->firstWhere('param_key', 'secret')?->param_value,
-            'default_parameter secret_key must resolve to provider secret_key.'
+            'default_parameter secret_key must be stored as a safe marker.'
+        );
+        $this->assertSame($apiKey, ProviderParam::resolveValue($id, ProviderParam::markerFor('api_key')));
+        $this->assertSame($secretKey, ProviderParam::resolveValue($id, ProviderParam::markerFor('secret_key')));
+        $this->assertSame(
+            ProviderParam::markerFor('secret_key'),
+            (string) $profileParams->firstWhere('param_key', 'token')?->param_value,
+            'Custom param equal to provider secret must be stored as a safe marker.'
         );
         $this->assertSame('custom', (string) $profileParams->firstWhere('param_key', 'action')?->param_type);
         $this->assertSame('balance', (string) $profileParams->firstWhere('param_key', 'action')?->param_value);
 
         $orderParams = $params->where('api_type', 'order');
-        $this->assertSame($apiKey, (string) $orderParams->firstWhere('param_key', 'key')?->param_value);
+        $this->assertSame(
+            ProviderParam::markerFor('api_key'),
+            (string) $orderParams->firstWhere('param_key', 'key')?->param_value
+        );
+
+        // Tidak ada nilai secret/API key provider plaintext di api_request_param.
+        $storedValues = (string) $params->pluck('param_value')->implode("\n");
+        $this->assertFalse(str_contains($storedValues, $apiKey), 'api_request_param must not store raw api_key.');
+        $this->assertFalse(str_contains($storedValues, $secretKey), 'api_request_param must not store raw secret_key.');
         $this->assertSame('table_column', (string) $orderParams->firstWhere('param_key', 'link')?->param_type);
         $this->assertSame('target', (string) $orderParams->firstWhere('param_key', 'link')?->param_value);
         $this->assertSame('table_column', (string) $orderParams->firstWhere('param_key', 'service')?->param_type);
@@ -674,14 +709,14 @@ class AdminProvidersConfigTest extends TestCase
             'order',
             (string) DB::table('api_order')->where('api_id', $id)->value('order_id_key')
         );
-        $this->assertSame(
-            $firstKey,
-            (string) DB::table('api_request_param')
-                ->where('api_id', $id)
-                ->where('api_type', 'profile')
-                ->where('param_key', 'key')
-                ->value('param_value')
-        );
+        $storedFirstParam = (string) DB::table('api_request_param')
+            ->where('api_id', $id)
+            ->where('api_type', 'profile')
+            ->where('param_key', 'key')
+            ->value('param_value');
+        $this->assertSame(ProviderParam::markerFor('api_key'), $storedFirstParam);
+        $this->assertFalse(str_contains($storedFirstParam, $firstKey), 'api_request_param must not store raw api_key.');
+        $this->assertSame($firstKey, ProviderParam::resolveValue($id, $storedFirstParam));
         $this->assertSame(
             'table_column',
             (string) DB::table('api_request_param')
@@ -702,14 +737,14 @@ class AdminProvidersConfigTest extends TestCase
         ]);
         app(ApiProviderController::class)->update($updateSecond, $id);
 
-        $this->assertSame(
-            $secondKey,
-            (string) DB::table('api_request_param')
-                ->where('api_id', $id)
-                ->where('api_type', 'profile')
-                ->where('param_key', 'key')
-                ->value('param_value')
-        );
+        $storedSecondParam = (string) DB::table('api_request_param')
+            ->where('api_id', $id)
+            ->where('api_type', 'profile')
+            ->where('param_key', 'key')
+            ->value('param_value');
+        $this->assertSame(ProviderParam::markerFor('api_key'), $storedSecondParam);
+        $this->assertFalse(str_contains($storedSecondParam, $secondKey), 'api_request_param must not store raw api_key.');
+        $this->assertSame($secondKey, ProviderParam::resolveValue($id, $storedSecondParam));
         $this->assertSame($secondKey, (string) DB::table('api')->where('id', $id)->value('api_key'));
 
         // Endpoint dengan end_point kosong tidak menghapus baris lama / menambah params.
@@ -816,6 +851,64 @@ class AdminProvidersConfigTest extends TestCase
             $this->assertArrayHasKey('endpoints.profile.params', $exception->errors());
         }
         $this->assertTrue($missingFailed, 'default_parameter without target must trigger validation error.');
+    }
+
+    public function test_api_provider_legacy_end_point_seeds_marked_params_without_raw_api_key(): void
+    {
+        $name = self::PROVIDER_PREFIX.' LegacySeed '.Str::random(8);
+        $apiKey = 'zz-provider-key-seed-'.Str::random(10);
+        $secretKey = 'zz-provider-secret-seed-'.Str::random(10);
+        $controller = app(ApiProviderController::class);
+        $id = null;
+
+        try {
+            $storeRequest = Request::create('/admin/api-providers', 'POST', [
+                'name' => $name,
+                'api_id' => 'zz-api-id',
+                'api_key' => $apiKey,
+                'secret_key' => $secretKey,
+                'currency' => 'idr',
+                'profit_type' => 'biasa',
+                'profit' => 0,
+                'is_manual' => 0,
+                'is_auto_update' => 0,
+                'status' => 0,
+                'end_point' => 'https://example.test/legacy-seed',
+            ]);
+            $this->assertSame(302, $controller->store($storeRequest)->getStatusCode());
+
+            $row = DB::table('api')->where('name', $name)->first();
+            $this->assertNotNull($row);
+            $id = (int) $row->id;
+
+            $params = DB::table('api_request_param')->where('api_id', $id)->get();
+            $this->assertNotEmpty($params, 'Legacy end_point must seed api_request_param rows.');
+
+            $storedValues = (string) $params->pluck('param_value')->implode("\n");
+            $this->assertFalse(str_contains($storedValues, $apiKey), 'Seeded params must not store raw api_key.');
+            $this->assertFalse(str_contains($storedValues, $secretKey), 'Seeded params must not store raw secret_key.');
+
+            foreach ($params as $param) {
+                if ((string) $param->param_key === 'key' && (string) $param->param_type === 'custom') {
+                    $this->assertSame(
+                        ProviderParam::markerFor('api_key'),
+                        (string) $param->param_value,
+                        'Seeded key params must use the safe api_key marker.'
+                    );
+                    $this->assertSame($apiKey, ProviderParam::resolveValue($id, $param->param_value));
+                }
+            }
+
+            $editRequest = $this->inertiaRequest('/admin/api-providers/'.$id.'/edit');
+            $editPayload = $controller->edit($id)->toResponse($editRequest)->getData(true);
+            $serializedProps = (string) json_encode($editPayload['props'] ?? []);
+            $this->assertFalse(str_contains($serializedProps, $apiKey), 'Edit props must not contain raw api_key.');
+            $this->assertFalse(str_contains($serializedProps, $secretKey), 'Edit props must not contain raw secret_key.');
+        } finally {
+            if ($id !== null) {
+                $controller->destroy($id);
+            }
+        }
     }
 
     public function test_manual_api_provider_ignores_endpoint_payload(): void

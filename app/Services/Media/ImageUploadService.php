@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Support\SafeOutboundUrl;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -48,6 +49,16 @@ class ImageUploadService
             return null;
         }
 
+        try {
+            $safeEndpoint = SafeOutboundUrl::assertSafe($config['endpoint']);
+        } catch (\InvalidArgumentException $exception) {
+            Log::warning('CDN image upload blocked: endpoint not allowed.', [
+                'error' => $exception::class,
+            ]);
+
+            return null;
+        }
+
         $key = '';
 
         try {
@@ -82,7 +93,7 @@ class ImageUploadService
             $encodedKey = $this->encodeKey($key);
             $encodedBucket = rawurlencode($config['bucket']);
 
-            $endpoint = rtrim($config['endpoint'], '/');
+            $endpoint = rtrim($safeEndpoint, '/');
             $parsed = parse_url($endpoint);
 
             if (! is_array($parsed) || ! isset($parsed['host']) || $parsed['host'] === '') {
@@ -114,7 +125,7 @@ class ImageUploadService
                 'x-amz-date' => $authorization['amzDate'],
                 'x-amz-content-sha256' => $payloadHash,
                 'Content-Type' => $mime,
-            ])->withBody($bytes, $mime)->timeout(30)->put($requestUrl);
+            ])->withBody($bytes, $mime)->timeout(30)->withoutRedirecting()->put($requestUrl);
 
             if (! $response->successful()) {
                 Log::warning('CDN image upload failed.', [
@@ -155,15 +166,20 @@ class ImageUploadService
                 return ['ok' => false, 'message' => 'Konfigurasi CDN belum lengkap.'];
             }
 
-            $endpoint = rtrim($config['endpoint'], '/');
+            try {
+                $safeEndpoint = SafeOutboundUrl::assertSafe($config['endpoint']);
+            } catch (\InvalidArgumentException) {
+                return ['ok' => false, 'message' => 'Endpoint CDN tidak valid atau tidak diizinkan.'];
+            }
+
+            $endpoint = rtrim($safeEndpoint, '/');
             $parsed = parse_url($endpoint);
 
             if (! is_array($parsed)
                 || ! isset($parsed['scheme'], $parsed['host'])
                 || ! in_array(strtolower((string) $parsed['scheme']), ['http', 'https'], true)
-                || trim((string) $parsed['host']) === ''
-                || filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
-                return ['ok' => false, 'message' => 'Endpoint CDN tidak valid.'];
+                || trim((string) $parsed['host']) === '') {
+                return ['ok' => false, 'message' => 'Endpoint CDN tidak valid atau tidak diizinkan.'];
             }
 
             $host = (string) $parsed['host'];
@@ -197,7 +213,7 @@ class ImageUploadService
                 'x-amz-date' => $authorization['amzDate'],
                 'x-amz-content-sha256' => $payloadHash,
                 'Content-Type' => $mime,
-            ])->withBody($bytes, $mime)->timeout(15)->put($requestUrl);
+            ])->withBody($bytes, $mime)->timeout(15)->withoutRedirecting()->put($requestUrl);
 
             if (! $response->successful()) {
                 Log::warning('CDN connection test failed.', [
@@ -228,7 +244,7 @@ class ImageUploadService
                     'x-amz-date' => $deleteAuthorization['amzDate'],
                     'x-amz-content-sha256' => $emptyHash,
                     'Content-Type' => $mime,
-                ])->timeout(10)->delete($requestUrl);
+                ])->timeout(10)->withoutRedirecting()->delete($requestUrl);
             } catch (Throwable $exception) {
                 Log::warning('CDN connection test cleanup failed.', [
                     'error' => $exception::class,

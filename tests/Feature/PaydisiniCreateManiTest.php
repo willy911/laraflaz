@@ -33,6 +33,10 @@ use Tests\TestCase;
  */
 class PaydisiniCreateManiTest extends TestCase
 {
+    private const DUP_API_ID = 990012;
+
+    private const DUP_ENDPOINT = 'https://zz-mani-dup.test/status';
+
     private int $testMethodId;
 
     protected function setUp(): void
@@ -249,7 +253,7 @@ class PaydisiniCreateManiTest extends TestCase
     // ------------------------------------------------------------------
     // (e) Mani status() pada order non-manual dengan konfigurasi
     //     api_status lengkap -> memanggil provider via Http:: dan
-    //     mengupdate baris order berdasarkan api_order_id.
+    //     mengupdate baris order berdasarkan id lokal.
     // ------------------------------------------------------------------
 
     public function test_mani_status_polls_non_manual_provider_and_updates_order(): void
@@ -292,6 +296,54 @@ class PaydisiniCreateManiTest extends TestCase
         $this->assertSame(0, (int) $row->remains);
 
         Http::assertSent(fn ($request) => $request->url() === $endPoint);
+        Http::assertSentCount(1);
+    }
+
+    // ------------------------------------------------------------------
+    // (e1) Regresi duplicate api_order_id: dua order dengan api_order_id
+    //      sama; polling id=orderA hanya boleh mengupdate order A secara
+    //      lokal, order B tetap utuh. Parameter provider tetap memakai
+    //      api_order_id milik order A.
+    // ------------------------------------------------------------------
+
+    public function test_mani_status_updates_only_selected_local_order_when_api_order_id_duplicated(): void
+    {
+        $this->makeManiStatusFixture();
+
+        Http::fake(function ($request) {
+            return Http::response([
+                'status' => 'Completed',
+                'start_count' => 7,
+                'remains' => 0,
+            ], 200);
+        });
+
+        $userId = $this->makeUser('zz_paymani_dup');
+        $sharedApiOrderId = 'zz-paymani-dup-'.bin2hex(random_bytes(6));
+        $orderA = $this->makeOrder($userId, 'Pending', self::DUP_API_ID, $sharedApiOrderId);
+        $orderB = $this->makeOrder($userId, 'Pending', self::DUP_API_ID, $sharedApiOrderId);
+
+        $response = $this->maniController()->status(
+            Request::create('/mani/status', 'GET', ['id' => $orderA])
+        );
+
+        $body = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame($orderA, $body['id']);
+        $this->assertTrue($body['updated']);
+        $this->assertSame('Success', $body['status']);
+
+        $rowA = DB::table('order_list')->where('id', $orderA)->first();
+        $rowB = DB::table('order_list')->where('id', $orderB)->first();
+
+        $this->assertNotNull($rowA);
+        $this->assertNotNull($rowB);
+        $this->assertSame('Success', $rowA->status);
+        $this->assertSame('Pending', $rowB->status, 'Order dengan api_order_id sama tidak boleh ikut tertimpa.');
+
+        Http::assertSent(fn ($request) => $request->url() === self::DUP_ENDPOINT
+            && str_contains((string) $request->body(), $sharedApiOrderId));
         Http::assertSentCount(1);
     }
 
@@ -534,6 +586,36 @@ class PaydisiniCreateManiTest extends TestCase
             ]);
     }
 
+    private function makeManiStatusFixture(): void
+    {
+        DB::table('api_status')->insert([
+            'api_id' => self::DUP_API_ID,
+            'end_point' => self::DUP_ENDPOINT,
+            'success_response' => 'Completed',
+            'method' => 'POST',
+            'status_key' => 'status',
+            'start_count_key' => 'start_count',
+            'remains_key' => 'remains',
+        ]);
+
+        DB::table('api_request_param')->insert([
+            [
+                'param_key' => 'key',
+                'param_value' => 'zz-key',
+                'param_type' => 'custom',
+                'api_type' => 'status',
+                'api_id' => self::DUP_API_ID,
+            ],
+            [
+                'param_key' => 'order',
+                'param_value' => 'id',
+                'param_type' => 'table_column',
+                'api_type' => 'status',
+                'api_id' => self::DUP_API_ID,
+            ],
+        ]);
+    }
+
     private function codeWithoutComments(string $source): string
     {
         $code = '';
@@ -571,5 +653,7 @@ class PaydisiniCreateManiTest extends TestCase
         }
 
         DB::table('deposit_method')->where('name', 'ZZ Paymani Test')->delete();
+        DB::table('api_request_param')->where('api_id', self::DUP_API_ID)->delete();
+        DB::table('api_status')->where('api_id', self::DUP_API_ID)->delete();
     }
 }

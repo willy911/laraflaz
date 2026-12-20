@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ApiStatus;
 use App\Models\OrderList;
 use App\Services\Cron\ProviderParamBuilder;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -29,8 +30,9 @@ use Throwable;
  *    IN_PROGRESS/IN-PROGRESS/IN PROGRESS => In progress; PROCESSING/PROCESS
  *    => Processing; PENDING => Pending; PARTIAL/PARTIALLY/PARTIALLY
  *    COMPLETED/PARTIAL COMPLETE => Partial; CANCEL/CANCELLED/CANCELED/ERROR
- *    => Error). Update per api_order_id: status, start_count, remains,
- *    api_log_status (body mentah), updated_at, next_refill (+1 hari);
+ *    => Error). Update per id lokal order (whereKey($order->id), bukan
+ *    api_order_id yang bisa bentrok/predictable): status, start_count,
+ *    remains, api_log_status (body mentah), updated_at, next_refill (+1 hari);
  *    khusus status final (Success/Error/Partial) ditambah next_cancel
  *    (+8760 jam). Respons CI berupa baris teks "ID : <id> | Status: <status>"
  *    diakhiri <br> — di port ini diterjemahkan menjadi JSON terstruktur
@@ -224,13 +226,15 @@ class ManiController extends Controller
             );
 
             $params = $this->paramBuilder->forOrderStatus($apiId, $order->api_order_id);
+            $endPoint = SafeOutboundUrl::assertSafe((string) $apiStatus->end_point);
 
             // Satu-satunya panggilan Http:: di file ini.
             $response = Http::connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeout))
                 ->timeout($timeout)
+                ->withoutRedirecting()
                 ->withHeaders(['Accept' => 'application/json'])
                 ->asForm()
-                ->post((string) $apiStatus->end_point, $params);
+                ->post($endPoint, $params);
 
             if ($response->status() !== 200) {
                 Log::error('Mani: HTTP '.$response->status().' saat cek status order #'.$order->id);
@@ -277,9 +281,10 @@ class ManiController extends Controller
                 $update['next_cancel'] = now()->addDays(365)->format('Y-m-d H:i:s');
             }
 
-            // CI mengupdate per api_order_id.
+            // Update hanya baris order lokal yang dipilih (bukan
+            // api_order_id provider yang bisa bentrok/predictable).
             OrderList::query()
-                ->where('api_order_id', $order->api_order_id)
+                ->whereKey($order->id)
                 ->update($update);
 
             return true;

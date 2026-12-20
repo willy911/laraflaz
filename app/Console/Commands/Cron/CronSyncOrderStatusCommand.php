@@ -6,6 +6,7 @@ use App\Models\ApiStatus;
 use App\Models\OrderList;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Order\OrderPlacementService;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -31,6 +32,10 @@ use Throwable;
  *  - Nilai start_count/remains dinormalisasi ke int atau null lewat
  *    nullableInt() sebelum update agar string kosong dari provider
  *    tidak ditolak kolom int MySQL strict.
+ *  - Berbeda dari CI yang mengupdate per api_order_id, update di sini
+ *    SELALU memakai kunci order lokal (whereKey($value->id)) untuk semua
+ *    status. api_order_id dari provider bisa bentrok/predictable sehingga
+ *    tidak aman dijadikan kunci update.
  *
  * Memanggil API provider secara normal (perilaku CI). Bila
  * api_status/endpoint/param hilang atau HTTP gagal: item dilog &
@@ -97,10 +102,12 @@ class CronSyncOrderStatusCommand extends Command
         $params = $paramBuilder->forOrderStatus($apiId, $value->api_order_id);
 
         try {
+            $endPoint = SafeOutboundUrl::assertSafe((string) $apiStatus->end_point);
             $response = Http::timeout(30)
+                ->withoutRedirecting()
                 ->withHeaders(['Accept' => 'application/json'])
                 ->asForm()
-                ->post($apiStatus->end_point, $params);
+                ->post($endPoint, $params);
         } catch (Throwable $e) {
             $this->error('Order #'.$value->id.' gagal memanggil provider status: '.$e->getMessage());
 
@@ -190,14 +197,9 @@ class CronSyncOrderStatusCommand extends Command
             $update['remains'] = $this->nullableInt($remains);
             $update['updated_at'] = $now;
 
-            // CI mengupdate per api_order_id untuk cabang Success/
-            // In progress/Processing/Pending, per id lokal untuk
-            // Partial/Error — dipertahankan apa adanya.
-            if (in_array($update['status'], ['Partial', 'Error'], true)) {
-                OrderList::query()->whereKey($value->id)->update($update);
-            } else {
-                OrderList::query()->where('api_order_id', $value->api_order_id)->update($update);
-            }
+            // Selalu update per id lokal order (bukan api_order_id provider
+            // yang bisa bentrok/predictable) untuk semua status.
+            OrderList::query()->whereKey($value->id)->update($update);
         }
 
         $this->info('ID : '.$value->id.' | Status: '.$status);

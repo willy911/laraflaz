@@ -43,6 +43,10 @@ class CronCommandsTest extends TestCase
 
     private const STATUS_ENDPOINT = 'https://zz-cron-status.test/status';
 
+    private const STATUS_DUP_API_ID = 990002;
+
+    private const STATUS_DUP_ENDPOINT = 'https://zz-cron-status-dup.test/status';
+
     /** @var list<string> */
     private const ALL_COMMANDS = [
         'flaz:cron-dana-balance',
@@ -350,6 +354,63 @@ class CronCommandsTest extends TestCase
         }
     }
 
+    public function test_sync_order_status_updates_only_selected_local_order_when_api_order_id_duplicated(): void
+    {
+        $this->makeStatusProviderFixture(self::STATUS_DUP_API_ID, self::STATUS_DUP_ENDPOINT);
+
+        $sharedApiOrderId = 'zz-cron-dup-'.Str::random(8);
+
+        $orderA = $this->makeOrder([
+            'status' => 'Pending',
+            'api_id' => self::STATUS_DUP_API_ID,
+            'api_order_id' => $sharedApiOrderId,
+            'start_count' => 0,
+            'remains' => 0,
+        ]);
+
+        $orderB = $this->makeOrder([
+            'status' => 'Pending',
+            'api_id' => self::STATUS_DUP_API_ID,
+            'api_order_id' => $sharedApiOrderId,
+            'start_count' => 0,
+            'remains' => 0,
+        ]);
+
+        Http::fake([
+            self::STATUS_DUP_ENDPOINT => Http::response([
+                'status' => 'Completed',
+                'start_count' => 1,
+                'remains' => 0,
+            ], 200),
+        ]);
+
+        $command = $this->makeStatusCommand();
+        $method = new \ReflectionMethod(CronSyncOrderStatusCommand::class, 'processOne');
+        $method->setAccessible(true);
+
+        $statusCache = [];
+        $args = [
+            $orderA,
+            $this->app->make(OrderPlacementService::class),
+            $this->app->make(ProviderParamBuilder::class),
+            &$statusCache,
+        ];
+
+        DB::beginTransaction();
+
+        try {
+            $method->invokeArgs($command, $args);
+
+            $orderA->refresh();
+            $orderB->refresh();
+
+            $this->assertSame('Success', $orderA->status);
+            $this->assertSame('Pending', $orderB->status, 'Order dengan api_order_id sama tidak boleh ikut tertimpa.');
+        } finally {
+            DB::rollBack();
+        }
+    }
+
     public function test_nullable_int_normalizes_provider_values(): void
     {
         $command = $this->makeStatusCommand();
@@ -402,11 +463,13 @@ class CronCommandsTest extends TestCase
         return $command;
     }
 
-    private function makeStatusProviderFixture(): void
-    {
+    private function makeStatusProviderFixture(
+        int $apiId = self::STATUS_API_ID,
+        string $endPoint = self::STATUS_ENDPOINT,
+    ): void {
         DB::table('api_status')->insert([
-            'api_id' => self::STATUS_API_ID,
-            'end_point' => self::STATUS_ENDPOINT,
+            'api_id' => $apiId,
+            'end_point' => $endPoint,
             'success_response' => 'Completed',
             'method' => 'POST',
             'status_key' => 'status',
@@ -419,7 +482,7 @@ class CronCommandsTest extends TestCase
             'param_value' => 'zz-key',
             'param_type' => 'custom',
             'api_type' => 'status',
-            'api_id' => self::STATUS_API_ID,
+            'api_id' => $apiId,
         ]);
     }
 
@@ -551,7 +614,11 @@ class CronCommandsTest extends TestCase
             DB::table('service')->whereIn('id', $serviceIds)->delete();
         }
 
-        DB::table('api_request_param')->where('api_id', self::STATUS_API_ID)->delete();
-        DB::table('api_status')->where('api_id', self::STATUS_API_ID)->delete();
+        DB::table('api_request_param')
+            ->whereIn('api_id', [self::STATUS_API_ID, self::STATUS_DUP_API_ID])
+            ->delete();
+        DB::table('api_status')
+            ->whereIn('api_id', [self::STATUS_API_ID, self::STATUS_DUP_API_ID])
+            ->delete();
     }
 }

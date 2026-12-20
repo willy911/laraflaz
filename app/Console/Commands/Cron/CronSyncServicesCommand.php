@@ -8,6 +8,7 @@ use App\Models\AutoDesc;
 use App\Models\Service;
 use App\Models\ServiceLog;
 use App\Services\Cron\ProviderParamBuilder;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -78,7 +79,8 @@ class CronSyncServicesCommand extends Command
         $params = $paramBuilder->forService((int) $api->id);
 
         try {
-            $response = Http::timeout(30)->asForm()->post($apiService->end_point, $params);
+            $endPoint = SafeOutboundUrl::assertSafe((string) $apiService->end_point);
+            $response = Http::timeout(30)->withoutRedirecting()->asForm()->post($endPoint, $params);
         } catch (Throwable $e) {
             $this->error('Api #'.$api->id.' gagal memanggil provider layanan: '.$e->getMessage());
 

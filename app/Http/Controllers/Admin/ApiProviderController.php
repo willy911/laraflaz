@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\ApiProvider;
+use App\Support\ProviderParam;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -466,13 +468,19 @@ class ApiProviderController extends Controller
             return back()->with('responseError', 'API Request profil tidak tersedia');
         }
 
+        try {
+            $profileEndpoint = SafeOutboundUrl::assertSafe((string) $profile->end_point);
+        } catch (\InvalidArgumentException) {
+            return back()->with('responseError', 'Endpoint API tidak valid atau tidak diizinkan.');
+        }
+
         $params = [];
         if (Schema::hasTable('api_request_param')) {
             $params = DB::table('api_request_param')
                 ->where('api_id', (int) $profile->api_id)
                 ->where('api_type', 'profile')
                 ->pluck('param_value', 'param_key')
-                ->map(fn ($value): string => (string) $value)
+                ->map(fn ($value): string => (string) ProviderParam::resolveValue((int) $provider->id, $value))
                 ->all();
         }
 
@@ -482,11 +490,11 @@ class ApiProviderController extends Controller
 
         try {
             $method = strtoupper((string) ($profile->method ?? 'POST')) ?: 'POST';
-            $http = Http::acceptJson()->timeout(15)->connectTimeout(10);
+            $http = Http::acceptJson()->timeout(15)->connectTimeout(10)->withoutRedirecting();
 
             $response = $method === 'GET'
-                ? $http->get((string) $profile->end_point, $params)
-                : $http->asForm()->post((string) $profile->end_point, $params);
+                ? $http->get($profileEndpoint, $params)
+                : $http->asForm()->post($profileEndpoint, $params);
 
             if (! $response->successful()) {
                 return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
@@ -574,9 +582,9 @@ class ApiProviderController extends Controller
             'default_parameters' => ['nullable', 'array'],
             'default_parameters.*.key' => ['required', 'string', 'distinct', Rule::in(self::DEFAULT_PARAMETER_KEYS)],
             'default_parameters.*.value' => ['nullable', 'string'],
-            'end_point' => ['nullable', 'string', 'max:255'],
+            'end_point' => ['nullable', 'string', 'max:255', $this->safeEndpointRule()],
             'endpoints' => ['nullable', 'array'],
-            'endpoints.*.end_point' => ['nullable', 'string', 'max:255'],
+            'endpoints.*.end_point' => ['nullable', 'string', 'max:255', $this->safeEndpointRule()],
             'endpoints.*.method' => ['nullable', 'string', 'max:50'],
             'endpoints.*.success_response' => ['nullable', 'string'],
             'endpoints.*.params' => ['nullable', 'array'],
@@ -603,6 +611,31 @@ class ApiProviderController extends Controller
             'endpoints.*.refill_id_key' => ['nullable', 'string', 'max:50'],
             'endpoints.*.cancel_id_key' => ['nullable', 'string', 'max:50'],
         ];
+    }
+
+    /**
+     * Aturan validasi URL endpoint (anti-SSRF). Nilai kosong/null dilewati
+     * karena semantik endpoint kosong = tidak diisi.
+     */
+    private function safeEndpointRule(): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            if ($value === null) {
+                return;
+            }
+
+            $endpoint = trim((string) $value);
+
+            if ($endpoint === '') {
+                return;
+            }
+
+            try {
+                SafeOutboundUrl::assertSafe($endpoint);
+            } catch (\InvalidArgumentException) {
+                $fail('Endpoint tidak valid atau tidak diizinkan.');
+            }
+        };
     }
 
     /**
@@ -810,8 +843,8 @@ class ApiProviderController extends Controller
                         continue;
                     }
 
-                    $target = null;
-                    if ($value !== '') {
+                    $target = ProviderParam::targetFromMarker($value);
+                    if ($target === null && $value !== '') {
                         if ($apiKey !== '' && $value === $apiKey) {
                             $target = 'api_key';
                         } elseif ($secretKey !== '' && $value === $secretKey) {
@@ -867,6 +900,14 @@ class ApiProviderController extends Controller
 
                 if ($endPoint === '') {
                     continue;
+                }
+
+                try {
+                    $endPoint = SafeOutboundUrl::assertSafe($endPoint);
+                } catch (\InvalidArgumentException) {
+                    throw ValidationException::withMessages([
+                        "endpoints.$type.end_point" => 'Endpoint tidak valid atau tidak diizinkan.',
+                    ]);
                 }
 
                 $method = strtoupper(trim((string) ($incoming['method'] ?? '')));
@@ -933,7 +974,9 @@ class ApiProviderController extends Controller
 
     /**
      * Normalisasi parameter UI ke bentuk kolom api_request_param.
-     * default_parameter di-resolve ke nilai kolom provider saat save.
+     * default_parameter disimpan sebagai marker aman (param_type custom,
+     * enum legacy) dan di-resolve saat runtime; param custom yang nilainya
+     * persis sama dengan secret provider juga diubah menjadi marker.
      *
      * @return list<array{param_key: string, param_value: string, param_type: string}>
      */
@@ -981,7 +1024,7 @@ class ApiProviderController extends Controller
 
                 $normalized[] = [
                     'param_key' => $key,
-                    'param_value' => (string) ($provider->{$target} ?? ''),
+                    'param_value' => ProviderParam::markerFor($target),
                     'param_type' => 'custom',
                 ];
             } elseif ($paramType === 'table_column') {
@@ -1000,7 +1043,7 @@ class ApiProviderController extends Controller
             } elseif ($paramType === 'custom') {
                 $normalized[] = [
                     'param_key' => $key,
-                    'param_value' => $value,
+                    'param_value' => ProviderParam::normalizeForStorage((int) $provider->id, $value),
                     'param_type' => 'custom',
                 ];
             } else {
@@ -1050,6 +1093,14 @@ class ApiProviderController extends Controller
      */
     private function seedEndpointConfig(int $apiId, string $endPoint, string $apiKey): void
     {
+        try {
+            $endPoint = SafeOutboundUrl::assertSafe($endPoint);
+        } catch (\InvalidArgumentException) {
+            throw ValidationException::withMessages([
+                'end_point' => 'Endpoint tidak valid atau tidak diizinkan.',
+            ]);
+        }
+
         DB::transaction(function () use ($apiId, $endPoint, $apiKey): void {
             $example = static fn (array $data): string => (string) json_encode($data);
 
@@ -1143,39 +1194,43 @@ class ApiProviderController extends Controller
             }
 
             if (Schema::hasTable('api_request_param')) {
+                // Param `key` merujuk ke field api_key provider lewat marker
+                // aman; nilai secret plaintext tidak pernah disimpan di DB.
+                $keyValue = ProviderParam::normalizeForStorage($apiId, $apiKey);
+
                 $params = [
                     'profile' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'balance', 'custom'],
                     ],
                     'service' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'services', 'custom'],
                     ],
                     'order' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'add', 'custom'],
                         ['link', 'target', 'table_column'],
                         ['service', 'service_id', 'table_column'],
                         ['quantity', 'quantity', 'table_column'],
                     ],
                     'status' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'status', 'custom'],
                         ['order', 'id', 'table_column'],
                     ],
                     'refill' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'refill', 'custom'],
                         ['order', 'order_id', 'table_column'],
                     ],
                     'cancel' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'cancel', 'custom'],
                         ['order', 'order_id', 'table_column'],
                     ],
                     'status_refill' => [
-                        ['key', $apiKey, 'custom'],
+                        ['key', $keyValue, 'custom'],
                         ['action', 'refill_status', 'custom'],
                         ['refill', 'order_id', 'table_column'],
                     ],

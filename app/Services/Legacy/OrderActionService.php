@@ -11,6 +11,8 @@ use App\Models\OrderList;
 use App\Models\RefillList;
 use App\Models\User;
 use App\Services\Order\OrderPlacementService;
+use App\Support\ProviderParam;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -40,7 +42,11 @@ use Throwable;
  *     pesan gagal, TANPA insert.
  *
  * Sukses: insert cancel_list/refill_list status 'Pending' dan update
- * next_cancel/next_refill order = now + cooldown dalam satu transaksi.
+ * next_cancel/next_refill order = now + cooldown dalam satu transaksi
+ * dengan baris order dikunci (lockForUpdate). Gerbang kelayakan, gerbang
+ * waktu, klaim next_*, panggilan provider, dan insert semuanya dievaluasi
+ * di dalam lock yang sama; provider gagal = rollback penuh (next_* tidak
+ * berubah, tidak ada insert).
  * Cooldown default 1440 menit (24 jam) untuk cancel maupun refill.
  * Pencarian kunci id provider memakai searchKey() publik milik
  * OrderPlacementService (port codew_helper search_key) — dipakai
@@ -98,36 +104,47 @@ class OrderActionService
         $failedMessage = $isCancel ? self::CANCEL_FAILED : self::REFILL_FAILED;
         $nextField = $isCancel ? 'next_cancel' : 'next_refill';
 
-        $order = OrderList::query()
-            ->where('user_id', $user->id)
-            ->where('id', $orderId)
-            ->first();
+        [$resultOrderId, $insertId] = DB::transaction(function () use ($user, $orderId, $action, $isCancel, $failedMessage, $nextField, $cooldownMinutes): array {
+            $lockedOrder = OrderList::query()
+                ->where('user_id', $user->id)
+                ->whereKey($orderId)
+                ->lockForUpdate()
+                ->first();
 
-        if (! $order) {
-            throw new LegacyOrderActionException('Pesanan tidak ditemukan');
-        }
+            if (! $lockedOrder) {
+                throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+            }
 
-        if (! $this->actionAllowed($order, $isCancel)) {
-            throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
-        }
+            // Gerbang kelayakan + waktu dievaluasi ulang di dalam lock agar
+            // keputusan memakai state order terbaru.
+            if (! $this->actionAllowed($lockedOrder, $isCancel)) {
+                throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
+            }
 
-        if (! $this->timePassed($order->{$nextField} ?? null)) {
-            throw new LegacyOrderActionException($failedMessage);
-        }
+            if (! $this->timePassed($lockedOrder->{$nextField} ?? null)) {
+                throw new LegacyOrderActionException($failedMessage);
+            }
 
-        [$providerId, $providerLog] = $this->resolveProviderAction($order, $action, $failedMessage);
+            $now = now();
+            $nowString = $now->toDateTimeString();
 
-        $now = now();
-        $nowString = $now->toDateTimeString();
-        $apiId = (int) ($order->api_id ?? 0);
+            // Klaim next_* SEBELUM panggilan provider. Lock baris order tetap
+            // dipegang sampai insert selesai; provider gagal/exception
+            // menggagalkan transaksi sehingga klaim ini ikut di-rollback.
+            $lockedOrder->forceFill([
+                $nextField => $now->copy()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
+            ])->save();
 
-        $insertId = DB::transaction(function () use ($isCancel, $user, $order, $apiId, $providerId, $providerLog, $nowString, $nextField, $cooldownMinutes) {
+            [$providerId, $providerLog] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
+
+            $apiId = (int) ($lockedOrder->api_id ?? 0);
+
             $attributes = [
                 'user_id' => $user->id,
-                'order_id' => (int) $order->id,
+                'order_id' => (int) $lockedOrder->id,
                 'api_id' => $apiId,
-                'service' => $order->service,
-                'target' => $order->target,
+                'service' => $lockedOrder->service,
+                'target' => $lockedOrder->target,
                 'created_at' => $nowString,
                 'updated_at' => $nowString,
             ];
@@ -152,24 +169,20 @@ class OrderActionService
                 $row = RefillList::query()->create($attributes);
             }
 
-            $order->forceFill([
-                $nextField => now()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
-            ])->save();
-
-            return (int) $row->id;
+            return [(int) $lockedOrder->id, (int) $row->id];
         });
 
         if ($isCancel) {
             return [
                 'cancel_id' => $insertId,
-                'order_id' => (int) $order->id,
+                'order_id' => $resultOrderId,
                 'msg' => 'Berhasil melakukan permintaan cancel.',
             ];
         }
 
         return [
             'refill_id' => $insertId,
-            'order_id' => (int) $order->id,
+            'order_id' => $resultOrderId,
             'msg' => 'Berhasil melakukan permintaan Refill.',
         ];
     }
@@ -249,10 +262,16 @@ class OrderActionService
             throw new LegacyOrderActionException($failedMessage);
         }
 
+        try {
+            $endPoint = SafeOutboundUrl::assertSafe((string) $endPoint);
+        } catch (\InvalidArgumentException $e) {
+            throw new LegacyOrderActionException($failedMessage, 0, $e);
+        }
+
         $params = $this->buildProviderParams((int) $apiId, $action, $order);
 
         try {
-            $response = Http::timeout(15)->asForm()->post($endPoint, $params);
+            $response = Http::timeout(15)->withoutRedirecting()->asForm()->post($endPoint, $params);
         } catch (Throwable $e) {
             throw new LegacyOrderActionException($failedMessage, 0, $e);
         }
@@ -301,7 +320,7 @@ class OrderActionService
             $paramValue = (string) $row->param_value;
 
             if ($row->param_type === 'custom') {
-                $params[$paramKey] = $row->param_value;
+                $params[$paramKey] = ProviderParam::resolveValue($apiId, $row->param_value);
             } elseif ($paramValue === 'order_id') {
                 $params[$paramKey] = $order->api_order_id;
             }

@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\ApiRefillStatusController;
 use App\Http\Controllers\Admin\ApiServiceController;
 use App\Http\Controllers\Admin\ApiStatusController;
 use App\Models\Admin;
+use App\Support\ProviderParam;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -31,6 +32,8 @@ use Tests\TestCase;
 class AdminApiMappingTest extends TestCase
 {
     private const ADMIN_USERNAME = 'zz_admin_map';
+
+    private const SECRET_PROVIDER_PREFIX = 'ZZ Map Secret Provider';
 
     private Admin $admin;
 
@@ -166,6 +169,179 @@ class AdminApiMappingTest extends TestCase
                 'remains_key' => 'zz_remains',
             ],
         ]);
+    }
+
+    public function test_api_mapping_edit_masks_provider_secrets_and_update_preserves_markers(): void
+    {
+        $controller = app(ApiProfileController::class);
+        $mask = '••••••••';
+
+        $makeProvider = function (): array {
+            $id = (int) DB::table('api')->insertGetId([
+                'name' => self::SECRET_PROVIDER_PREFIX.' '.Str::random(8),
+                'api_id' => 'zz-map-api-id-'.Str::random(8),
+                'api_key' => 'zz-map-api-key-'.Str::random(12),
+                'secret_key' => 'zz-map-secret-key-'.Str::random(12),
+                'currency' => 'idr',
+                'kurs' => 0,
+                'profit_type' => 'biasa',
+                'profit' => 0,
+                'is_auto_update' => 0,
+                'is_manual' => 0,
+                'status' => 0,
+            ]);
+            $row = DB::table('api')->where('id', $id)->first();
+
+            return [
+                'id' => $id,
+                'api_id' => (string) $row->api_id,
+                'api_key' => (string) $row->api_key,
+                'secret_key' => (string) $row->secret_key,
+            ];
+        };
+
+        $provider = $makeProvider();
+        $secondProvider = $makeProvider();
+
+        try {
+            $storePayload = [
+                'api_id' => $provider['id'],
+                'end_point' => 'https://zz-map.example.test/profile-secret',
+                'method' => 'POST',
+                'success_response' => '{"balance":1}',
+                'balance_key' => 'balance',
+                'params' => [
+                    ['param_key' => 'key', 'param_value' => $provider['api_key'], 'param_type' => 'custom'],
+                    ['param_key' => 'token', 'param_value' => $provider['secret_key'], 'param_type' => 'custom'],
+                    ['param_key' => 'marker', 'param_value' => ProviderParam::markerFor('api_key'), 'param_type' => 'custom'],
+                    ['param_key' => 'plain', 'param_value' => 'zz_map_val', 'param_type' => 'custom'],
+                ],
+            ];
+            $controller->store($this->makeRequest('POST', '/admin/api-profile', $storePayload));
+
+            $row = DB::table('api_profile')->where('api_id', $provider['id'])->first();
+            $this->assertNotNull($row, 'store() must create a api_profile row.');
+
+            $stored = DB::table('api_request_param')
+                ->where('api_id', $provider['id'])
+                ->where('api_type', 'profile')
+                ->get();
+
+            $this->assertSame(
+                ProviderParam::markerFor('api_key'),
+                (string) $stored->firstWhere('param_key', 'key')?->param_value,
+                'Custom param equal to provider api_key must be stored as a marker.'
+            );
+            $this->assertSame(
+                ProviderParam::markerFor('secret_key'),
+                (string) $stored->firstWhere('param_key', 'token')?->param_value,
+                'Custom param equal to provider secret_key must be stored as a marker.'
+            );
+            $this->assertSame(
+                ProviderParam::markerFor('api_key'),
+                (string) $stored->firstWhere('param_key', 'marker')?->param_value
+            );
+            $this->assertSame('zz_map_val', (string) $stored->firstWhere('param_key', 'plain')?->param_value);
+
+            $storedValues = (string) $stored->pluck('param_value')->implode("\n");
+            $this->assertFalse(str_contains($storedValues, $provider['api_key']), 'DB must not store raw api_key.');
+            $this->assertFalse(str_contains($storedValues, $provider['secret_key']), 'DB must not store raw secret_key.');
+            $this->assertFalse(str_contains($storedValues, $mask), 'DB must not store literal mask.');
+
+            // Edit: param yang marker/secret provider dikirim sebagai mask,
+            // dan serialized props/query tidak memuat secret asli.
+            $editRequest = $this->makeRequest('GET', '/admin/api-profile/'.$row->id.'/edit');
+            $editPayload = $this->inertiaPayload($controller->edit((int) $row->id), $editRequest);
+            $serializedProps = (string) json_encode($editPayload['props'] ?? []);
+
+            $this->assertFalse(str_contains($serializedProps, $provider['api_key']), 'Edit props must not contain raw api_key.');
+            $this->assertFalse(str_contains($serializedProps, $provider['secret_key']), 'Edit props must not contain raw secret_key.');
+            $this->assertFalse(str_contains($serializedProps, $provider['api_id']), 'Edit props must not contain raw provider api_id.');
+
+            $editParams = [];
+            foreach ((array) ($editPayload['props']['params'] ?? []) as $param) {
+                $param = (array) $param;
+                $editParams[(string) ($param['param_key'] ?? '')] = $param;
+            }
+            $this->assertSame($mask, (string) ($editParams['key']['param_value'] ?? ''));
+            $this->assertSame($mask, (string) ($editParams['token']['param_value'] ?? ''));
+            $this->assertSame($mask, (string) ($editParams['marker']['param_value'] ?? ''));
+            $this->assertSame('zz_map_val', (string) ($editParams['plain']['param_value'] ?? ''));
+            $this->assertSame('custom', (string) ($editParams['key']['param_type'] ?? ''));
+
+            // Update dengan field masked: nilai marker/secret lama dipertahankan
+            // (bukan menimpa dengan mask), nilai secret baru dinormalisasi.
+            $updatePayload = [
+                'api_id' => $provider['id'],
+                'end_point' => 'https://zz-map.example.test/profile-secret-updated',
+                'method' => 'POST',
+                'success_response' => '{"balance":2}',
+                'balance_key' => 'balance',
+                'params' => [
+                    ['param_key' => 'key', 'param_value' => $mask, 'param_type' => 'custom'],
+                    ['param_key' => 'token', 'param_value' => $mask, 'param_type' => 'custom'],
+                    ['param_key' => 'marker', 'param_value' => $mask, 'param_type' => 'custom'],
+                    ['param_key' => 'plain', 'param_value' => 'zz_map_val2', 'param_type' => 'custom'],
+                    ['param_key' => 'newsec', 'param_value' => $provider['secret_key'], 'param_type' => 'custom'],
+                    ['param_key' => 'newapiid', 'param_value' => $provider['api_id'], 'param_type' => 'custom'],
+                ],
+            ];
+            $controller->update($this->makeRequest('PUT', '/admin/api-profile/'.$row->id, $updatePayload), (int) $row->id);
+
+            $updated = DB::table('api_request_param')
+                ->where('api_id', $provider['id'])
+                ->where('api_type', 'profile')
+                ->get();
+            $updatedValues = (string) $updated->pluck('param_value')->implode("\n");
+
+            $this->assertSame(ProviderParam::markerFor('api_key'), (string) $updated->firstWhere('param_key', 'key')?->param_value);
+            $this->assertSame(ProviderParam::markerFor('secret_key'), (string) $updated->firstWhere('param_key', 'token')?->param_value);
+            $this->assertSame(ProviderParam::markerFor('api_key'), (string) $updated->firstWhere('param_key', 'marker')?->param_value);
+            $this->assertSame('zz_map_val2', (string) $updated->firstWhere('param_key', 'plain')?->param_value);
+            $this->assertSame(ProviderParam::markerFor('secret_key'), (string) $updated->firstWhere('param_key', 'newsec')?->param_value);
+            $this->assertSame(ProviderParam::markerFor('api_id'), (string) $updated->firstWhere('param_key', 'newapiid')?->param_value);
+            $this->assertFalse(str_contains($updatedValues, $mask), 'Update must never store the literal mask.');
+            $this->assertFalse(str_contains($updatedValues, $provider['api_key']), 'Update must not store raw api_key.');
+            $this->assertFalse(str_contains($updatedValues, $provider['secret_key']), 'Update must not store raw secret_key.');
+            $this->assertFalse(str_contains($updatedValues, $provider['api_id']), 'Update must not store raw provider api_id.');
+
+            // Ganti api_id ke provider lain: marker tetap marker dan normalisasi
+            // mengikuti secret provider baru.
+            $switchPayload = $updatePayload;
+            $switchPayload['api_id'] = $secondProvider['id'];
+            $switchPayload['params'] = [
+                ['param_key' => 'key', 'param_value' => $mask, 'param_type' => 'custom'],
+                ['param_key' => 'token', 'param_value' => $secondProvider['secret_key'], 'param_type' => 'custom'],
+            ];
+            $controller->update($this->makeRequest('PUT', '/admin/api-profile/'.$row->id, $switchPayload), (int) $row->id);
+
+            $switched = DB::table('api_request_param')
+                ->where('api_id', $secondProvider['id'])
+                ->where('api_type', 'profile')
+                ->get();
+            $storedKey = (string) $switched->firstWhere('param_key', 'key')?->param_value;
+            $this->assertSame(ProviderParam::markerFor('api_key'), $storedKey);
+            $this->assertSame(
+                $secondProvider['api_key'],
+                ProviderParam::resolveValue($secondProvider['id'], $storedKey),
+                'Marker must resolve to the new provider api_key after api_id switch.'
+            );
+            $this->assertSame(
+                ProviderParam::markerFor('secret_key'),
+                (string) $switched->firstWhere('param_key', 'token')?->param_value
+            );
+            $this->assertSame(
+                0,
+                (int) DB::table('api_request_param')->where('api_id', $provider['id'])->where('api_type', 'profile')->count(),
+                'Old provider params must be removed after switch.'
+            );
+        } finally {
+            foreach ([$provider['id'], $secondProvider['id']] as $disposableProviderId) {
+                DB::table('api_profile')->where('api_id', $disposableProviderId)->delete();
+                DB::table('api_request_param')->where('api_id', $disposableProviderId)->delete();
+                DB::table('api')->where('id', $disposableProviderId)->delete();
+            }
+        }
     }
 
     /**
@@ -365,6 +541,19 @@ class AdminApiMappingTest extends TestCase
                 DB::table($table)->whereIn('id', $ids)->delete();
             }
         }
+
+        // Provider disposable untuk uji masking secret mapping.
+        $secretProviderIds = DB::table('api')
+            ->where('name', 'like', self::SECRET_PROVIDER_PREFIX.'%')
+            ->pluck('id')
+            ->all();
+        foreach ($secretProviderIds as $secretProviderId) {
+            foreach ($tables as $table) {
+                DB::table($table)->where('api_id', $secretProviderId)->delete();
+            }
+            DB::table('api_request_param')->where('api_id', $secretProviderId)->delete();
+        }
+        DB::table('api')->where('name', 'like', self::SECRET_PROVIDER_PREFIX.'%')->delete();
 
         DB::table('admin')->where('username', self::ADMIN_USERNAME)->delete();
     }

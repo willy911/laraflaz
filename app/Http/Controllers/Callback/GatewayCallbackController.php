@@ -71,23 +71,45 @@ class GatewayCallbackController extends Controller
         if (is_array($data)) {
             // CI membaca top-level; bentuk nested 'data' hanya dipakai
             // sebagai fallback bila top-level tidak ada.
-            $merchantRef = $data['merchant_ref'] ?? ($data['data']['merchant_ref'] ?? null);
-            $status = $data['status'] ?? ($data['data']['status'] ?? null);
+            $nested = is_array($data['data'] ?? null) ? $data['data'] : [];
+            $merchantRef = $data['merchant_ref'] ?? ($nested['merchant_ref'] ?? null);
+            $status = $data['status'] ?? ($nested['status'] ?? null);
+            $amountRaw = $data['amount'] ?? ($nested['amount'] ?? null);
 
             if (is_scalar($merchantRef) && (string) $merchantRef !== '') {
                 $merchantRef = (string) $merchantRef;
 
-                if ($status === 'PAID') {
-                    // Utama: kolom reference. Fallback (bila tidak ketemu /
-                    // tidak terselesaikan): JSON payment_gateway_response
-                    // $.data.merchant_ref ala CI — lewat
-                    // DepositCompletionService::completeByMerchantRefJson().
-                    if (! $this->completion()->completeByReference($merchantRef, 'tripay', $rawBody)) {
-                        $this->completion()->completeByMerchantRefJson($merchantRef, 'tripay', $rawBody);
+                if ($status === 'PAID' || $status === 'EXPIRED' || $status === 'FAILED') {
+                    // Nominal wajib valid > 0; bila hilang/invalid/mismatch
+                    // deposit tidak disentuh (tetap balas 'true' ala Tripay).
+                    $expectedAmount = null;
+
+                    if (is_scalar($amountRaw) && ! is_bool($amountRaw)) {
+                        $trimmedAmount = trim((string) $amountRaw);
+
+                        if ($trimmedAmount !== '' && is_numeric($trimmedAmount)) {
+                            $candidate = (float) $trimmedAmount;
+
+                            if ($candidate > 0) {
+                                $expectedAmount = $candidate;
+                            }
+                        }
                     }
-                } elseif ($status === 'EXPIRED' || $status === 'FAILED') {
-                    if (! $this->completion()->cancelByReference($merchantRef, 'tripay', $rawBody)) {
-                        $this->completion()->cancelByMerchantRefJson($merchantRef, 'tripay', $rawBody);
+
+                    if ($expectedAmount !== null) {
+                        if ($status === 'PAID') {
+                            // Utama: kolom reference. Fallback (bila tidak ketemu /
+                            // tidak terselesaikan): JSON payment_gateway_response
+                            // $.data.merchant_ref ala CI — lewat
+                            // DepositCompletionService::completeByMerchantRefJson().
+                            if (! $this->completion()->completeByReference($merchantRef, 'tripay', $rawBody, $expectedAmount)) {
+                                $this->completion()->completeByMerchantRefJson($merchantRef, 'tripay', $rawBody, $expectedAmount);
+                            }
+                        } else {
+                            if (! $this->completion()->cancelByReference($merchantRef, 'tripay', $rawBody, $expectedAmount)) {
+                                $this->completion()->cancelByMerchantRefJson($merchantRef, 'tripay', $rawBody, $expectedAmount);
+                            }
+                        }
                     }
                 }
             }
@@ -211,11 +233,11 @@ class GatewayCallbackController extends Controller
     /**
      * Paydisini::callback() CI.
      *
-     * DEViasi yang disengaja (keputusan mandor): secret callback tidak
-     * disalin dari segmen literal hardcoded CI, melainkan dibaca dari
-     * config('flazpedia.paydisini_callback_secret') dengan fallback
-     * website_config('paydisini_api_key'). Pemeriksaan key/IP hardcoded
-     * CI tidak direplikasi; yang divalidasi adalah signature md5.
+     * DEVIASI yang disengaja (keputusan mandor): secret callback dibaca
+     * dari config('flazpedia.paydisini_callback_secret') dengan fallback
+     * website_config('paydisini_api_key'). Signature wajib HMAC-SHA256
+     * (raw body atau canonical unique_code|status|amount), tidak lagi MD5.
+     * Payload hanya dari raw body yang ditandatangani.
      *
      * Respons: signature salah -> {"success":false}; Success/Canceled
      * hanya true bila transisi dari Pending benar-benar terjadi.
@@ -241,55 +263,77 @@ class GatewayCallbackController extends Controller
     /**
      * Notif::flazpay() CI.
      *
-     * Rumus signature CI (tanpa nilai): md5( flazpay_merchant_id .
-     * flazpay_client_id . flazpay_client_secret . unique_code .
-     * 'CallbackStatus' ), ketiga komponen pertama dari website_config.
+     * Signature wajib HMAC-SHA256 dengan flazpay_client_secret (raw body
+     * atau canonical unique_code|status|amount); secret kosong/hilang
+     * fail-closed. Payload hanya dari raw body yang ditandatangani.
      * Status Pending hanya menyimpan callback tanpa kredit; Success
      * mengkredit tepat sekali; Canceled membatalkan dari Pending.
+     * Semua status wajib membawa nominal valid dan direkonsiliasi dengan
+     * deposit.amount.
      */
     public function notifFlazpay(Request $request): JsonResponse
     {
         $rawBody = $this->rawBody($request);
-        $payload = $this->payloadFromRequest($request, $rawBody);
+        $payload = $this->payloadFromRawBody($rawBody);
 
         $uniqueCode = $payload['unique_code'] ?? null;
         $status = $payload['status'] ?? null;
-        $signature = $payload['signature'] ?? null;
 
-        if (! is_scalar($uniqueCode) || (string) $uniqueCode === ''
-            || ! is_scalar($status) || (string) $status === ''
-            || ! is_scalar($signature) || (string) $signature === '') {
+        if (! is_scalar($uniqueCode) || is_bool($uniqueCode)
+            || ! is_scalar($status) || is_bool($status)) {
             return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
         }
 
-        $uniqueCode = (string) $uniqueCode;
-        $status = (string) $status;
-        $signature = (string) $signature;
+        $uniqueCode = trim((string) $uniqueCode);
+        $status = trim((string) $status);
 
-        $merchantId = $this->websiteConfig('flazpay_merchant_id');
-        $clientId = $this->websiteConfig('flazpay_client_id');
+        if ($uniqueCode === '' || $status === '') {
+            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+        }
+
+        [$amountValid, $expectedAmount, $amountRaw] = $this->callbackAmount($payload);
+
+        if (! $amountValid || $expectedAmount === null) {
+            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+        }
+
+        $signature = $this->callbackSignature($request, $payload);
+
+        if ($signature === '') {
+            return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
+        }
+
         $clientSecret = $this->websiteConfig('flazpay_client_secret');
 
         // Nilai website_config kosong/hilang diperlakukan sebagai
-        // signature gagal (bukan exception 500).
-        if ($merchantId === null || $merchantId === ''
-            || $clientId === null || $clientId === ''
-            || $clientSecret === null || $clientSecret === '') {
+        // signature gagal (bukan exception 500) — fail-closed.
+        if ($clientSecret === null || $clientSecret === '') {
             return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
         }
 
-        $expectedSign = md5($merchantId.$clientId.$clientSecret.$uniqueCode.'CallbackStatus');
-
-        if (! hash_equals($expectedSign, $signature)) {
+        if (! $this->signatureMatches(
+            $rawBody,
+            $uniqueCode,
+            $status,
+            $amountRaw,
+            $clientSecret,
+            $signature
+        )) {
             return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
         }
 
-        // CI FlazPay mencari deposit dari reference saja; status final
-        // dibalas idempotent tanpa memproses ulang.
-        $deposit = Deposit::query()->where('reference', $uniqueCode)->first();
+        // FlazPay hanya boleh menyentuh deposit dengan gateway flazpay.
+        $deposit = Deposit::query()
+            ->where('reference', $uniqueCode)
+            ->where('payment_gateway', 'flazpay')
+            ->first();
 
         if (! $deposit) {
             return response()->json(['success' => false, 'message' => 'Deposit not found'], 200);
+        }
+
+        if (abs((float) $deposit->amount - (float) $expectedAmount) >= 0.00001) {
+            return response()->json(['success' => false, 'message' => 'Amount mismatch'], 200);
         }
 
         if (in_array($deposit->status, ['Success', 'Canceled'], true)) {
@@ -299,15 +343,27 @@ class GatewayCallbackController extends Controller
         $rawToStore = $rawBody !== '' ? $rawBody : json_encode($payload);
 
         if ($status === 'Pending') {
-            $this->completion()->recordPendingCallback($uniqueCode, 'flazpay', $rawToStore)
-                || $this->completion()->recordPendingCallback($uniqueCode, '', $rawToStore);
+            $recorded = $this->completion()->recordPendingCallback(
+                $uniqueCode,
+                'flazpay',
+                $rawToStore,
+                $expectedAmount
+            );
+
+            if (! $recorded) {
+                return response()->json(['success' => false, 'message' => 'Amount mismatch'], 200);
+            }
 
             return response()->json(['success' => true, 'message' => 'Deposit set to Pending'], 200);
         }
 
         if ($status === 'Success') {
-            $completed = $this->completion()->completeByReference($uniqueCode, 'flazpay', $rawToStore)
-                || $this->completion()->completeByReference($uniqueCode, '', $rawToStore);
+            $completed = $this->completion()->completeByReference(
+                $uniqueCode,
+                'flazpay',
+                $rawToStore,
+                $expectedAmount
+            );
 
             if ($completed) {
                 return response()->json(['success' => true, 'message' => 'Deposit success processed once'], 200);
@@ -327,11 +383,21 @@ class GatewayCallbackController extends Controller
         }
 
         if ($status === 'Canceled') {
-            $canceled = $this->completion()->cancelByReference($uniqueCode, 'flazpay', $rawToStore)
-                || $this->completion()->cancelByReference($uniqueCode, '', $rawToStore);
+            $canceled = $this->completion()->cancelByReference(
+                $uniqueCode,
+                'flazpay',
+                $rawToStore,
+                $expectedAmount
+            );
 
             if ($canceled) {
                 return response()->json(['success' => true, 'message' => 'Deposit canceled'], 200);
+            }
+
+            $freshStatus = $deposit->fresh()?->status;
+
+            if ($freshStatus === 'Pending') {
+                return response()->json(['success' => false, 'message' => 'Amount mismatch'], 200);
             }
 
             return response()->json(['success' => true, 'message' => 'Already finalized'], 200);
@@ -347,15 +413,34 @@ class GatewayCallbackController extends Controller
     private function handlePaydisini(Request $request, bool $isNotif): JsonResponse
     {
         $rawBody = $this->rawBody($request);
-        $payload = $this->payloadFromRequest($request, $rawBody);
+        $payload = $this->payloadFromRawBody($rawBody);
 
         $uniqueCode = $payload['unique_code'] ?? null;
         $status = $payload['status'] ?? null;
-        $signature = $payload['signature'] ?? null;
 
-        $uniqueCode = is_scalar($uniqueCode) ? (string) $uniqueCode : '';
-        $status = is_scalar($status) ? (string) $status : '';
-        $signature = is_scalar($signature) ? (string) $signature : '';
+        if (! is_scalar($uniqueCode) || is_bool($uniqueCode)
+            || ! is_scalar($status) || is_bool($status)) {
+            return response()->json(['success' => false], 200);
+        }
+
+        $uniqueCode = trim((string) $uniqueCode);
+        $status = trim((string) $status);
+
+        if ($uniqueCode === '' || $status === '') {
+            return response()->json(['success' => false], 200);
+        }
+
+        [$amountValid, $expectedAmount, $amountRaw] = $this->callbackAmount($payload);
+
+        if (! $amountValid || $expectedAmount === null) {
+            return response()->json(['success' => false], 200);
+        }
+
+        $signature = $this->callbackSignature($request, $payload);
+
+        if ($signature === '') {
+            return response()->json(['success' => false], 200);
+        }
 
         $secret = config('flazpedia.paydisini_callback_secret');
 
@@ -365,14 +450,21 @@ class GatewayCallbackController extends Controller
 
         // Secret kosong/hilang diperlakukan sebagai signature gagal.
         if ($secret === null || (string) $secret === ''
-            || ! hash_equals(md5((string) $secret.$uniqueCode.'CallbackStatus'), $signature)) {
+            || ! $this->signatureMatches(
+                $rawBody,
+                $uniqueCode,
+                $status,
+                $amountRaw,
+                (string) $secret,
+                $signature
+            )) {
             return response()->json(['success' => false], 200);
         }
 
         $rawToStore = $rawBody !== '' ? $rawBody : json_encode($payload);
 
         if ($status === 'Success') {
-            $completed = $this->completePaydisiniByReference($uniqueCode, $rawToStore);
+            $completed = $this->completePaydisiniByReference($uniqueCode, $rawToStore, $expectedAmount);
 
             // Notif CI selalu true di branch ini; callback CI hanya true
             // bila deposit Pending benar-benar diselesaikan.
@@ -380,7 +472,7 @@ class GatewayCallbackController extends Controller
         }
 
         if ($status === 'Canceled') {
-            $canceled = $this->cancelPaydisiniByReference($uniqueCode, $rawToStore);
+            $canceled = $this->cancelPaydisiniByReference($uniqueCode, $rawToStore, $expectedAmount);
 
             return response()->json(['success' => $isNotif ? true : $canceled], 200);
         }
@@ -389,20 +481,17 @@ class GatewayCallbackController extends Controller
     }
 
     /**
-     * CI Paydisini mencari dari reference saja, tanpa filter gateway.
-     * Dicoba dulu dengan gateway 'paydisini' (sesuai brief), lalu fallback
-     * reference-only ('') ala CI bila barisnya tidak cocok gateway itu.
+     * Paydisini hanya menyentuh deposit dengan payment_gateway 'paydisini'
+     * (tanpa fallback gateway kosong).
      */
-    private function completePaydisiniByReference(string $uniqueCode, ?string $rawCallback): bool
+    private function completePaydisiniByReference(string $uniqueCode, ?string $rawCallback, float $expectedAmount): bool
     {
-        return $this->completion()->completeByReference($uniqueCode, 'paydisini', $rawCallback)
-            || $this->completion()->completeByReference($uniqueCode, '', $rawCallback);
+        return $this->completion()->completeByReference($uniqueCode, 'paydisini', $rawCallback, $expectedAmount);
     }
 
-    private function cancelPaydisiniByReference(string $uniqueCode, ?string $rawCallback): bool
+    private function cancelPaydisiniByReference(string $uniqueCode, ?string $rawCallback, float $expectedAmount): bool
     {
-        return $this->completion()->cancelByReference($uniqueCode, 'paydisini', $rawCallback)
-            || $this->completion()->cancelByReference($uniqueCode, '', $rawCallback);
+        return $this->completion()->cancelByReference($uniqueCode, 'paydisini', $rawCallback, $expectedAmount);
     }
 
     private function completion(): DepositCompletionService
@@ -492,31 +581,157 @@ class GatewayCallbackController extends Controller
     }
 
     /**
-     * Payload JSON dari body mentah, digabung parameter request
-     * (form/query) — meniru CI yang membaca JSON lalu menimpanya dengan
-     * $_POST untuk FlazPay, dan $_REQUEST sebagai fallback GoPay.
+     * Payload callback Paydisini/FlazPay HANYA dari raw body yang
+     * ditandatangani: JSON object/array atau form-urlencoded via parse_str.
+     * Query string dan parameter request lain sengaja tidak dibaca.
      *
      * @return array<string, mixed>
      */
-    private function payloadFromRequest(Request $request, string $rawBody): array
+    private function payloadFromRawBody(string $rawBody): array
     {
-        $payload = [];
+        if ($rawBody === '') {
+            return [];
+        }
 
-        if ($rawBody !== '') {
-            $decoded = json_decode($rawBody, true);
+        $decoded = json_decode($rawBody, true);
 
-            if (is_array($decoded)) {
-                $payload = $decoded;
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        // JSON valid tapi bukan object/array (skalar/null) bukan payload sah.
+        if (json_last_error() === JSON_ERROR_NONE) {
+            return [];
+        }
+
+        $form = [];
+        parse_str($rawBody, $form);
+
+        return is_array($form) ? $form : [];
+    }
+
+    /**
+     * Nominal callback: field `amount` (trim sebagai string), fallback
+     * `amount_formatted`/`amount_formated` digit-saja ala helper GoPay.
+     * Wajib ada, numerik, dan > 0.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{0: bool, 1: ?float, 2: string} [valid, nominal, amountRaw]
+     */
+    private function callbackAmount(array $payload): array
+    {
+        $amount = $payload['amount'] ?? null;
+
+        if ($amount !== null) {
+            if (! is_scalar($amount) || is_bool($amount)) {
+                return [false, null, ''];
+            }
+
+            $trimmed = trim((string) $amount);
+
+            if ($trimmed === '' || ! is_numeric($trimmed)) {
+                return [false, null, ''];
+            }
+
+            $value = (float) $trimmed;
+
+            if ($value <= 0) {
+                return [false, null, ''];
+            }
+
+            return [true, $value, $trimmed];
+        }
+
+        $formatted = $payload['amount_formatted'] ?? ($payload['amount_formated'] ?? null);
+
+        if ($formatted !== null) {
+            if (! is_scalar($formatted) || is_bool($formatted)) {
+                return [false, null, ''];
+            }
+
+            $digits = preg_replace('/[^0-9]/', '', (string) $formatted);
+
+            if (! is_string($digits) || $digits === '') {
+                return [false, null, ''];
+            }
+
+            $value = (float) $digits;
+
+            if ($value <= 0) {
+                return [false, null, ''];
+            }
+
+            return [true, $value, $digits];
+        }
+
+        return [false, null, ''];
+    }
+
+    /**
+     * Signature callback dari field payload `signature` atau header
+     * X-Callback-Signature / X-Signature.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function callbackSignature(Request $request, array $payload): string
+    {
+        $signature = $payload['signature'] ?? null;
+
+        if (is_scalar($signature) && ! is_bool($signature) && trim((string) $signature) !== '') {
+            return trim((string) $signature);
+        }
+
+        foreach (['X-Callback-Signature', 'X-Signature'] as $header) {
+            $value = $request->header($header);
+
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
             }
         }
 
-        $all = $request->all();
+        return '';
+    }
 
-        if (is_array($all)) {
-            $payload = array_merge($payload, $all);
+    /**
+     * Cocokkan signature HMAC-SHA256 terhadap salah satu bentuk yang
+     * semuanya mengikat field callback:
+     *  1. HMAC raw body apa adanya
+     *  2. HMAC canonical unique_code|status|amount
+     *  3. HMAC canonical unique_code.status.amount (konkatenasi)
+     */
+    private function signatureMatches(
+        string $rawBody,
+        string $uniqueCode,
+        string $status,
+        string $amountRaw,
+        string $secret,
+        string $providedSignature
+    ): bool {
+        $provided = trim($providedSignature);
+
+        if (str_starts_with($provided, 'sha256=')) {
+            $provided = trim(substr($provided, 7));
         }
 
-        return $payload;
+        $provided = strtolower($provided);
+
+        if ($provided === '') {
+            return false;
+        }
+
+        $candidates = [
+            hash_hmac('sha256', $rawBody, $secret),
+            hash_hmac('sha256', $uniqueCode.'|'.$status.'|'.$amountRaw, $secret),
+            hash_hmac('sha256', $uniqueCode.$status.$amountRaw, $secret),
+        ];
+
+        foreach ($candidates as $expected) {
+            if (hash_equals($expected, $provided)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

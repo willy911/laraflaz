@@ -9,6 +9,7 @@ use App\Models\ServiceCategory;
 use App\Models\ServiceLog;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Support\LegacyText;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -356,10 +357,16 @@ class ProviderServiceFetchService
             throw new ProviderFetchException('Provider belum memiliki konfigurasi kategori layanan.');
         }
 
+        try {
+            $endpoint = SafeOutboundUrl::assertSafe((string) $config->end_point);
+        } catch (\InvalidArgumentException) {
+            throw new ProviderFetchException('Endpoint provider tidak valid atau tidak diizinkan.');
+        }
+
         $params = $this->paramBuilder->forService((int) $provider->id);
 
         try {
-            $response = Http::timeout(30)->asForm()->post((string) $config->end_point, $params);
+            $response = Http::timeout(30)->withoutRedirecting()->asForm()->post($endpoint, $params);
         } catch (Throwable $e) {
             throw new ProviderFetchException('Gagal menghubungi provider layanan.');
         }

@@ -260,6 +260,14 @@ class LegacyApiExtraController extends Controller
             }
         }
 
+        $idempotencyKey = $request->input('idempotency_key');
+        if (! is_scalar($idempotencyKey) || trim((string) $idempotencyKey) === '') {
+            $idempotencyKey = $request->header('Idempotency-Key');
+        }
+        if (is_scalar($idempotencyKey) && trim((string) $idempotencyKey) !== '') {
+            $data['idempotency_key'] = (string) $idempotencyKey;
+        }
+
         try {
             $order = $this->orderPlacementService->place($user, $data, 'api');
         } catch (OrderPlacementException $e) {

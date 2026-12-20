@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Services\Mail\WebsiteConfigSmtp;
 use App\Services\Media\ImageUploadService;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -1191,6 +1192,28 @@ class WebsiteConfigController extends Controller
             && trim($flat['contact_email']) !== ''
             && ! filter_var(trim($flat['contact_email']), FILTER_VALIDATE_EMAIL)) {
             $errors['contact_email'] = 'Email tidak valid.';
+        }
+
+        if ($section === 'cdn') {
+            $cdnEndpoint = $flat['cdn_endpoint'] ?? null;
+
+            if (is_scalar($cdnEndpoint) && trim((string) $cdnEndpoint) !== '') {
+                try {
+                    SafeOutboundUrl::assertSafe((string) $cdnEndpoint);
+                } catch (\InvalidArgumentException) {
+                    $errors['cdn_endpoint'] = 'Endpoint CDN tidak valid atau tidak diizinkan.';
+                }
+            }
+
+            $cdnUrl = $flat['cdn_url'] ?? null;
+
+            if (is_scalar($cdnUrl) && trim((string) $cdnUrl) !== '') {
+                try {
+                    SafeOutboundUrl::assertSafe((string) $cdnUrl);
+                } catch (\InvalidArgumentException) {
+                    $errors['cdn_url'] = 'URL CDN tidak valid atau tidak diizinkan.';
+                }
+            }
         }
 
         return $errors;

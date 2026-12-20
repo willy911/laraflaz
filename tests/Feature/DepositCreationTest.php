@@ -299,6 +299,115 @@ class DepositCreationTest extends TestCase
         $this->assertSame($uniqueCode, (string) $deposit->reference);
     }
 
+    public function test_preassigned_reference_is_long_random_and_sent_to_gateway(): void
+    {
+        $method = $this->activeNonDirectMethod();
+        $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
+
+        // Respons gateway tanpa unique_code -> reference pra-assign dipakai.
+        Http::fake([
+            'https://flazpay.id/*' => Http::response([
+                'status' => true,
+                'data' => [],
+            ], 200),
+        ]);
+
+        $amount = max((float) $method->min_deposit, 10000.0);
+
+        $result = app(DepositCreationService::class)->create($this->testUser, [
+            'method_id' => $method->id,
+            'amount' => $amount,
+            'phone_number' => '081200000000',
+        ]);
+
+        $reference = (string) $result['deposit']->reference;
+
+        $this->assertGreaterThanOrEqual(24, strlen($reference));
+        $this->assertLessThanOrEqual(120, strlen($reference));
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]+$/', $reference);
+
+        Http::assertSent(function ($request) use ($reference) {
+            if ($request->url() !== 'https://flazpay.id/snap/v1/request/create') {
+                return false;
+            }
+
+            return ($request->data()['unique_code'] ?? null) === $reference;
+        });
+        Http::assertSentCount(1);
+    }
+
+    public function test_duplicate_gateway_reference_is_rejected(): void
+    {
+        $method = $this->activeNonDirectMethod();
+        $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
+
+        $existingReference = 'ZZ-DUP-'.Str::upper(Str::random(16));
+        $now = now()->toDateTimeString();
+
+        // Deposit lain (status final agar limit Pending tidak memblokir).
+        DB::table('deposit')->insert([
+            'user_id' => $this->testUser->id,
+            'deposit_method_id' => $method->id,
+            'amount' => 1,
+            'balance' => 0,
+            'status' => 'Success',
+            'payment_gateway' => 'paydisini',
+            'reference' => $existingReference,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        Http::fake([
+            'https://flazpay.id/*' => Http::response([
+                'status' => true,
+                'data' => ['unique_code' => $existingReference],
+            ], 200),
+        ]);
+
+        $amount = max((float) $method->min_deposit, 10000.0);
+
+        try {
+            app(DepositCreationService::class)->create($this->testUser, [
+                'method_id' => $method->id,
+                'amount' => $amount,
+                'phone_number' => '081200000000',
+            ]);
+            $this->fail('Expected DepositCreationException for duplicate gateway reference.');
+        } catch (DepositCreationException $e) {
+            $this->assertStringContainsString('CODE A400', $e->getMessage());
+        }
+
+        $this->assertSame(1, DB::table('deposit')->where('user_id', $this->testUser->id)->count());
+        Http::assertSentCount(1);
+    }
+
+    public function test_gateway_reference_is_trimmed_and_capped_at_120_chars(): void
+    {
+        $method = $this->activeNonDirectMethod();
+        $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
+
+        $paddedReference = '   zz-dep-'.Str::lower(Str::random(140)).'   ';
+        $expectedReference = substr(trim($paddedReference), 0, 120);
+
+        Http::fake([
+            'https://flazpay.id/*' => Http::response([
+                'status' => true,
+                'data' => ['unique_code' => $paddedReference],
+            ], 200),
+        ]);
+
+        $amount = max((float) $method->min_deposit, 10000.0);
+
+        $result = app(DepositCreationService::class)->create($this->testUser, [
+            'method_id' => $method->id,
+            'amount' => $amount,
+            'phone_number' => '081200000000',
+        ]);
+
+        $this->assertSame($expectedReference, (string) $result['deposit']->reference);
+        $this->assertLessThanOrEqual(120, strlen((string) $result['deposit']->reference));
+    }
+
     private function activeNonDirectMethod(): ?DepositMethod
     {
         return DepositMethod::query()

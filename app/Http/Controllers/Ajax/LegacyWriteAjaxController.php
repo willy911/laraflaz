@@ -132,6 +132,14 @@ class LegacyWriteAjaxController extends Controller
             'ip_address' => $request->ip(),
         ];
 
+        $idempotencyKey = $request->input('idempotency_key');
+        if (! is_scalar($idempotencyKey) || trim((string) $idempotencyKey) === '') {
+            $idempotencyKey = $request->header('Idempotency-Key');
+        }
+        if (is_scalar($idempotencyKey) && trim((string) $idempotencyKey) !== '') {
+            $data['idempotency_key'] = (string) $idempotencyKey;
+        }
+
         try {
             $this->orderPlacementService->place($user, $data, 'web');
         } catch (OrderPlacementException $e) {

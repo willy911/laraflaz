@@ -28,4 +28,25 @@ return [
     */
 
     'gopay_callback_enabled' => env('FLAZ_GOPAY_CALLBACK_ENABLED', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Allowlist Host Outbound (Provider/CDN)
+    |--------------------------------------------------------------------------
+    |
+    | Daftar host (comma-separated di env) yang diizinkan sebagai tujuan
+    | request outbound endpoint provider/CDN yang dapat dikonfigurasi admin.
+    | Kosong = hanya validasi URL publik (tanpa pembatasan host tambahan).
+    | Wildcard (* / **) tidak diizinkan; host harus exact atau subdomain.
+    | Key ini tidak membaca secret apa pun.
+    |
+    */
+
+    'outbound_allowed_hosts' => array_values(array_filter(
+        array_map(
+            static fn (string $host): string => trim($host),
+            explode(',', (string) env('FLAZ_OUTBOUND_ALLOWED_HOSTS', ''))
+        ),
+        static fn (string $host): bool => $host !== ''
+    )),
 ];

@@ -49,20 +49,22 @@ class DepositCompletionService
      * @param  string  $gateway  filter payment_gateway; string kosong ''
      *                           berarti filter gateway diabaikan (lookup
      *                           reference saja, seperti CI Paydisini/FlazPay).
+     * @param  float|null  $expectedAmount  bila tidak null, nominal deposit
+     *                                       wajib cocok (toleransi 1e-5).
      * @return bool true hanya bila transisi Pending -> Success benar-benar
      *              terjadi pada panggilan ini.
      */
-    public function completeByReference(string $reference, string $gateway, ?string $rawCallback): bool
+    public function completeByReference(string $reference, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
         if ($reference === '') {
             return false;
         }
 
         try {
-            return (bool) DB::transaction(function () use ($reference, $gateway, $rawCallback) {
+            return (bool) DB::transaction(function () use ($reference, $gateway, $rawCallback, $expectedAmount) {
                 $deposit = $this->lockedDepositByReference($reference, $gateway);
 
-                if (! $deposit) {
+                if (! $deposit || ! $this->amountMatches($deposit, $expectedAmount)) {
                     return false;
                 }
 
@@ -80,17 +82,17 @@ class DepositCompletionService
      *
      * @return bool true hanya bila transisi Pending -> Canceled terjadi.
      */
-    public function cancelByReference(string $reference, string $gateway, ?string $rawCallback): bool
+    public function cancelByReference(string $reference, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
         if ($reference === '') {
             return false;
         }
 
         try {
-            return (bool) DB::transaction(function () use ($reference, $gateway, $rawCallback) {
+            return (bool) DB::transaction(function () use ($reference, $gateway, $rawCallback, $expectedAmount) {
                 $deposit = $this->lockedDepositByReference($reference, $gateway);
 
-                if (! $deposit) {
+                if (! $deposit || ! $this->amountMatches($deposit, $expectedAmount)) {
                     return false;
                 }
 
@@ -108,17 +110,17 @@ class DepositCompletionService
      * Dipakai controller Tripay bila lookup kolom reference tidak menemukan
      * deposit yang bisa diselesaikan/dibatalkan.
      */
-    public function completeByMerchantRefJson(string $merchantRef, string $gateway, ?string $rawCallback): bool
+    public function completeByMerchantRefJson(string $merchantRef, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
         if ($merchantRef === '') {
             return false;
         }
 
         try {
-            return (bool) DB::transaction(function () use ($merchantRef, $gateway, $rawCallback) {
+            return (bool) DB::transaction(function () use ($merchantRef, $gateway, $rawCallback, $expectedAmount) {
                 $deposit = $this->lockedDepositByMerchantRefJson($merchantRef, $gateway);
 
-                if (! $deposit) {
+                if (! $deposit || ! $this->amountMatches($deposit, $expectedAmount)) {
                     return false;
                 }
 
@@ -133,17 +135,17 @@ class DepositCompletionService
      * Pasangan cancel dari completeByMerchantRefJson() untuk status
      * EXPIRED/FAILED Tripay yang hanya bisa ditemukan via JSON response.
      */
-    public function cancelByMerchantRefJson(string $merchantRef, string $gateway, ?string $rawCallback): bool
+    public function cancelByMerchantRefJson(string $merchantRef, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
         if ($merchantRef === '') {
             return false;
         }
 
         try {
-            return (bool) DB::transaction(function () use ($merchantRef, $gateway, $rawCallback) {
+            return (bool) DB::transaction(function () use ($merchantRef, $gateway, $rawCallback, $expectedAmount) {
                 $deposit = $this->lockedDepositByMerchantRefJson($merchantRef, $gateway);
 
-                if (! $deposit) {
+                if (! $deposit || ! $this->amountMatches($deposit, $expectedAmount)) {
                     return false;
                 }
 
@@ -258,17 +260,18 @@ class DepositCompletionService
      *
      * @return bool true bila baris callback berhasil diperbarui.
      */
-    public function recordPendingCallback(string $reference, string $gateway, ?string $rawCallback): bool
+    public function recordPendingCallback(string $reference, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
         if ($reference === '') {
             return false;
         }
 
         try {
-            return (bool) DB::transaction(function () use ($reference, $gateway, $rawCallback): bool {
+            return (bool) DB::transaction(function () use ($reference, $gateway, $rawCallback, $expectedAmount): bool {
                 $deposit = $this->lockedDepositByReference($reference, $gateway);
 
-                if (! $deposit || $deposit->status !== 'Pending') {
+                if (! $deposit || $deposit->status !== 'Pending'
+                    || ! $this->amountMatches($deposit, $expectedAmount)) {
                     return false;
                 }
 
@@ -320,6 +323,19 @@ class DepositCompletionService
     // ------------------------------------------------------------------
     // Internal
     // ------------------------------------------------------------------
+
+    /**
+     * Rekonsiliasi nominal callback terhadap deposit. Null = caller lama
+     * (manual/admin confirm) yang tidak membawa nominal.
+     */
+    private function amountMatches(Deposit $deposit, ?float $expectedAmount): bool
+    {
+        if ($expectedAmount === null) {
+            return true;
+        }
+
+        return abs((float) $deposit->amount - $expectedAmount) < 0.00001;
+    }
 
     private function lockedDepositByReference(string $reference, string $gateway): ?Deposit
     {

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin\Concerns;
 
 use App\Models\ApiProvider;
+use App\Support\ProviderParam;
+use App\Support\SafeOutboundUrl;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
@@ -43,6 +45,9 @@ use Inertia\Response as InertiaResponse;
 trait ManagesApiMapping
 {
     use AuthorizesAdminOwner;
+
+    /** Placeholder untuk param yang nilainya secret/marker provider. */
+    private const PARAM_MASK = '••••••••';
 
     /**
      * @return array<string, mixed>
@@ -133,7 +138,8 @@ trait ManagesApiMapping
 
         $row = DB::transaction(function () use ($config, $validated): Model {
             $row = $this->mappingModel($config)::query()->create($validated['data']);
-            $this->syncParams($config, $validated['api_id'], $validated['params'] ?? []);
+            $params = $this->prepareParams($validated['params'] ?? [], (int) $validated['api_id'], []);
+            $this->syncParams($config, $validated['api_id'], $params);
 
             return $row;
         });
@@ -151,15 +157,38 @@ trait ManagesApiMapping
         $config = $this->mappingConfig();
         $row = $this->mappingModel($config)::query()->findOrFail($id);
 
+        $provider = ApiProvider::query()->find((int) $row->api_id);
+        $secretValues = [];
+        if ($provider !== null) {
+            foreach (['api_id', 'api_key', 'secret_key'] as $column) {
+                $secretValue = (string) ($provider->{$column} ?? '');
+                if ($secretValue !== '') {
+                    $secretValues[] = $secretValue;
+                }
+            }
+        }
+
+        $params = DB::table('api_request_param')
+            ->select(['id', 'param_key', 'param_value', 'param_type'])
+            ->where('api_id', $row->api_id)
+            ->where('api_type', $config['apiType'])
+            ->orderBy('id')
+            ->get()
+            ->map(function (object $param) use ($secretValues): object {
+                $value = (string) $param->param_value;
+
+                if (ProviderParam::isMarker($value)
+                    || ($value !== '' && in_array($value, $secretValues, true))) {
+                    $param->param_value = self::PARAM_MASK;
+                }
+
+                return $param;
+            });
+
         return Inertia::render($config['component'].'/Edit', [
             'item' => $row,
             'apis' => $this->providerOptions(),
-            'params' => DB::table('api_request_param')
-                ->select(['id', 'param_key', 'param_value', 'param_type'])
-                ->where('api_id', $row->api_id)
-                ->where('api_type', $config['apiType'])
-                ->orderBy('id')
-                ->get(),
+            'params' => $params,
         ]);
     }
 
@@ -190,8 +219,24 @@ trait ManagesApiMapping
 
             // params === null berarti field tidak dikirim: biarkan apa adanya.
             if ($validated['params'] !== null) {
+                // Ambil nilai mentah tersimpan SEBELUM delete agar field
+                // yang tampil masked di form tidak menimpa marker/secret
+                // dengan string mask.
+                $existingParams = DB::table('api_request_param')
+                    ->where('api_id', $previousApiId)
+                    ->where('api_type', $config['apiType'])
+                    ->orderBy('id')
+                    ->get(['param_key', 'param_value'])
+                    ->all();
+
+                $params = $this->prepareParams(
+                    $validated['params'],
+                    (int) $validated['api_id'],
+                    $existingParams
+                );
+
                 $this->deleteParams($config, $previousApiId);
-                $this->syncParams($config, $validated['api_id'], $validated['params']);
+                $this->syncParams($config, $validated['api_id'], $params);
             }
         });
 
@@ -299,9 +344,17 @@ trait ManagesApiMapping
             }
         }
 
+        try {
+            $endPoint = SafeOutboundUrl::assertSafe((string) $validated['end_point']);
+        } catch (\InvalidArgumentException) {
+            throw ValidationException::withMessages([
+                'end_point' => 'Endpoint tidak valid atau tidak diizinkan.',
+            ]);
+        }
+
         $data = [
             'api_id' => (int) $validated['api_id'],
-            'end_point' => trim($validated['end_point']),
+            'end_point' => $endPoint,
             // CI: str_replace('\t', '', success_response).
             'method' => trim($validated['method']),
             'success_response' => str_replace('\t', '', $validated['success_response']),
@@ -321,6 +374,55 @@ trait ManagesApiMapping
             'data' => $data,
             'params' => $params,
         ];
+    }
+
+    /**
+     * Siapkan parameter sebelum insert: pulihkan nilai mentah untuk field
+     * masked (berdasarkan baris existing), ubah nilai custom yang persis
+     * sama dengan secret provider menjadi marker aman, dan jangan pernah
+     * menyimpan string mask literal ke DB.
+     *
+     * @param  array<int, array{param_key: string, param_value: string, param_type: string}>  $params
+     * @param  array<int, object>  $existingParams
+     * @return array<int, array{param_key: string, param_value: string, param_type: string}>
+     */
+    private function prepareParams(array $params, int $apiId, array $existingParams): array
+    {
+        $existingByKey = [];
+        foreach ($existingParams as $existing) {
+            $existingKey = (string) $existing->param_key;
+            $existingByKey[$existingKey][] = (string) $existing->param_value;
+        }
+
+        $prepared = [];
+        foreach ($params as $param) {
+            $key = (string) $param['param_key'];
+            $value = (string) $param['param_value'];
+            $type = (string) $param['param_type'];
+
+            if ($value === self::PARAM_MASK) {
+                $value = '';
+                if (! empty($existingByKey[$key])) {
+                    $value = (string) array_shift($existingByKey[$key]);
+                }
+            }
+
+            if ($type === 'custom' && $value !== '' && $value !== self::PARAM_MASK) {
+                $value = ProviderParam::normalizeForStorage($apiId, $value);
+            }
+
+            if ($value === self::PARAM_MASK) {
+                $value = '';
+            }
+
+            $prepared[] = [
+                'param_key' => $key,
+                'param_value' => $value,
+                'param_type' => $type,
+            ];
+        }
+
+        return $prepared;
     }
 
     /**
