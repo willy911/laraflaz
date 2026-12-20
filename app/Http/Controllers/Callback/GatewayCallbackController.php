@@ -373,15 +373,19 @@ class GatewayCallbackController extends Controller
             }
         }
 
-        // FlazPay hanya boleh menyentuh deposit dengan gateway flazpay.
+        // FlazPay hanya boleh menyentuh deposit gateway paydisini (jalur
+        // FlazPay Snap nyata) maupun flazpay (kompatibilitas), tanpa
+        // fallback gateway kosong.
         $deposit = Deposit::query()
             ->where('reference', $uniqueCode)
-            ->where('payment_gateway', 'flazpay')
+            ->whereIn('payment_gateway', ['paydisini', 'flazpay'])
             ->first();
 
         if (! $deposit) {
             return response()->json(['success' => false, 'message' => 'Deposit not found'], 200);
         }
+
+        $gateway = trim((string) $deposit->payment_gateway);
 
         if ($expectedAmount !== null
             && abs((float) $deposit->amount - $expectedAmount) >= 0.00001) {
@@ -405,7 +409,7 @@ class GatewayCallbackController extends Controller
         if ($action === 'success') {
             $completed = $this->completion()->completeByReference(
                 $uniqueCode,
-                'flazpay',
+                $gateway,
                 $rawToStore,
                 $expectedAmount
             );
@@ -429,7 +433,7 @@ class GatewayCallbackController extends Controller
 
         $canceled = $this->completion()->cancelByReference(
             $uniqueCode,
-            'flazpay',
+            $gateway,
             $rawToStore,
             $expectedAmount
         );

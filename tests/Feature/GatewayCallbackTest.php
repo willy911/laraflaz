@@ -410,6 +410,69 @@ class GatewayCallbackTest extends TestCase
         $this->assertSame(0, $this->depositLogCount($userId));
     }
 
+    public function test_notif_flazpay_paid_credits_paydisini_gateway_deposit(): void
+    {
+        $userId = $this->makeUser('zz_callback_test', 3000.0);
+        $reference = $this->uniqueReference('flazpdp');
+        $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 7000.0, 6500.0);
+
+        $rawBody = json_encode($this->flazpayPayload($reference, 'paid'));
+
+        $response = $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $rawBody)
+        );
+        $body = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(['success' => true, 'message' => 'Deposit success processed once'], $body);
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(9500.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+
+        // Retry paid: idempotent, saldo tidak bergerak lagi.
+        $retry = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $rawBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => true, 'message' => 'Already finalized'], $retry);
+        $this->assertSame('Success', $this->depositRow($depositId)->status);
+        $this->assertEqualsWithDelta(9500.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(1, $this->depositLogCount($userId));
+    }
+
+    public function test_notif_flazpay_failed_cancels_paydisini_gateway_deposit(): void
+    {
+        $config = $this->flazpayConfig();
+        $userId = $this->makeUser('zz_callback_test', 3000.0);
+        $reference = $this->uniqueReference('flazpdfail');
+        $depositId = $this->makeDeposit($userId, $reference, 'paydisini', 7000.0, 7000.0);
+
+        $rawBody = json_encode($this->flazpayPayload($reference, 'failed'));
+
+        $body = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $rawBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => true, 'message' => 'Deposit canceled'], $body);
+        $row = $this->depositRow($depositId);
+        $this->assertSame('Canceled', $row->status);
+        $this->assertNotEmpty($row->payment_gateway_callback);
+        $this->assertStringNotContainsString(
+            $config['client_secret'],
+            (string) $row->payment_gateway_callback
+        );
+        $this->assertEqualsWithDelta(3000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userId));
+
+        // Retry failed: sudah final, tidak error.
+        $retry = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $rawBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => true, 'message' => 'Already finalized'], $retry);
+        $this->assertSame('Canceled', $this->depositRow($depositId)->status);
+    }
+
     public function test_notif_flazpay_invalid_signature_or_credentials_leaves_deposit_pending(): void
     {
         $config = $this->flazpayConfig();
@@ -1140,10 +1203,10 @@ class GatewayCallbackTest extends TestCase
         $this->assertSame(['success' => false], $payEmpty);
         $this->assertSame('Pending', $this->depositRow($emptyDepositId)->status);
 
-        // FlazPay tidak boleh menyentuh deposit gateway lain (paydisini)
+        // FlazPay tidak boleh menyentuh deposit gateway lain (tripay)
         // maupun deposit gateway kosong ''.
         $flazRef = $this->uniqueReference('flazcross');
-        $flazDepositId = $this->makeDeposit($userId, $flazRef, 'paydisini', 7000.0, 7000.0);
+        $flazDepositId = $this->makeDeposit($userId, $flazRef, 'tripay', 7000.0, 7000.0);
 
         $flazBody = json_encode($this->flazpayPayload($flazRef, 'paid'));
 
@@ -1168,6 +1231,35 @@ class GatewayCallbackTest extends TestCase
 
         $this->assertEqualsWithDelta(2000.0, $this->userBalance($userId), 0.001);
         $this->assertSame(0, $this->depositLogCount($userId));
+
+        // FlazPay HARUS menerima deposit gateway paydisini (jalur FlazPay
+        // Snap nyata) dan gateway flazpay (kompatibilitas).
+        $flazPaydisiniRef = $this->uniqueReference('flazpaydisini');
+        $flazPaydisiniId = $this->makeDeposit($userId, $flazPaydisiniRef, 'paydisini', 7000.0, 7000.0);
+
+        $flazPaydisiniBody = json_encode($this->flazpayPayload($flazPaydisiniRef, 'paid'));
+
+        $flazPaydisini = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $flazPaydisiniBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => true, 'message' => 'Deposit success processed once'], $flazPaydisini);
+        $this->assertSame('Success', $this->depositRow($flazPaydisiniId)->status);
+
+        $flazCompatRef = $this->uniqueReference('flazcompat');
+        $flazCompatId = $this->makeDeposit($userId, $flazCompatRef, 'flazpay', 3000.0, 3000.0);
+
+        $flazCompatBody = json_encode($this->flazpayPayload($flazCompatRef, 'paid'));
+
+        $flazCompat = json_decode((string) $this->controller()->notifFlazpay(
+            $this->signedRawRequest('/notif/flazpay', $flazCompatBody)
+        )->getContent(), true);
+
+        $this->assertSame(['success' => true, 'message' => 'Deposit success processed once'], $flazCompat);
+        $this->assertSame('Success', $this->depositRow($flazCompatId)->status);
+
+        $this->assertEqualsWithDelta(12000.0, $this->userBalance($userId), 0.001);
+        $this->assertSame(2, $this->depositLogCount($userId));
     }
 
     public function test_legacy_md5_signatures_are_rejected(): void
