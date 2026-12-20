@@ -40,10 +40,13 @@ use Throwable;
  * pertahankan nilai lama; hanya nilai baru non-kosong yang disimpan.
  * Key non-secret ditampilkan dan disimpan apa adanya.
  *
- * Whitelist update: hanya key kanonis §4 UNION key yang sudah ada di
- * tabel website_config. Key di luar itu diabaikan diam-diam.
- * Bentuk request: values[tab][key] = value (bentuk flat values[key]
- * juga diterima). Upsert per key.
+ * Whitelist update: `section` wajib berisi salah satu kunci TABS. Hanya
+ * key pada seksi tersebut yang boleh ditulis; khusus seksi `others`
+ * ditambah key ekstra yang sudah ada di tabel website_config tetapi
+ * bukan key kanonis TABS mana pun. Key lintas-seksi / asing / nilai
+ * berbentuk array pada field non-json_array ditolak seluruhnya tanpa
+ * menulis apa pun. Bentuk request: values[tab][key] = value (bentuk flat
+ * values[key] juga diterima). Upsert per key.
  */
 class WebsiteConfigController extends Controller
 {
@@ -517,8 +520,8 @@ class WebsiteConfigController extends Controller
     ];
 
     /**
-     * Field wajib CI per seksi (hanya ditegakkan bila request mengirim
-     * `section`; request lama tanpa `section` tetap lolos tanpa validasi ketat).
+     * Field wajib CI per seksi. Karena `section` wajib valid, validasi ini
+     * selalu dijalankan untuk seksi yang bersangkutan.
      * smtp_auth tidak diwajibkan non-kosong karena checkbox mati bernilai ''.
      *
      * @var array<string, list<string>>
@@ -600,23 +603,46 @@ class WebsiteConfigController extends Controller
         $values = $request->input('values', []);
 
         if (! is_array($values)) {
-            return back()->with('responseError', 'Format nilai pengaturan tidak valid.');
+            $message = 'Format nilai pengaturan tidak valid.';
+
+            return back()->with('responseError', $message)->withErrors(['values' => $message]);
+        }
+
+        $section = $request->input('section');
+
+        if (! is_string($section) || $section === '' || ! array_key_exists($section, self::TABS)) {
+            $message = 'Seksi pengaturan tidak valid.';
+
+            return back()->with('responseError', $message)->withErrors(['section' => $message]);
         }
 
         $flat = $this->flattenValues($values);
-        $section = $request->input('section');
-        $section = is_string($section) && $section !== '' ? $section : null;
+        $allowed = $this->allowedKeysForSection($section);
 
-        if ($section !== null) {
-            $errors = $this->validateSection($section, $flat);
-            if ($errors !== []) {
-                $first = (string) reset($errors);
+        // Semua key wajib milik seksi yang diklaim; key lintas-seksi atau
+        // key asing menolak seluruh request sebelum upload/DB.
+        $keyErrors = $this->validateAllowedKeys($section, $flat, $allowed);
+        if ($keyErrors !== []) {
+            $message = (string) reset($keyErrors);
 
-                return back()->with('responseError', $first)->withErrors($errors);
-            }
+            return back()->with('responseError', $message)->withErrors($keyErrors);
         }
 
-        $allowed = $this->allowedKeys();
+        // Hanya key bertipe json_array yang boleh berupa array; field biasa
+        // wajib scalar/null.
+        $shapeErrors = $this->validateValueShapes($flat);
+        if ($shapeErrors !== []) {
+            $message = (string) reset($shapeErrors);
+
+            return back()->with('responseError', $message)->withErrors($shapeErrors);
+        }
+
+        $errors = $this->validateSection($section, $flat);
+        if ($errors !== []) {
+            $first = (string) reset($errors);
+
+            return back()->with('responseError', $first)->withErrors($errors);
+        }
 
         // ReCaptcha dan Cloudflare Turnstile saling eksklusif: bila request
         // menyentuh salah satu switch captcha dan hasil akhirnya keduanya
@@ -628,11 +654,22 @@ class WebsiteConfigController extends Controller
             return back()->with('responseError', $message)->withErrors($captchaErrors);
         }
 
+        // File upload hanya boleh untuk key upload milik seksi yang diklaim.
+        foreach (array_keys($request->allFiles()) as $fileKey) {
+            $fileKey = (string) $fileKey;
+
+            if (! isset($allowed[$fileKey]) || ! in_array($fileKey, self::IMAGE_UPLOAD_KEYS, true)) {
+                $message = "File {$fileKey} tidak diizinkan untuk seksi {$section}.";
+
+                return back()->with('responseError', $message)->withErrors([$fileKey => $message]);
+            }
+        }
+
         // Validasi file upload lebih dulu: bila ada yang invalid, jangan
         // menyimpan apa pun dan kembalikan pesan error yang jelas.
         $uploads = [];
         foreach (self::IMAGE_UPLOAD_KEYS as $fileKey) {
-            if (! $request->hasFile($fileKey)) {
+            if (! isset($allowed[$fileKey]) || ! $request->hasFile($fileKey)) {
                 continue;
             }
 
@@ -894,24 +931,101 @@ class WebsiteConfigController extends Controller
     }
 
     /**
-     * Whitelist: key kanonis §4 UNION key yang sudah ada di tabel.
+     * Seluruh key kanonis yang terpetakan di TABS.
      *
      * @return array<string, true>
      */
-    private function allowedKeys(): array
+    private function canonicalKeys(): array
     {
-        $allowed = [];
+        $canonical = [];
         foreach (self::TABS as $keys) {
             foreach ($keys as $key) {
-                $allowed[$key] = true;
+                $canonical[$key] = true;
             }
         }
 
-        foreach (DB::table('website_config')->pluck('name') as $name) {
-            $allowed[(string) $name] = true;
+        return $canonical;
+    }
+
+    /**
+     * Whitelist key untuk satu seksi valid: key TABS seksi tersebut, dan
+     * khusus `others` ditambah key ekstra DB yang bukan key kanonis TABS.
+     *
+     * @return array<string, true>
+     */
+    private function allowedKeysForSection(string $section): array
+    {
+        $allowed = [];
+        foreach (self::TABS[$section] as $key) {
+            $allowed[$key] = true;
+        }
+
+        if ($section === 'others') {
+            $canonical = $this->canonicalKeys();
+
+            foreach (DB::table('website_config')->pluck('name') as $name) {
+                $name = (string) $name;
+
+                if (! isset($canonical[$name])) {
+                    $allowed[$name] = true;
+                }
+            }
         }
 
         return $allowed;
+    }
+
+    /**
+     * Tolak seluruh request bila ada key di luar whitelist seksi.
+     *
+     * @param  array<string, mixed>  $flat
+     * @param  array<string, true>  $allowed
+     * @return array<string, string>
+     */
+    private function validateAllowedKeys(string $section, array $flat, array $allowed): array
+    {
+        $errors = [];
+
+        foreach (array_keys($flat) as $key) {
+            $key = (string) $key;
+
+            if (! isset($allowed[$key])) {
+                $errors[$key] = "Pengaturan {$key} tidak diizinkan untuk seksi {$section}.";
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Field biasa hanya boleh scalar/null; hanya key bertipe json_array yang
+     * boleh berupa array.
+     *
+     * @param  array<string, mixed>  $flat
+     * @return array<string, string>
+     */
+    private function validateValueShapes(array $flat): array
+    {
+        $errors = [];
+
+        foreach ($flat as $key => $value) {
+            $key = (string) $key;
+            $isJsonArray = (self::ITEM_META[$key]['type'] ?? null) === 'json_array';
+
+            if (is_array($value)) {
+                if (! $isJsonArray) {
+                    $errors[$key] = "Nilai {$key} tidak valid: harus berupa teks atau angka.";
+                }
+
+                continue;
+            }
+
+            if (! is_scalar($value) && $value !== null) {
+                $errors[$key] = "Nilai {$key} tidak valid: harus berupa teks atau angka.";
+            }
+        }
+
+        return $errors;
     }
 
     /**
@@ -1018,7 +1132,8 @@ class WebsiteConfigController extends Controller
     }
 
     /**
-     * Validasi seksi (rules CI) hanya bila request menyebut `section`.
+     * Validasi aturan seksi (rules CI). Seksi sudah dipastikan valid oleh
+     * update() sebelum helper ini dipanggil.
      *
      * @param  array<string, mixed>  $flat
      * @return array<string, string>

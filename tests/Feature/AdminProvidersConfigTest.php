@@ -155,17 +155,18 @@ class AdminProvidersConfigTest extends TestCase
             );
 
             $request = Request::create('/admin/website-config', 'POST', [
+                'section' => 'others',
                 'values' => [
                     'others' => [
                         self::TEST_KEY => 'updated-value',
                         self::SECRET_KEY_UNDER_TEST => '',
-                        'zz_unknown_key_not_whitelisted' => 'must-not-be-stored',
                     ],
                 ],
             ]);
 
             $response = app(WebsiteConfigController::class)->update($request);
             $this->assertSame(302, $response->getStatusCode());
+            $this->assertNull($response->getSession()->get('responseError'));
 
             $this->assertSame(
                 'updated-value',
@@ -180,33 +181,64 @@ class AdminProvidersConfigTest extends TestCase
 
             // Placeholder masking juga tidak mengubah nilai lama.
             $placeholderRequest = Request::create('/admin/website-config', 'POST', [
+                'section' => 'others',
                 'values' => [
                     'others' => [
                         self::SECRET_KEY_UNDER_TEST => '••••••••',
                     ],
                 ],
             ]);
-            app(WebsiteConfigController::class)->update($placeholderRequest);
+            $placeholderResponse = app(WebsiteConfigController::class)->update($placeholderRequest);
+            $this->assertSame(302, $placeholderResponse->getStatusCode());
+            $this->assertNull($placeholderResponse->getSession()->get('responseError'));
             $this->assertSame(
                 $token,
                 (string) DB::table('website_config')->where('name', self::SECRET_KEY_UNDER_TEST)->value('value')
             );
 
-            // Key di luar whitelist (bukan §4, bukan ada di tabel) ditolak.
+            // Key di luar whitelist (bukan §4, bukan ada di tabel) menolak
+            // seluruh request: tidak ada key yang ditulis, nilai valid lama tetap.
+            $unknownResponse = app(WebsiteConfigController::class)->update(
+                Request::create('/admin/website-config', 'POST', [
+                    'section' => 'others',
+                    'values' => [
+                        'others' => [
+                            self::TEST_KEY => 'must-not-overwrite',
+                            'zz_unknown_key_not_whitelisted' => 'must-not-be-stored',
+                        ],
+                    ],
+                ])
+            );
+            $this->assertSame(302, $unknownResponse->getStatusCode());
+            $this->assertStringContainsString(
+                'zz_unknown_key_not_whitelisted',
+                (string) $unknownResponse->getSession()->get('responseError')
+            );
             $this->assertSame(
                 0,
                 DB::table('website_config')->where('name', 'zz_unknown_key_not_whitelisted')->count()
             );
+            $this->assertSame(
+                'updated-value',
+                (string) DB::table('website_config')->where('name', self::TEST_KEY)->value('value'),
+                'Rejected request with foreign key must not modify valid keys.'
+            );
 
             // Nilai secret baru non-kosong tersimpan.
             $newRequest = Request::create('/admin/website-config', 'POST', [
+                'section' => 'others',
                 'values' => [
                     'others' => [
                         self::SECRET_KEY_UNDER_TEST => 'zz-secret-baru',
                     ],
                 ],
             ]);
-            app(WebsiteConfigController::class)->update($newRequest);
+            $newResponse = app(WebsiteConfigController::class)->update($newRequest);
+            $this->assertSame(302, $newResponse->getStatusCode());
+            $this->assertSame(
+                'Pengaturan website berhasil disimpan.',
+                $newResponse->getSession()->get('responseSuccess')
+            );
             $this->assertSame(
                 'zz-secret-baru',
                 (string) DB::table('website_config')->where('name', self::SECRET_KEY_UNDER_TEST)->value('value')

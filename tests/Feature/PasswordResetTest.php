@@ -134,6 +134,8 @@ class PasswordResetTest extends TestCase
         $this->assertFalse(Hash::check('old-password-zz', $fresh->password));
         $this->assertNotSame('initial-remember-token-zz', $fresh->remember_token);
         $this->assertNotEmpty($fresh->remember_token);
+        $this->assertSame('', (string) $fresh->token);
+        $this->assertSame('', (string) $fresh->log_token);
 
         // Token reset terhapus setelah sukses.
         $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $this->testEmail)->count());
@@ -192,11 +194,54 @@ class PasswordResetTest extends TestCase
         $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $unknownEmail)->count());
     }
 
-    private function postRequest(string $uri, array $params, string $referer): Request
+    public function test_reset_link_uses_configured_app_url_even_with_evil_host_headers(): void
     {
-        $request = Request::create($uri, 'POST', $params, [], [], [
+        $controller = app(PasswordResetController::class);
+
+        $response = $controller->sendResetLink($this->postRequest(
+            'http://evil.tld/forgot-password',
+            ['email' => $this->testEmail],
+            'http://evil.tld/forgot-password',
+            [
+                'HTTP_HOST' => 'evil.tld',
+                'SERVER_NAME' => 'evil.tld',
+                'HTTP_X_FORWARDED_HOST' => 'evil.tld',
+            ],
+        ));
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
+
+        $capturedToken = null;
+        $capturedUrl = null;
+
+        Notification::assertSentTo(
+            $this->testUser,
+            ResetPasswordMail::class,
+            function ($notification) use (&$capturedToken, &$capturedUrl) {
+                $capturedToken = $notification->token;
+                $capturedUrl = $notification->resetUrl;
+
+                return is_string($notification->token) && $notification->token !== '';
+            },
+        );
+
+        $base = rtrim((string) config('app.url'), '/');
+        $this->assertStringStartsWith($base, (string) $capturedUrl);
+        $this->assertStringNotContainsString('evil.tld', (string) $capturedUrl);
+        $this->assertStringContainsString('token=' . rawurlencode((string) $capturedToken), (string) $capturedUrl);
+        $this->assertStringContainsString('email=' . rawurlencode($this->testEmail), (string) $capturedUrl);
+    }
+
+    /**
+     * @param  array<string, string>  $server
+     */
+    private function postRequest(string $uri, array $params, string $referer, array $server = []): Request
+    {
+        $request = Request::create($uri, 'POST', $params, [], [], array_merge([
             'HTTP_REFERER' => $referer,
-        ]);
+        ], $server));
 
         $session = $this->app['session.store'];
 
@@ -231,6 +276,8 @@ class PasswordResetTest extends TestCase
             'is_verif' => 0,
             'whitelist_ip' => '',
             'remember_token' => 'initial-remember-token-zz',
+            'token' => 'zz-forgot-token-sentinel',
+            'log_token' => 'zz-forgot-log-sentinel',
             'created_at' => $now,
             'updated_at' => $now,
             'is_read_popup' => 0,

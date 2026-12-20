@@ -115,6 +115,10 @@ class AdminWebsiteConfigTest extends TestCase
         'smtp_username',
         'smtp_password',
         'smtp_auth',
+        'tripay_api_key',
+        'paydisini_api_key',
+        'cekmutasi_token',
+        'borneo_gateway_token',
         'cdn_url',
         'cdn_endpoint',
         'cdn_bucket',
@@ -383,6 +387,7 @@ class AdminWebsiteConfigTest extends TestCase
 
         // Nilai boolean longgar ('true'/'1'/'yes') dinormalisasi ke 'on', sisanya ''.
         $register = $this->post('/admin/website-config', [
+            'section' => 'register',
             'values' => [
                 'register' => [
                     'register_show' => 'true',
@@ -399,15 +404,17 @@ class AdminWebsiteConfigTest extends TestCase
     public function test_hidden_non_ci_keys_remain_whitelisted_for_update(): void
     {
         $response = $this->post('/admin/website-config', [
+            'section' => 'profile',
             'values' => [
-                'profile' => [
+                'profile' => array_merge($this->profileRequiredValues(), [
                     'color_theme' => 'zz-theme-value',
                     'footer_website' => 'zz-footer-value',
-                ],
+                ]),
             ],
         ]);
 
         $response->assertRedirect();
+        $response->assertSessionHas('responseSuccess');
         $this->assertSame(
             'zz-theme-value',
             (string) DB::table('website_config')->where('name', 'color_theme')->value('value')
@@ -415,6 +422,41 @@ class AdminWebsiteConfigTest extends TestCase
         $this->assertSame(
             'zz-footer-value',
             (string) DB::table('website_config')->where('name', 'footer_website')->value('value')
+        );
+
+        $paydisini = $this->post('/admin/website-config', [
+            'section' => 'paydisini',
+            'values' => [
+                'paydisini' => [
+                    'paydisini_api_key' => 'zz-paydisini-key-value',
+                ],
+            ],
+        ]);
+        $paydisini->assertRedirect();
+        $paydisini->assertSessionHas('responseSuccess');
+        $this->assertSame(
+            'zz-paydisini-key-value',
+            (string) DB::table('website_config')->where('name', 'paydisini_api_key')->value('value')
+        );
+
+        $others = $this->post('/admin/website-config', [
+            'section' => 'others',
+            'values' => [
+                'others' => [
+                    'cekmutasi_token' => 'zz-cekmutasi-token-value',
+                    'borneo_gateway_token' => 'zz-borneo-token-value',
+                ],
+            ],
+        ]);
+        $others->assertRedirect();
+        $others->assertSessionHas('responseSuccess');
+        $this->assertSame(
+            'zz-cekmutasi-token-value',
+            (string) DB::table('website_config')->where('name', 'cekmutasi_token')->value('value')
+        );
+        $this->assertSame(
+            'zz-borneo-token-value',
+            (string) DB::table('website_config')->where('name', 'borneo_gateway_token')->value('value')
         );
     }
 
@@ -1024,6 +1066,317 @@ class AdminWebsiteConfigTest extends TestCase
         $this->assertSame(
             'zz-gopay-callback-secret-new',
             (string) DB::table('website_config')->where('name', 'gopay_callback_secret')->value('value')
+        );
+    }
+
+    public function test_update_without_valid_section_is_rejected_and_does_not_modify_secrets(): void
+    {
+        $beforeHost = (string) DB::table('website_config')->where('name', 'smtp_host')->value('value');
+        $beforePassword = (string) DB::table('website_config')->where('name', 'smtp_password')->value('value');
+        $beforeCekmutasi = (string) DB::table('website_config')->where('name', 'cekmutasi_token')->value('value');
+
+        $payloads = [
+            'tanpa section' => [
+                'values' => [
+                    'smtp' => [
+                        'smtp_host' => 'zz-evil-host',
+                        'smtp_password' => 'zz-evil-password',
+                    ],
+                    'others' => [
+                        'cekmutasi_token' => 'zz-evil-cekmutasi',
+                    ],
+                ],
+            ],
+            'section kosong' => [
+                'section' => '',
+                'values' => ['smtp' => ['smtp_host' => 'zz-evil-host-blank']],
+            ],
+            'section whitespace' => [
+                'section' => '   ',
+                'values' => ['smtp' => ['smtp_host' => 'zz-evil-host-space']],
+            ],
+            'section tidak dikenal' => [
+                'section' => 'zz_unknown_section',
+                'values' => ['smtp' => ['smtp_password' => 'zz-evil-password-unknown']],
+            ],
+            'section bukan string' => [
+                'section' => ['smtp'],
+                'values' => ['smtp' => ['smtp_password' => 'zz-evil-password-array']],
+            ],
+        ];
+
+        foreach ($payloads as $label => $payload) {
+            $response = $this->post('/admin/website-config', $payload);
+
+            $response->assertRedirect();
+            $this->assertSame(
+                'Seksi pengaturan tidak valid.',
+                session('responseError'),
+                "Payload {$label} harus ditolak."
+            );
+
+            $errors = session('errors');
+            $this->assertNotNull($errors, "Errors harus ada untuk payload {$label}.");
+            $this->assertTrue($errors->has('section'), "Errors harus memuat key section untuk payload {$label}.");
+        }
+
+        $this->assertSame(
+            $beforeHost,
+            (string) DB::table('website_config')->where('name', 'smtp_host')->value('value'),
+            'smtp_host tidak boleh berubah.'
+        );
+        $this->assertSame(
+            $beforePassword,
+            (string) DB::table('website_config')->where('name', 'smtp_password')->value('value'),
+            'smtp_password tidak boleh berubah.'
+        );
+        $this->assertSame(
+            $beforeCekmutasi,
+            (string) DB::table('website_config')->where('name', 'cekmutasi_token')->value('value'),
+            'cekmutasi_token tidak boleh berubah.'
+        );
+    }
+
+    public function test_update_rejects_cross_section_and_unknown_keys_without_modifying_db(): void
+    {
+        $beforeRegisterTos = (string) DB::table('website_config')->where('name', 'register_tos')->value('value');
+        $beforeSmtpPassword = (string) DB::table('website_config')->where('name', 'smtp_password')->value('value');
+        $beforeCekmutasi = (string) DB::table('website_config')->where('name', 'cekmutasi_token')->value('value');
+        $beforeTripayKey = (string) DB::table('website_config')->where('name', 'tripay_api_key')->value('value');
+
+        $unknownKey = 'zz_webconfig_extra_lt_'.Str::lower(Str::random(6));
+        DB::table('website_config')->where('name', $unknownKey)->delete();
+
+        $cases = [
+            'smtp_password lintas seksi' => [
+                'section' => 'register',
+                'values' => [
+                    'register' => [
+                        'register_tos' => 'ZZ seharusnya tidak tersimpan.',
+                        'smtp_password' => 'zz-evil-cross-smtp',
+                    ],
+                ],
+            ],
+            'cekmutasi_token lintas seksi' => [
+                'section' => 'register',
+                'values' => [
+                    'register' => [
+                        'register_tos' => 'ZZ seharusnya tidak tersimpan 2.',
+                        'cekmutasi_token' => 'zz-evil-cross-cekmutasi',
+                    ],
+                ],
+            ],
+            'tripay_api_key lintas seksi' => [
+                'section' => 'register',
+                'values' => [
+                    'register' => [
+                        'register_tos' => 'ZZ seharusnya tidak tersimpan 3.',
+                        'tripay_api_key' => 'zz-evil-cross-tripay',
+                    ],
+                ],
+            ],
+            'key asing di seksi valid' => [
+                'section' => 'register',
+                'values' => [
+                    'register' => [
+                        'register_tos' => 'ZZ seharusnya tidak tersimpan 4.',
+                        $unknownKey => 'zz-evil-unknown-key',
+                    ],
+                ],
+            ],
+        ];
+
+        foreach ($cases as $label => $payload) {
+            $response = $this->post('/admin/website-config', $payload);
+
+            $response->assertRedirect();
+            $this->assertNotSame('', (string) session('responseError'), "Payload {$label} harus ditolak.");
+
+            $errors = session('errors');
+            $this->assertNotNull($errors, "Errors harus ada untuk payload {$label}.");
+            $this->assertGreaterThan(0, $errors->count(), "Errors harus tidak kosong untuk payload {$label}.");
+        }
+
+        $this->assertSame(
+            $beforeRegisterTos,
+            (string) DB::table('website_config')->where('name', 'register_tos')->value('value'),
+            'register_tos tidak boleh berubah saat request ditolak.'
+        );
+        $this->assertSame(
+            $beforeSmtpPassword,
+            (string) DB::table('website_config')->where('name', 'smtp_password')->value('value'),
+            'smtp_password tidak boleh berubah.'
+        );
+        $this->assertSame(
+            $beforeCekmutasi,
+            (string) DB::table('website_config')->where('name', 'cekmutasi_token')->value('value'),
+            'cekmutasi_token tidak boleh berubah.'
+        );
+        $this->assertSame(
+            $beforeTripayKey,
+            (string) DB::table('website_config')->where('name', 'tripay_api_key')->value('value'),
+            'tripay_api_key tidak boleh berubah.'
+        );
+        $this->assertFalse(
+            DB::table('website_config')->where('name', $unknownKey)->exists(),
+            'Key asing tidak boleh tersimpan.'
+        );
+    }
+
+    public function test_others_section_accepts_extra_db_key_and_rejects_uploads_outside_section(): void
+    {
+        $extraKey = 'zz_webconfig_extra_'.Str::lower(Str::random(8));
+        DB::table('website_config')->insert([
+            'name' => $extraKey,
+            'value' => 'zz-extra-initial',
+        ]);
+
+        $filesBefore = $this->listUploadFiles();
+
+        try {
+            $update = $this->post('/admin/website-config', [
+                'section' => 'others',
+                'values' => [
+                    'others' => [
+                        $extraKey => 'zz-extra-updated',
+                    ],
+                ],
+            ]);
+
+            $update->assertRedirect();
+            $update->assertSessionHas('responseSuccess');
+            $this->assertSame(
+                'zz-extra-updated',
+                (string) DB::table('website_config')->where('name', $extraKey)->value('value'),
+                'Key ekstra DB harus tetap bisa disimpan lewat seksi others.'
+            );
+
+            // Key kanonis milik seksi lain tetap ditolak di others.
+            $crossSection = $this->post('/admin/website-config', [
+                'section' => 'others',
+                'values' => [
+                    'others' => [
+                        $extraKey => 'zz-extra-should-not-save',
+                        'smtp_password' => 'zz-evil-smtp',
+                    ],
+                ],
+            ]);
+            $crossSection->assertRedirect();
+            $this->assertNotSame('', (string) session('responseError'));
+            $this->assertSame(
+                'zz-extra-updated',
+                (string) DB::table('website_config')->where('name', $extraKey)->value('value'),
+                'Request ditolak tidak boleh mengubah key ekstra.'
+            );
+
+            // Upload gambar hanya boleh di seksi pemilik key upload.
+            $beforeRegisterTos = (string) DB::table('website_config')->where('name', 'register_tos')->value('value');
+            $beforeLogo = (string) DB::table('website_config')->where('name', 'logo')->value('value');
+
+            $upload = $this->post('/admin/website-config', [
+                'section' => 'register',
+                'values' => [
+                    'register' => [
+                        'register_tos' => 'ZZ seharusnya tidak tersimpan upload.',
+                    ],
+                ],
+                'logo' => UploadedFile::fake()->image('logo.png', 120, 120),
+            ]);
+
+            $upload->assertRedirect();
+            $this->assertNotSame('', (string) session('responseError'));
+            $errors = session('errors');
+            $this->assertNotNull($errors);
+            $this->assertTrue($errors->has('logo'));
+            $this->assertSame(
+                $beforeRegisterTos,
+                (string) DB::table('website_config')->where('name', 'register_tos')->value('value')
+            );
+            $this->assertSame(
+                $beforeLogo,
+                (string) DB::table('website_config')->where('name', 'logo')->value('value')
+            );
+            $this->assertSame($filesBefore, $this->listUploadFiles(), 'Upload lintas seksi tidak boleh membuat file baru.');
+
+            // landing_header_img hanya boleh di landing_page.
+            $landingUpload = $this->post('/admin/website-config', [
+                'section' => 'profile',
+                'values' => [
+                    'profile' => $this->profileRequiredValues(),
+                ],
+                'landing_header_img' => UploadedFile::fake()->image('header.png', 120, 120),
+            ]);
+            $landingUpload->assertRedirect();
+            $this->assertNotSame('', (string) session('responseError'));
+            $this->assertSame($filesBefore, $this->listUploadFiles(), 'Upload lintas seksi tidak boleh membuat file baru.');
+        } finally {
+            DB::table('website_config')->where('name', $extraKey)->delete();
+        }
+    }
+
+    public function test_update_rejects_array_values_for_non_json_fields_and_preserves_smtp_empty_secret(): void
+    {
+        $beforeRegisterTos = (string) DB::table('website_config')->where('name', 'register_tos')->value('value');
+        $beforeRegisterShow = (string) DB::table('website_config')->where('name', 'register_show')->value('value');
+
+        foreach (['register_tos', 'register_show'] as $key) {
+            $response = $this->post('/admin/website-config', [
+                'section' => 'register',
+                'values' => [
+                    'register' => [
+                        'register_tos' => 'ZZ seharusnya tidak tersimpan shape.',
+                        $key => ['tidak', 'valid'],
+                    ],
+                ],
+            ]);
+
+            $response->assertRedirect();
+            $this->assertNotSame('', (string) session('responseError'));
+            $errors = session('errors');
+            $this->assertNotNull($errors);
+            $this->assertTrue($errors->has($key), "Errors harus memuat key {$key}.");
+        }
+
+        $this->assertSame(
+            $beforeRegisterTos,
+            (string) DB::table('website_config')->where('name', 'register_tos')->value('value'),
+            'register_tos tidak boleh berubah saat nilai berbentuk array ditolak.'
+        );
+        $this->assertSame(
+            $beforeRegisterShow,
+            (string) DB::table('website_config')->where('name', 'register_show')->value('value'),
+            'register_show tidak boleh berubah saat nilai berbentuk array ditolak.'
+        );
+
+        DB::table('website_config')->updateOrInsert(
+            ['name' => 'smtp_password'],
+            ['value' => 'zz-smtp-secret-old']
+        );
+
+        $smtp = $this->post('/admin/website-config', [
+            'section' => 'smtp',
+            'values' => [
+                'smtp' => [
+                    'smtp_host' => 'smtp.zz-test.example',
+                    'smtp_from' => 'zz-smtp@example.test',
+                    'smtp_encryption' => 'tls',
+                    'smtp_port' => '587',
+                    'smtp_username' => 'zz-smtp-user',
+                    'smtp_password' => '',
+                ],
+            ],
+        ]);
+
+        $smtp->assertRedirect();
+        $smtp->assertSessionHas('responseSuccess');
+        $this->assertSame(
+            'smtp.zz-test.example',
+            (string) DB::table('website_config')->where('name', 'smtp_host')->value('value')
+        );
+        $this->assertSame(
+            'zz-smtp-secret-old',
+            (string) DB::table('website_config')->where('name', 'smtp_password')->value('value'),
+            'Secret kosong harus mempertahankan nilai lama.'
         );
     }
 

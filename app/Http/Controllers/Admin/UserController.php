@@ -267,8 +267,14 @@ class UserController extends Controller
             'updated_at' => now(),
         ];
 
+        $originalEmail = (string) $user->email;
+        $passwordChanged = false;
+
         if (! empty($validated['password'])) {
             $data['password'] = Hash::make($validated['password']);
+            $data['token'] = '';
+            $data['log_token'] = '';
+            $passwordChanged = true;
         }
 
         if ($request->filled('pin')) {
@@ -284,6 +290,17 @@ class UserController extends Controller
         }
 
         $user->forceFill($data)->save();
+
+        if ($passwordChanged && Schema::hasTable('password_reset_tokens')) {
+            $emails = array_values(array_unique(array_filter(
+                [$originalEmail, (string) $user->email],
+                static fn (string $email): bool => $email !== ''
+            )));
+
+            if ($emails !== []) {
+                DB::table('password_reset_tokens')->whereIn('email', $emails)->delete();
+            }
+        }
 
         return redirect(self::INDEX_URL)
             ->with('responseSuccess', "Data #{$user->id} berhasil diperbarui.");

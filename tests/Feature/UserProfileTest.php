@@ -54,7 +54,7 @@ class UserProfileTest extends TestCase
         $selected = DB::selectOne('SELECT DATABASE() AS db')->db ?? null;
         $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
 
-        foreach (['user', 'log_login_user', 'log_balance_usage'] as $table) {
+        foreach (['user', 'log_login_user', 'log_balance_usage', 'password_reset_tokens'] as $table) {
             if (! Schema::hasTable($table)) {
                 $this->markTestSkipped('User profile tests require the fp_test_dev '.$table.' table.');
             }
@@ -245,6 +245,17 @@ class UserProfileTest extends TestCase
         $this->assertTrue(Hash::check(self::CURRENT_PASSWORD, $unchanged->password));
         $this->assertFalse(Hash::check('NewPassword123', $unchanged->password));
 
+        // Siapkan token legacy sentinel + baris reset broker aktif.
+        DB::table('user')->where('id', $this->user->id)->update([
+            'token' => 'zz-profile-token-2',
+            'log_token' => 'zz-profile-token',
+        ]);
+        DB::table('password_reset_tokens')->insert([
+            'email' => $this->user->email,
+            'token' => Hash::make('zz-profile-reset-token'),
+            'created_at' => now(),
+        ]);
+
         // Password lama benar: hash baru tersimpan.
         $ok = $controller->updatePassword($this->makeRequest('PUT', '/user/settings/password', [
             'current_password' => self::CURRENT_PASSWORD,
@@ -258,6 +269,9 @@ class UserProfileTest extends TestCase
         $fresh = User::query()->findOrFail($this->user->id);
         $this->assertTrue(Hash::check('NewPassword123', $fresh->password));
         $this->assertFalse(Hash::check(self::CURRENT_PASSWORD, $fresh->password));
+        $this->assertSame('', (string) $fresh->token);
+        $this->assertSame('', (string) $fresh->log_token);
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $this->user->email)->count());
 
         // Alias nama field CI: password (lama) + new_password + confirm_new_password.
         $alias = $controller->updatePassword($this->makeRequest('PUT', '/user/settings/password', [
@@ -392,13 +406,17 @@ class UserProfileTest extends TestCase
     {
         $rows = DB::table('user')
             ->where('username', 'like', self::USERNAME_PREFIX.'%')
-            ->get(['id']);
+            ->get(['id', 'email']);
 
         if ($rows->isEmpty()) {
             return;
         }
 
         $ids = $rows->pluck('id');
+
+        if (Schema::hasTable('password_reset_tokens')) {
+            DB::table('password_reset_tokens')->whereIn('email', $rows->pluck('email')->filter()->all())->delete();
+        }
 
         DB::table('log_login_user')->whereIn('user_id', $ids)->delete();
         DB::table('log_balance_usage')->whereIn('user_id', $ids)->delete();

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\Ajax\LegacyAuthAjaxController;
 use App\Http\Controllers\Ajax\LegacyWriteAjaxController;
 use App\Models\User;
+use App\Notifications\ResetPasswordMail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -231,6 +232,8 @@ class AjaxLegacyWriteTest extends TestCase
     {
         $user = $this->makeUser('forgotok', 'Member', 0, [
             'password' => Hash::make('lama12345'),
+            'token' => 'legacy-plain-before-zz',
+            'log_token' => 'legacy-log-before-zz',
         ]);
         $controller = app(LegacyAuthAjaxController::class);
 
@@ -241,9 +244,22 @@ class AjaxLegacyWriteTest extends TestCase
         $this->assertTrue($forgot->getData(true)['result'], (string) $forgot->getContent());
         $this->assertSame('Lupa password berhasil! Silakan cek email anda.', $forgot->getData(true)['msg']);
 
-        $token = (string) DB::table('user')->where('id', $user->id)->value('token');
-        $this->assertNotSame('', $token, 'Legacy token must be stored for token-only reset.');
-        $this->assertSame(1, DB::table('password_reset_tokens')->where('email', $user->email)->count());
+        $token = $this->captureResetToken($user);
+
+        // Token broker TIDAK lagi ditulis plaintext ke user.token/updated_at.
+        $this->assertSame(
+            'legacy-plain-before-zz',
+            (string) DB::table('user')->where('id', $user->id)->value('token')
+        );
+        $this->assertSame(
+            'legacy-log-before-zz',
+            (string) DB::table('user')->where('id', $user->id)->value('log_token')
+        );
+
+        $row = DB::table('password_reset_tokens')->where('email', $user->email)->first();
+        $this->assertNotNull($row, 'Broker token row must exist after forgot.');
+        $this->assertNotSame($token, (string) $row->token);
+        $this->assertTrue(Hash::check($token, (string) $row->token));
 
         // Reset via broker (email + token): persis PasswordResetController.
         $reset = $controller->resetPassword($this->makeRequest('POST', '/request/Auth/reset_password', [
@@ -255,8 +271,12 @@ class AjaxLegacyWriteTest extends TestCase
 
         $this->assertTrue($reset->getData(true)['result'], (string) $reset->getContent());
         $this->assertSame('Reset password berhasil silahkan login.', $reset->getData(true)['msg']);
-        $this->assertTrue(Hash::check('BaruKuat123', (string) DB::table('user')->where('id', $user->id)->value('password')));
-        $this->assertSame('', (string) DB::table('user')->where('id', $user->id)->value('token'));
+
+        $afterReset = DB::table('user')->where('id', $user->id)->first();
+        $this->assertTrue(Hash::check('BaruKuat123', (string) $afterReset->password));
+        $this->assertSame('', (string) $afterReset->token);
+        $this->assertSame('', (string) $afterReset->log_token);
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user->email)->count());
 
         // Token yang sama tidak bisa dipakai kedua kali.
         $again = $controller->resetPassword($this->makeRequest('POST', '/request/Auth/reset_password', [
@@ -266,22 +286,108 @@ class AjaxLegacyWriteTest extends TestCase
         ]));
 
         $this->assertFalse($again->getData(true)['result']);
+        $this->assertSame('Request permintaan reset password tidak ditemukan.', $again->getData(true)['msg']);
         $this->assertTrue(Hash::check('BaruKuat123', (string) DB::table('user')->where('id', $user->id)->value('password')));
 
-        // Token legacy kadaluarsa (>24 jam) ditolak.
-        DB::table('user')->where('id', $user->id)->update([
-            'token' => 'token-kedaluwarsa-zz',
-            'updated_at' => now()->subDays(2)->toDateTimeString(),
-        ]);
-
-        $expired = $controller->resetPassword($this->makeRequest('POST', '/request/Auth/reset_password', [
-            'token' => 'token-kedaluwarsa-zz',
-            'password' => 'BaruKuat123',
-            'confirm_password' => 'BaruKuat123',
+        // Token-only valid: forgot kedua, lalu reset tanpa email.
+        $forgotSecond = $controller->forgotPassword($this->makeRequest('POST', '/request/Auth/forgot_password', [
+            'email' => $user->email,
         ]));
 
-        $this->assertFalse($expired->getData(true)['result']);
-        $this->assertStringContainsString('24 jam', (string) $expired->getData(true)['msg']);
+        $this->assertTrue($forgotSecond->getData(true)['result'], (string) $forgotSecond->getContent());
+
+        $token2 = $this->captureResetToken($user);
+
+        $this->assertNotSame($token, $token2);
+        $this->assertSame(1, DB::table('password_reset_tokens')->where('email', $user->email)->count());
+
+        DB::table('user')->where('id', $user->id)->update([
+            'token' => 'sentinel-token-only-zz',
+            'log_token' => 'sentinel-log-token-only-zz',
+        ]);
+
+        $tokenOnly = $controller->resetPassword($this->makeRequest('POST', '/request/Auth/reset_password', [
+            'token' => $token2,
+            'password' => 'TokenOnly123',
+            'confirm_password' => 'TokenOnly123',
+        ]));
+
+        $this->assertTrue($tokenOnly->getData(true)['result'], (string) $tokenOnly->getContent());
+        $this->assertSame('Reset password berhasil silahkan login.', $tokenOnly->getData(true)['msg']);
+
+        $afterTokenOnly = DB::table('user')->where('id', $user->id)->first();
+        $this->assertTrue(Hash::check('TokenOnly123', (string) $afterTokenOnly->password));
+        $this->assertSame('', (string) $afterTokenOnly->token);
+        $this->assertSame('', (string) $afterTokenOnly->log_token);
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user->email)->count());
+    }
+
+    public function test_plaintext_user_token_is_not_accepted_for_reset(): void
+    {
+        $user = $this->makeUser('plainreset', 'Member', 0, [
+            'password' => Hash::make('lama12345'),
+            'token' => 'legacy-plain-token-zz',
+        ]);
+
+        DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+
+        $response = app(LegacyAuthAjaxController::class)->resetPassword(
+            $this->makeRequest('POST', '/request/Auth/reset_password', [
+                'token' => 'legacy-plain-token-zz',
+                'password' => 'PlainBaru123',
+                'confirm_password' => 'PlainBaru123',
+            ])
+        );
+
+        $this->assertFalse($response->getData(true)['result']);
+        $this->assertSame('alert', $response->getData(true)['type']);
+        $this->assertSame('Request permintaan reset password tidak ditemukan.', $response->getData(true)['msg']);
+        $this->assertTrue(Hash::check('lama12345', (string) DB::table('user')->where('id', $user->id)->value('password')));
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user->email)->count());
+    }
+
+    public function test_expired_broker_reset_token_is_rejected_with_generic_message(): void
+    {
+        $user = $this->makeUser('expired', 'Member', 0, [
+            'password' => Hash::make('lama12345'),
+            'token' => 'legacy-plain-before-zz',
+        ]);
+        $controller = app(LegacyAuthAjaxController::class);
+
+        $forgot = $controller->forgotPassword($this->makeRequest('POST', '/request/Auth/forgot_password', [
+            'email' => $user->email,
+        ]));
+        $this->assertTrue($forgot->getData(true)['result'], (string) $forgot->getContent());
+
+        $token = $this->captureResetToken($user);
+
+        // Backdate token broker 2 jam: melewati expiry broker 60 menit.
+        DB::table('password_reset_tokens')
+            ->where('email', $user->email)
+            ->update(['created_at' => now()->subHours(2)->toDateTimeString()]);
+
+        $withoutEmail = $controller->resetPassword($this->makeRequest('POST', '/request/Auth/reset_password', [
+            'token' => $token,
+            'password' => 'ExpiredBaru123',
+            'confirm_password' => 'ExpiredBaru123',
+        ]));
+
+        $this->assertFalse($withoutEmail->getData(true)['result']);
+        $this->assertSame('alert', $withoutEmail->getData(true)['type']);
+        $this->assertSame('Request permintaan reset password tidak ditemukan.', $withoutEmail->getData(true)['msg']);
+        $this->assertStringNotContainsString('24 jam', (string) $withoutEmail->getData(true)['msg']);
+
+        $withEmail = $controller->resetPassword($this->makeRequest('POST', '/request/Auth/reset_password', [
+            'email' => $user->email,
+            'token' => $token,
+            'password' => 'ExpiredBaru123',
+            'confirm_password' => 'ExpiredBaru123',
+        ]));
+
+        $this->assertFalse($withEmail->getData(true)['result']);
+        $this->assertSame('Request permintaan reset password tidak ditemukan.', $withEmail->getData(true)['msg']);
+        $this->assertStringNotContainsString('24 jam', (string) $withEmail->getData(true)['msg']);
+        $this->assertTrue(Hash::check('lama12345', (string) DB::table('user')->where('id', $user->id)->value('password')));
     }
 
     public function test_order_single_calls_provider_and_debits_balance(): void
@@ -571,6 +677,16 @@ class AjaxLegacyWriteTest extends TestCase
         $this->assertFalse($foreign->getData(true)['result']);
         $this->assertSame('Tiket tidak tersedia', $foreign->getData(true)['msg']);
         $this->assertSame(2, DB::table('ticket_reply')->where('ticket_id', $ticket->id)->count());
+    }
+
+    private function captureResetToken(User $user): string
+    {
+        $notification = Notification::sent($user, ResetPasswordMail::class)->last();
+
+        $this->assertInstanceOf(ResetPasswordMail::class, $notification, 'ResetPasswordMail notification must be sent.');
+        $this->assertNotSame('', (string) $notification->token, 'Reset token must not be empty.');
+
+        return (string) $notification->token;
     }
 
     private function makeRequest(string $method, string $uri, array $parameters = [], ?User $user = null): Request

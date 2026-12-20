@@ -56,6 +56,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted Proxies
+    |--------------------------------------------------------------------------
+    |
+    | Daftar IP/CIDR proxy yang dipercaya untuk header X-Forwarded-*.
+    | Kosongkan (default) kecuali aplikasi benar-benar berada di balik
+    | reverse proxy. Wildcard '*' atau '**' sengaja tidak didukung.
+    |
+    */
+
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

@@ -20,7 +20,42 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin.owner' => EnsureAdminOwner::class,
         ]);
-        $middleware->trustProxies(at: '*');
+
+        // Proxy tepercaya hanya dari daftar IP/CIDR eksplisit (TRUSTED_PROXIES).
+        // Wildcard '*' / '**' selalu ditolak; bila daftar kosong, trustProxies(at)
+        // tidak dipanggil sehingga TrustProxies mereset trusted proxies ke [] dan
+        // header X-Forwarded-* dari klien diabaikan.
+        //
+        // Callback withMiddleware berjalan saat kernel di-resolve, sebelum
+        // konfigurasi dimuat, jadi pembacaan config ditunda sampai aplikasi
+        // booted (config sudah tersedia).
+        $applyTrustedProxies = static function () use ($middleware): void {
+            $trustedProxies = config('app.trusted_proxies');
+            $trustedProxies = is_string($trustedProxies)
+                ? explode(',', $trustedProxies)
+                : (is_array($trustedProxies) ? $trustedProxies : []);
+
+            $trustedProxies = array_values(array_filter(
+                array_map(
+                    static fn ($proxy): string => is_string($proxy) ? trim($proxy) : '',
+                    $trustedProxies
+                ),
+                static fn (string $proxy): bool => $proxy !== '' && $proxy !== '*' && $proxy !== '**'
+            ));
+
+            if ($trustedProxies !== []) {
+                $middleware->trustProxies(at: $trustedProxies);
+            }
+        };
+
+        if (app()->bound('config')) {
+            $applyTrustedProxies();
+        } else {
+            app()->booted($applyTrustedProxies);
+        }
+
+        // Tolak Host header di luar APP_URL (+ subdomain) saat production.
+        $middleware->trustHosts();
         // Tamu area admin diarahkan ke /admin/login (guard admin), bukan /login user.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('admin', 'admin/*')
             ? route('admin.login')

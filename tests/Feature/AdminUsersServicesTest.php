@@ -143,6 +143,69 @@ class AdminUsersServicesTest extends TestCase
         }
     }
 
+    public function test_user_update_password_clears_legacy_tokens_and_password_reset_rows(): void
+    {
+        $userId = DB::table('user')->insertGetId([
+            'username' => 'zz_batch7pwd',
+            'password' => Hash::make('OldAdminPass123'),
+            'full_name' => 'ZZ Batch7 Password User',
+            'email' => 'zz_batch7pwd@example.test',
+            'balance' => 0,
+            'level' => 'Member',
+            'status' => 1,
+            'is_verif' => 0,
+            'api_key' => Str::random(32),
+            'pin' => 0,
+            'verification_key' => Str::random(32),
+            'log_token' => 'zz-batch7-log-token',
+            'token' => 'zz-batch7-token',
+            'whitelist_ip' => '',
+            'whatsapp_number' => '081234567891',
+            'is_read_popup' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('password_reset_tokens')->insert([
+            'email' => 'zz_batch7pwd@example.test',
+            'token' => Hash::make('zz-batch7-reset-token'),
+            'created_at' => now(),
+        ]);
+
+        $basePayload = [
+            'username' => 'zz_batch7pwd',
+            'email' => 'zz_batch7pwd@example.test',
+            'full_name' => 'ZZ Batch7 Password User',
+            'balance' => 0,
+            'level' => 'Member',
+            'whatsapp_number' => '081234567891',
+            'pin' => 0,
+            'status' => 1,
+            'is_verif' => 0,
+        ];
+
+        $controller = app(UserController::class);
+
+        // Update tanpa password: token/reset row tidak disentuh.
+        $controller->update($this->makeRequest('PUT', "/admin/user/{$userId}", $basePayload), $userId);
+
+        $unchanged = DB::table('user')->where('id', $userId)->first();
+        $this->assertSame('zz-batch7-token', (string) $unchanged->token);
+        $this->assertSame('zz-batch7-log-token', (string) $unchanged->log_token);
+        $this->assertSame(1, DB::table('password_reset_tokens')->where('email', 'zz_batch7pwd@example.test')->count());
+
+        // Update dengan password baru: token/log_token dikosongkan + reset row dihapus.
+        $controller->update($this->makeRequest('PUT', "/admin/user/{$userId}", array_merge($basePayload, [
+            'password' => 'NewAdminPass123',
+        ])), $userId);
+
+        $updated = DB::table('user')->where('id', $userId)->first();
+        $this->assertTrue(Hash::check('NewAdminPass123', (string) $updated->password));
+        $this->assertSame('', (string) $updated->token);
+        $this->assertSame('', (string) $updated->log_token);
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', 'zz_batch7pwd@example.test')->count());
+    }
+
     public function test_service_create_toggle_status_and_destroy(): void
     {
         $apiId = DB::table('api')->value('id');
@@ -344,12 +407,16 @@ class AdminUsersServicesTest extends TestCase
         }
 
         // User disposable beserta relasi cascade-nya (semantik destroy CI).
-        $userIds = DB::table('user')->where('username', 'like', 'zz_batch7%')->pluck('id');
+        $userRows = DB::table('user')->where('username', 'like', 'zz_batch7%')->get(['id', 'email']);
+        $userIds = $userRows->pluck('id');
         if ($userIds->isNotEmpty()) {
             foreach (['log_login_user', 'log_register_user', 'deposit', 'order_list', 'cookie', 'log_balance_usage', 'ticket'] as $table) {
                 if (DB::getSchemaBuilder()->hasTable($table) && DB::getSchemaBuilder()->hasColumn($table, 'user_id')) {
                     DB::table($table)->whereIn('user_id', $userIds)->delete();
                 }
+            }
+            if (DB::getSchemaBuilder()->hasTable('password_reset_tokens')) {
+                DB::table('password_reset_tokens')->whereIn('email', $userRows->pluck('email')->filter()->all())->delete();
             }
             DB::table('user')->whereIn('id', $userIds)->delete();
         }

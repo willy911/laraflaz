@@ -72,10 +72,10 @@ class PasswordResetController extends Controller
         $broker = Password::broker('users');
         $token = $broker->createToken($user);
 
-        $resetUrl = url(
-            '/reset-password?token='.rawurlencode($token)
-            .'&email='.rawurlencode((string) $user->getEmailForPasswordReset())
-        );
+        $resetUrl = route('password.reset', [
+            'token' => $token,
+            'email' => (string) $user->getEmailForPasswordReset(),
+        ], true);
 
         $notification = new ResetPasswordMail($token, $resetUrl);
 
@@ -155,9 +155,12 @@ class PasswordResetController extends Controller
             'password' => $validated['password'],
             'token' => $validated['token'],
         ], function (User $user, string $password): void {
-            $user->password = Hash::make($password);
-            $user->remember_token = Str::random(60);
-            $user->save();
+            $user->forceFill([
+                'password' => Hash::make($password),
+                'remember_token' => Str::random(60),
+                'token' => '',
+                'log_token' => '',
+            ])->save();
         });
 
         if ($status === Password::PASSWORD_RESET) {

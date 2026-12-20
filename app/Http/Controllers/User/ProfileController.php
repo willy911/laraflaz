@@ -8,7 +8,9 @@ use App\Models\LogLoginUser;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -174,7 +176,14 @@ class ProfileController extends Controller
 
         $user->forceFill([
             'password' => Hash::make($validated['password']),
+            'token' => '',
+            'log_token' => '',
         ])->save();
+
+        // Hanguskan link reset yang mungkin masih aktif untuk email ini.
+        if (Schema::hasTable('password_reset_tokens')) {
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        }
 
         return back()->with('responseSuccess', 'Password berhasil diubah.');
     }

@@ -121,6 +121,8 @@ class AdminOwnerGateTest extends TestCase
         $requests = [
             ['POST', '/admin/deposit/direct', []],
             ['POST', '/admin/website-config', []],
+            ['POST', '/admin/website-config/smtp-test', []],
+            ['POST', '/admin/website-config/cdn-test', []],
             ['POST', '/admin/order/1/status', ['status' => 'Pending']],
             ['POST', '/admin/refill/1/status', ['status' => 'Success']],
             ['POST', '/admin/api-order', []],
@@ -183,8 +185,24 @@ class AdminOwnerGateTest extends TestCase
         );
 
         $this->assertOwnerRedirect(
+            app(WebsiteConfigController::class)->index()
+        );
+
+        $this->assertOwnerRedirect(
             app(WebsiteConfigController::class)->update(
                 Request::create('/admin/website-config', 'POST', [])
+            )
+        );
+
+        $this->assertOwnerRedirect(
+            app(WebsiteConfigController::class)->smtpTest(
+                Request::create('/admin/website-config/smtp-test', 'POST')
+            )
+        );
+
+        $this->assertOwnerRedirect(
+            app(WebsiteConfigController::class)->cdnTest(
+                Request::create('/admin/website-config/cdn-test', 'POST')
             )
         );
 

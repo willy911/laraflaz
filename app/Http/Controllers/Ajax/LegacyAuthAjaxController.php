@@ -40,10 +40,10 @@ use Throwable;
  *
  * Adaptasi untuk kontrak legacy:
  *  - forgot menerima `username` (CI) maupun `email` (porting Laravel).
- *    Token broker juga disimpan plaintext di user.token/updated_at agar
- *    reset_password lama yang hanya membawa token (tanpa email) tetap
- *    bekerja dengan jendela 24 jam ala CI.
+ *    Token reset hanya disimpan sebagai hash di password_reset_tokens
+ *    (broker, kedaluwarsa 60 menit); user.token tidak lagi diisi plaintext.
  *  - reset menerima token dari route segment `token` atau input `token`,
+ *    baik dengan email maupun token saja (dicocokkan ke hash broker),
  *    dan password minimal 8 mengikuti PasswordResetController.
  *  - Captcha CI tidak diterapkan: endpoint ini dilarang memanggil HTTP
  *    eksternal sama sekali (verifikasi reCAPTCHA CI adalah HTTP keluar).
@@ -279,16 +279,10 @@ class LegacyAuthAjaxController extends Controller
 
         $token = Password::broker('users')->createToken($user);
 
-        // Salinan plaintext untuk jalur reset legacy (token-only, CI).
-        $user->forceFill([
+        $resetUrl = route('password.reset', [
             'token' => $token,
-            'updated_at' => now(),
-        ])->save();
-
-        $resetUrl = url(
-            '/reset-password?token=' . rawurlencode($token)
-            . '&email=' . rawurlencode((string) $user->getEmailForPasswordReset())
-        );
+            'email' => (string) $user->getEmailForPasswordReset(),
+        ], true);
 
         $notification = new ResetPasswordMail($token, $resetUrl);
 
@@ -348,14 +342,15 @@ class LegacyAuthAjaxController extends Controller
                 'password' => $password,
                 'token' => $token,
             ], function (User $user, string $password): void {
-                $user->password = Hash::make($password);
-                $user->remember_token = Str::random(60);
-                $user->save();
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                    'token' => '',
+                    'log_token' => '',
+                ])->save();
             });
 
             if ($status === Password::PASSWORD_RESET) {
-                $user->forceFill(['token' => '', 'log_token' => ''])->save();
-
                 return $this->json(true, 'alert', 'Reset password berhasil silahkan login.', url('/auth/login'));
             }
 
@@ -368,30 +363,8 @@ class LegacyAuthAjaxController extends Controller
             return $this->json(false, 'alert', 'Request permintaan reset password tidak ditemukan.');
         }
 
-        // Jalur legacy (token saja, CI): cocokkan user.token + umur 24 jam.
-        $user = User::query()->where('token', $token)->first();
-
-        if ($user) {
-            if ($user->updated_at && \Illuminate\Support\Carbon::parse((string) $user->updated_at)->lt(now()->subDay())) {
-                return $this->json(false, 'alert', 'Request reset password sudah melebihi 24 jam !! harap meminta request baru.');
-            }
-
-            $user->forceFill([
-                'password' => Hash::make($password),
-                'remember_token' => Str::random(60),
-                'token' => '',
-                'log_token' => '',
-                'updated_at' => now(),
-            ])->save();
-
-            if (DB::getSchemaBuilder()->hasTable('password_reset_tokens')) {
-                DB::table('password_reset_tokens')->where('email', $user->email)->delete();
-            }
-
-            return $this->json(true, 'alert', 'Reset password berhasil silahkan login.', url('/auth/login'));
-        }
-
-        // Cadangan: token broker lama tanpa email — cocokkan hash per baris.
+        // Jalur legacy (token saja): hanya cocokkan hash token broker di
+        // password_reset_tokens. Plaintext user.token tidak lagi diterima.
         if (DB::getSchemaBuilder()->hasTable('password_reset_tokens')) {
             foreach (DB::table('password_reset_tokens')->get(['email', 'token', 'created_at']) as $row) {
                 if (! Hash::check($token, (string) $row->token)) {
@@ -404,15 +377,15 @@ class LegacyAuthAjaxController extends Controller
                     'password' => $password,
                     'token' => $token,
                 ], function (User $user, string $password): void {
-                    $user->password = Hash::make($password);
-                    $user->remember_token = Str::random(60);
-                    $user->save();
+                    $user->forceFill([
+                        'password' => Hash::make($password),
+                        'remember_token' => Str::random(60),
+                        'token' => '',
+                        'log_token' => '',
+                    ])->save();
                 });
 
                 if ($status === Password::PASSWORD_RESET) {
-                    $target = User::query()->where('email', $email)->first();
-                    $target?->forceFill(['token' => '', 'log_token' => ''])->save();
-
                     return $this->json(true, 'alert', 'Reset password berhasil silahkan login.', url('/auth/login'));
                 }
 

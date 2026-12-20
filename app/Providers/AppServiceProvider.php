@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Support\LegacyText;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -22,6 +23,22 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Kunci root URL ke APP_URL agar Host / X-Forwarded-Host request tidak
+        // bisa menyisipkan domain penyerang ke URL yang dihasilkan (mis. link
+        // reset password di email).
+        $appUrl = config('app.url');
+
+        if (is_string($appUrl) && trim($appUrl) !== '') {
+            $parts = parse_url(trim($appUrl));
+            $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+            $host = $parts['host'] ?? null;
+
+            if (is_string($host) && $host !== '' && in_array($scheme, ['http', 'https'], true)) {
+                URL::forceRootUrl(rtrim(trim($appUrl), '/'));
+                URL::forceScheme($scheme);
+            }
+        }
+
         // Perbaiki mojibake teks legacy secara global saat model dibaca dari DB
         // (read-time, tanpa menulis balik ke database).
         //
