@@ -5,6 +5,7 @@ namespace App\Services\Fetch;
 use App\Models\ApiService;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -25,6 +26,10 @@ class ProviderDescriptionFetcher
     public const TIMEOUT = 5;
 
     public const MAX_TOTAL_SECONDS = 15;
+
+    public const SCRAPE_TIMEOUT = 20;
+
+    public const MAX_SCRAPE_BYTES = 12000000;
 
     private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -149,6 +154,25 @@ class ProviderDescriptionFetcher
         $portPart = $port !== null ? ':'.$port : '';
 
         return $scheme.'://'.$hostForUrl.$portPart.'/services/get-service-description/{id}';
+    }
+
+    /**
+     * Bangun URL halaman daftar layanan provider (`/services`) dari base URL
+     * layanan. MURNI STATIS (tanpa DB/HTTP/model).
+     *
+     * Scheme + host (+ port) dipertahankan dari template deskripsi standar
+     * Perfect Panel; bila endpoint tidak valid/tidak bisa diturunkan => null.
+     */
+    public static function buildServicesPageUrl(?string $endpoint): ?string
+    {
+        $template = static::buildPerfectPanelDescriptionUrlTemplate($endpoint);
+        $suffix = '/services/get-service-description/{id}';
+
+        if ($template === null || ! str_ends_with($template, $suffix)) {
+            return null;
+        }
+
+        return substr($template, 0, -strlen($suffix)).'/services';
     }
 
     /**
@@ -386,7 +410,29 @@ class ProviderDescriptionFetcher
             return 0;
         }
 
+        $scrapeConfig = $this->resolveScrapeConfig($config);
+
+        if ($scrapeConfig !== null) {
+            $descriptions = $this->scrapeDescriptions($config, $scrapeConfig);
+
+            return $this->applyDescriptions($mapped, $pending, $descriptions);
+        }
+
         $descriptions = $this->descriptionsForIds($config, $missingIds);
+
+        return $this->applyDescriptions($mapped, $pending, $descriptions);
+    }
+
+    /**
+     * Terapkan map deskripsi ke item mapped yang masih pending.
+     *
+     * @param  array<int|string, mixed>  $mapped
+     * @param  array<int|string, string>  $pending  map [index mapped => id layanan]
+     * @param  array<int|string, string>  $descriptions
+     * @return int jumlah item yang deskripsinya berhasil terisi.
+     */
+    private function applyDescriptions(array &$mapped, array $pending, array $descriptions): int
+    {
         $filled = 0;
 
         foreach ($pending as $index => $id) {
@@ -401,6 +447,297 @@ class ProviderDescriptionFetcher
         }
 
         return $filled;
+    }
+
+    /**
+     * Resolve konfigurasi bulk scrape untuk provider. Map dibaca dari config
+     * file lalu ditimpa oleh baris website_config `provider_description_scrape`
+     * (JSON object). Entry dicari berdasarkan api_id, host end_point, lalu
+     * end_point penuh. Null berarti provider memakai fallback per-ID.
+     */
+    private function resolveScrapeConfig(ApiService $config): ?array
+    {
+        $map = [];
+
+        try {
+            if (function_exists('config')) {
+                $configured = config('flazpedia.provider_description_scrape', []);
+
+                if (is_array($configured)) {
+                    $map = $configured;
+                }
+            }
+        } catch (Throwable) {
+            $map = [];
+        }
+
+        try {
+            $raw = DB::table('website_config')
+                ->where('name', 'provider_description_scrape')
+                ->value('value');
+
+            if (is_string($raw) && trim($raw) !== '') {
+                $decoded = json_decode($raw, true);
+
+                if (is_array($decoded)) {
+                    $map = array_replace($map, $decoded);
+                }
+            }
+        } catch (Throwable) {
+            // DB tidak tersedia / tabel belum ada: tetap pakai map config file.
+        }
+
+        if ($map === []) {
+            return null;
+        }
+
+        $entry = $this->findScrapeEntry($map, $config);
+
+        if ($entry === null) {
+            return null;
+        }
+
+        if (array_key_exists('enabled', $entry) && ! filter_var($entry['enabled'], FILTER_VALIDATE_BOOLEAN)) {
+            return null;
+        }
+
+        return $this->normalizeScrapeConfig($entry, $config);
+    }
+
+    /**
+     * Cari entry scrape array berdasarkan api_id, host end_point (lowercase),
+     * lalu end_point trim.
+     *
+     * @param  array<int|string, mixed>  $map
+     * @return array<string, mixed>|null
+     */
+    private function findScrapeEntry(array $map, ApiService $config): ?array
+    {
+        $candidates = [];
+        $apiId = $config->api_id;
+
+        if (is_scalar($apiId)) {
+            $candidates[] = (string) $apiId;
+
+            if (is_numeric($apiId)) {
+                $candidates[] = (int) $apiId;
+            }
+        }
+
+        $endpointRaw = $config->end_point;
+
+        if (is_scalar($endpointRaw)) {
+            $endpoint = trim((string) $endpointRaw);
+
+            if ($endpoint !== '') {
+                $host = $this->extractHostFromEndpoint($endpoint);
+
+                if ($host !== null && $host !== '') {
+                    $candidates[] = strtolower($host);
+                }
+
+                $candidates[] = $endpoint;
+            }
+        }
+
+        foreach ($candidates as $key) {
+            if (! array_key_exists($key, $map)) {
+                continue;
+            }
+
+            $entry = $map[$key];
+
+            if (is_array($entry)) {
+                return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    private function extractHostFromEndpoint(string $endpoint): ?string
+    {
+        if (str_starts_with($endpoint, '/')) {
+            return null;
+        }
+
+        $candidate = preg_match('#^[a-zA-Z][a-zA-Z0-9+.-]*://#', $endpoint)
+            ? $endpoint
+            : 'https://'.$endpoint;
+
+        $host = parse_url($candidate, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? $host : null;
+    }
+
+    /**
+     * Normalisasi entry config scrape menjadi array siap pakai oleh
+     * ProviderDescriptionScraper. Null bila konfigurasi tidak lengkap/tidak valid.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array{url: string, mode: string, data_key: string, id_field: string, description_field: string, description_pattern: string, id_pattern: string}|null
+     */
+    private function normalizeScrapeConfig(array $entry, ApiService $config): ?array
+    {
+        $rawUrl = $entry['url'] ?? null;
+        $url = is_scalar($rawUrl) ? trim((string) $rawUrl) : '';
+
+        if ($url === '') {
+            $endpoint = $config->end_point;
+            $endpointString = is_string($endpoint)
+                ? $endpoint
+                : (is_scalar($endpoint) ? (string) $endpoint : null);
+            $url = static::buildServicesPageUrl($endpointString);
+        }
+
+        if (! is_string($url) || trim($url) === '') {
+            return null;
+        }
+
+        $url = trim($url);
+
+        $rawDataKey = $entry['data_key'] ?? null;
+        $dataKey = is_scalar($rawDataKey) ? trim((string) $rawDataKey) : '';
+
+        $rawMode = $entry['mode'] ?? null;
+        $mode = is_scalar($rawMode) ? strtolower(trim((string) $rawMode)) : '';
+
+        if ($mode === '') {
+            $mode = $dataKey !== '' ? 'json' : 'html';
+        }
+
+        if (! in_array($mode, ['json', 'html'], true)) {
+            return null;
+        }
+
+        $rawIdField = $entry['id_field'] ?? null;
+        $idField = is_scalar($rawIdField) ? trim((string) $rawIdField) : '';
+
+        if ($idField === '') {
+            $idField = 'id';
+        }
+
+        $rawDescriptionField = $entry['description_field'] ?? null;
+        $descriptionField = is_scalar($rawDescriptionField) ? trim((string) $rawDescriptionField) : '';
+
+        if ($descriptionField === '') {
+            $descriptionField = 'description';
+        }
+
+        $rawDescriptionPattern = $entry['description_pattern'] ?? null;
+        $descriptionPattern = is_scalar($rawDescriptionPattern) ? (string) $rawDescriptionPattern : '';
+
+        $rawIdPattern = $entry['id_pattern'] ?? null;
+        $idPattern = is_scalar($rawIdPattern) ? trim((string) $rawIdPattern) : '';
+
+        if ($idPattern === '') {
+            $idPattern = '\\d+';
+        }
+
+        if ($mode === 'json' && $dataKey === '') {
+            return null;
+        }
+
+        if ($mode === 'html' && $descriptionPattern === '') {
+            return null;
+        }
+
+        return [
+            'url' => $url,
+            'mode' => $mode,
+            'data_key' => $dataKey,
+            'id_field' => $idField,
+            'description_field' => $descriptionField,
+            'description_pattern' => $descriptionPattern,
+            'id_pattern' => $idPattern,
+        ];
+    }
+
+    /**
+     * Scrape deskripsi seluruh layanan provider dalam SATU request ke halaman
+     * `/services`, lalu normalisasi hasilnya menjadi map [id => deskripsi].
+     * Semua kegagalan bersifat non-fatal (array kosong).
+     *
+     * @param  array{url: string, mode: string, data_key: string, id_field: string, description_field: string, description_pattern: string, id_pattern: string}  $scrapeConfig
+     * @return array<int|string, string>
+     */
+    private function scrapeDescriptions(ApiService $config, array $scrapeConfig): array
+    {
+        try {
+            $url = isset($scrapeConfig['url']) && is_scalar($scrapeConfig['url'])
+                ? trim((string) $scrapeConfig['url'])
+                : '';
+
+            if ($url === '') {
+                return [];
+            }
+
+            SafeOutboundUrl::assertSafe($url);
+
+            $timeout = (float) self::SCRAPE_TIMEOUT;
+
+            if (defined('LARAVEL_START')) {
+                $now = microtime(true);
+                $elapsed = $now - (float) LARAVEL_START;
+
+                if ($elapsed >= 0 && $elapsed < 30) {
+                    $remaining = (float) LARAVEL_START + 30 - 6 - $now;
+
+                    if ($remaining < 1.0) {
+                        return [];
+                    }
+
+                    $timeout = max(1.0, min($timeout, $remaining));
+                }
+            }
+
+            $response = Http::withHeaders([
+                'User-Agent' => self::USER_AGENT,
+                'Accept' => 'text/html,application/json;q=0.9,*/*;q=0.8',
+            ])
+                ->withoutRedirecting()
+                ->timeout($timeout)
+                ->get($url);
+
+            if (! $response->successful()) {
+                return [];
+            }
+
+            $body = $response->body();
+
+            if ($body === '' || strlen($body) > self::MAX_SCRAPE_BYTES) {
+                return [];
+            }
+
+            $raw = ProviderDescriptionScraper::extractFromBody($body, $scrapeConfig);
+            $descriptions = [];
+
+            foreach ($raw as $rawId => $rawDescription) {
+                if (! is_scalar($rawId)) {
+                    continue;
+                }
+
+                $id = trim((string) $rawId);
+
+                if ($id === '' || preg_match('/^\d+$/', $id) !== 1) {
+                    continue;
+                }
+
+                if (! is_scalar($rawDescription)) {
+                    continue;
+                }
+
+                $normalized = $this->normalizeDescription((string) $rawDescription);
+
+                if ($normalized !== null) {
+                    $descriptions[$id] = $normalized;
+                }
+            }
+
+            return $descriptions;
+        } catch (Throwable) {
+            return [];
+        }
     }
 
     /**

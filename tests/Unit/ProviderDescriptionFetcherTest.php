@@ -18,6 +18,42 @@ class ProviderDescriptionFetcherTest extends TestCase
         $this->assertSame(20, ProviderDescriptionFetcher::CONCURRENCY);
         $this->assertSame(5, ProviderDescriptionFetcher::TIMEOUT);
         $this->assertSame(15, ProviderDescriptionFetcher::MAX_TOTAL_SECONDS);
+        $this->assertSame(20, ProviderDescriptionFetcher::SCRAPE_TIMEOUT);
+        $this->assertSame(12000000, ProviderDescriptionFetcher::MAX_SCRAPE_BYTES);
+    }
+
+    public function test_build_services_page_url_https_keeps_scheme_and_host(): void
+    {
+        $this->assertSame(
+            'https://godofpanel.com/services',
+            ProviderDescriptionFetcher::buildServicesPageUrl('https://godofpanel.com/api/v2')
+        );
+        $this->assertSame(
+            'https://godofpanel.com/services',
+            ProviderDescriptionFetcher::buildServicesPageUrl('https://godofpanel.com/api/v2?x=1#frag')
+        );
+    }
+
+    public function test_build_services_page_url_http_keeps_port(): void
+    {
+        $this->assertSame(
+            'http://example.com:8080/services',
+            ProviderDescriptionFetcher::buildServicesPageUrl('http://example.com:8080/api/v2?x=1#frag')
+        );
+        $this->assertSame(
+            'https://example.com:8443/services',
+            ProviderDescriptionFetcher::buildServicesPageUrl('example.com:8443/api/v2')
+        );
+    }
+
+    public function test_build_services_page_url_returns_null_for_invalid_endpoint(): void
+    {
+        $this->assertNull(ProviderDescriptionFetcher::buildServicesPageUrl(null));
+        $this->assertNull(ProviderDescriptionFetcher::buildServicesPageUrl(''));
+        $this->assertNull(ProviderDescriptionFetcher::buildServicesPageUrl('   '));
+        $this->assertNull(ProviderDescriptionFetcher::buildServicesPageUrl('/api/v2'));
+        $this->assertNull(ProviderDescriptionFetcher::buildServicesPageUrl('ftp://example.com/api/v2'));
+        $this->assertNull(ProviderDescriptionFetcher::buildServicesPageUrl('not a url'));
     }
 
     public function test_build_template_https_discards_path_and_adds_services_suffix(): void
