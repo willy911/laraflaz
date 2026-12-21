@@ -6,7 +6,6 @@ import {
     Copy,
     Eye,
     FilePenLine,
-    Filter,
     Loader2,
     RefreshCw,
     RotateCcw,
@@ -27,6 +26,7 @@ import {
 } from '../../../components/ui/dropdown-menu.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { Progress } from '../../../components/ui/progress.jsx';
 import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
@@ -34,6 +34,11 @@ import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.
 import { OrderDetailContent } from './Show.jsx';
 
 const MAX_MASS_EDIT_ROWS = 50;
+const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
+
+function filterValue(value) {
+    return value === null || value === undefined ? '' : String(value);
+}
 
 function displayValue(value) {
     if (value === null || value === undefined || value === '') {
@@ -72,25 +77,93 @@ function statusButtonVariant(status) {
     return STATUS_BUTTON_VARIANTS[status] ?? 'secondary';
 }
 
+// Status yang trigger-nya menampilkan progress bar biru di belakang label.
+const PROGRESS_STATUSES = ['In progress', 'Processing'];
+
+function isProgressStatus(status) {
+    return PROGRESS_STATUSES.includes(status);
+}
+
+// Progress ala wuzzuser: ((quantity - remains) / quantity) * 100, clamp 0..100.
+// Aman untuk remains/quantity null, bukan angka, atau quantity <= 0.
+function orderProgress(order) {
+    const quantity = Number(order?.quantity);
+    const remains = order?.remains;
+
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+        return 0;
+    }
+
+    if (remains === null || remains === undefined || remains === '' || typeof remains === 'boolean') {
+        return 0;
+    }
+
+    const numericRemains = Number(remains);
+
+    if (!Number.isFinite(numericRemains)) {
+        return 0;
+    }
+
+    const progress = ((quantity - numericRemains) / quantity) * 100;
+
+    return Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0;
+}
+
 // Dropdown status inline di kolom Status: trigger berwarna sesuai status,
 // daftar item berasal dari prop `statuses`.
 function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
+    const showProgress = isProgressStatus(order.status);
+    const progress = showProgress ? orderProgress(order) : 0;
+    const progressInfo = showProgress
+        ? `Progres ${Math.round(progress)}% (sisa ${formatInteger(order.remains)} dari ${formatInteger(order.quantity)})`
+        : '';
+    const statusText = displayValue(order.status);
+    const statusIcon = updating ? (
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+    ) : (
+        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+    );
+
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <Button
                     type="button"
-                    variant={statusButtonVariant(order.status)}
+                    variant={showProgress ? 'info' : statusButtonVariant(order.status)}
                     size="sm"
                     disabled={updating}
-                    title={`Ubah status order #${order.id}`}
-                    aria-label={`Ubah status order #${order.id}, status saat ini ${displayValue(order.status)}`}
+                    title={
+                        showProgress ? `Ubah status order #${order.id} · ${progressInfo}` : `Ubah status order #${order.id}`
+                    }
+                    aria-label={
+                        showProgress
+                            ? `Ubah status order #${order.id}, status saat ini ${statusText}, ${progressInfo}`
+                            : `Ubah status order #${order.id}, status saat ini ${statusText}`
+                    }
+                    className={
+                        showProgress
+                            ? 'relative min-w-32 overflow-hidden bg-blue-400/20 bg-none px-2 dark:bg-none'
+                            : undefined
+                    }
                 >
-                    <span>{displayValue(order.status)}</span>
-                    {updating ? (
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    {showProgress && (
+                        <Progress
+                            variant="info"
+                            value={progress}
+                            className="absolute inset-0 h-full w-full rounded-none"
+                            aria-hidden="true"
+                        />
+                    )}
+                    {showProgress ? (
+                        <span className="relative z-10 inline-flex items-center gap-1.5">
+                            <span>{statusText}</span>
+                            {statusIcon}
+                        </span>
                     ) : (
-                        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        <>
+                            <span>{statusText}</span>
+                            {statusIcon}
+                        </>
                     )}
                 </Button>
             </DropdownMenuTrigger>
@@ -133,18 +206,34 @@ function Pagination({ links }) {
     );
 }
 
-// Select native bergaya shadcn: form live-filter harus tetap mengirim field
-// `status`/`search`, termasuk opsi kosong "Semua status" yang tidak valid
-// sebagai SelectItem Radix.
+// Select native bergaya shadcn: form live-filter harus tetap mengirim seluruh
+// field filter, termasuk opsi kosong "Semua" yang tidak valid sebagai SelectItem Radix.
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
-export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
+export default function OrderIndex({
+    orders,
+    filters = {},
+    statuses = [],
+    categories = [],
+    services = [],
+    providers = [],
+    rowsOptions = [],
+}) {
     const confirm = useConfirm();
     const rows = orders?.data ?? [];
     const links = orders?.links ?? [];
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+
+    const resolvedRowsOptions = (Array.isArray(rowsOptions) && rowsOptions.length > 0
+        ? rowsOptions
+        : DEFAULT_ROWS_OPTIONS
+    ).map(String);
+    const selectedRowsPerPage = filterValue(filters.rows ?? '15');
+    const rowsChoices = resolvedRowsOptions.includes(selectedRowsPerPage)
+        ? resolvedRowsOptions
+        : [...resolvedRowsOptions, selectedRowsPerPage];
 
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailId, setDetailId] = useState(null);
@@ -354,17 +443,80 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                     </p>
                 </div>
 
-
                 <Card>
                     <CardHeader>
                         <CardTitle>Filter Pesanan</CardTitle>
                     </CardHeader>
                     <CardContent>
                         <form ref={formRef} onSubmit={onSubmit} onChange={onChange} className="flex flex-wrap items-end gap-3">
+                            <div className="grid min-w-52 flex-1 gap-2">
+                                <Label htmlFor="order-search">Cari order</Label>
+                                <Input
+                                    id="order-search"
+                                    name="search"
+                                    type="text"
+                                    defaultValue={filterValue(filters.search)}
+                                    placeholder="Cari ID, username, atau target…"
+                                    autoComplete="off"
+                                />
+                            </div>
                             <div className="grid w-48 gap-2">
+                                <Label htmlFor="order-category">Kategori</Label>
+                                <select
+                                    id="order-category"
+                                    name="category_id"
+                                    defaultValue={filterValue(filters.category_id)}
+                                    className={SELECT_CLASS}
+                                >
+                                    <option value="">Semua</option>
+                                    {categories.map((category) => (
+                                        <option key={category.id} value={category.id}>
+                                            {category.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="grid w-48 gap-2">
+                                <Label htmlFor="order-service">Layanan</Label>
+                                <select
+                                    id="order-service"
+                                    name="service_id"
+                                    defaultValue={filterValue(filters.service_id)}
+                                    className={SELECT_CLASS}
+                                >
+                                    <option value="">Semua</option>
+                                    {services.map((service) => (
+                                        <option key={service.id} value={service.id}>
+                                            {service.id} - {service.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="grid w-44 gap-2">
+                                <Label htmlFor="order-api">API</Label>
+                                <select
+                                    id="order-api"
+                                    name="api_id"
+                                    defaultValue={filterValue(filters.api_id)}
+                                    className={SELECT_CLASS}
+                                >
+                                    <option value="">Semua</option>
+                                    {providers.map((provider) => (
+                                        <option key={provider.id} value={provider.id}>
+                                            {provider.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="grid w-44 gap-2">
                                 <Label htmlFor="order-status">Status</Label>
-                                <select id="order-status" name="status" defaultValue={filters.status ?? ''} className={SELECT_CLASS}>
-                                    <option value="">Semua status</option>
+                                <select
+                                    id="order-status"
+                                    name="status"
+                                    defaultValue={filterValue(filters.status)}
+                                    className={SELECT_CLASS}
+                                >
+                                    <option value="">Semua</option>
                                     {statuses.map((status) => (
                                         <option key={status} value={status}>
                                             {status}
@@ -372,27 +524,25 @@ export default function OrderIndex({ orders, filters = {}, statuses = [] }) {
                                     ))}
                                 </select>
                             </div>
-                            <div className="grid w-64 gap-2">
-                                <Label htmlFor="order-search">Cari (ID / username / target)</Label>
-                                <Input
-                                    id="order-search"
-                                    name="search"
-                                    type="text"
-                                    defaultValue={filters.search ?? ''}
-                                    placeholder="Kata kunci"
-                                    autoComplete="off"
-                                />
+                            <div className="grid w-32 shrink-0 gap-2">
+                                <Label htmlFor="order-rows">Baris</Label>
+                                <select id="order-rows" name="rows" defaultValue={selectedRowsPerPage} className={SELECT_CLASS}>
+                                    {rowsChoices.map((option) => (
+                                        <option key={option} value={option}>
+                                            {option}
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
-                            <Button type="submit" size="sm">
-                                <Filter className="h-4 w-4" aria-hidden="true" />
-                                Filter
-                            </Button>
-                            <Button type="button" variant="outline" size="sm" asChild>
-                                <Link href="/admin/order">
-                                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                    Reset
-                                </Link>
-                            </Button>
+                            <div className="flex items-center gap-2">
+                                <Button type="submit">Filter</Button>
+                                <Button variant="outline" asChild>
+                                    <Link href="/admin/order">
+                                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                                        Reset
+                                    </Link>
+                                </Button>
+                            </div>
                         </form>
                     </CardContent>
                 </Card>

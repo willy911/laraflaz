@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
+use App\Models\ApiProvider;
 use App\Models\CancelList;
 use App\Models\OrderList;
 use App\Models\RefillList;
+use App\Models\Service;
+use App\Models\ServiceCategory;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -52,12 +55,40 @@ class OrderController extends Controller
 
     private const INDEX_PATH = '/admin/order';
 
+    /** Pilihan jumlah baris per halaman yang diizinkan untuk daftar order. */
+    private const ROWS_OPTIONS = [10, 15, 25, 50, 100];
+
+    private const DEFAULT_ROWS = 15;
+
     public function index(Request $request): InertiaResponse
     {
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
         $username = trim((string) $request->query('username', ''));
         $target = trim((string) $request->query('target', ''));
+
+        $categoryRaw = $request->query('category_id');
+        if ($categoryRaw === null || $categoryRaw === '') {
+            $categoryRaw = $request->query('service_category_id');
+        }
+
+        $categoryId = $this->normalizeNumericFilter($categoryRaw);
+        $serviceId = $this->normalizeNumericFilter($request->query('service_id'));
+        $apiId = $this->normalizeNumericFilter($request->query('api_id'));
+
+        $rowsInput = $request->query('rows');
+        $rowsInput = is_int($rowsInput)
+            ? (string) $rowsInput
+            : (is_string($rowsInput) ? trim($rowsInput) : '');
+        $perPage = self::DEFAULT_ROWS;
+
+        if (preg_match('/^[0-9]+$/', $rowsInput) === 1) {
+            $rowsCandidate = (int) $rowsInput;
+
+            if (in_array($rowsCandidate, self::ROWS_OPTIONS, true)) {
+                $perPage = $rowsCandidate;
+            }
+        }
 
         $orders = OrderList::query()
             ->leftJoin('user as u', 'u.id', '=', 'order_list.user_id')
@@ -76,6 +107,9 @@ class OrderController extends Controller
             })
             ->when($username !== '', fn ($query) => $query->where('u.username', 'like', '%'.$username.'%'))
             ->when($target !== '', fn ($query) => $query->where('order_list.target', 'like', '%'.$target.'%'))
+            ->when($categoryId !== null, fn ($query) => $query->where('s.service_category_id', $categoryId))
+            ->when($serviceId !== null, fn ($query) => $query->where('order_list.service_id', $serviceId))
+            ->when($apiId !== null, fn ($query) => $query->where('order_list.api_id', $apiId))
             ->orderByDesc('order_list.id')
             ->select([
                 'order_list.id', 'order_list.user_id', 'u.username',
@@ -87,7 +121,7 @@ class OrderController extends Controller
                 'order_list.next_refill',
                 'order_list.created_at', 'order_list.updated_at',
             ])
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString()
             ->through(fn (OrderList $order): array => $this->safeOrder($order, false));
 
@@ -98,8 +132,16 @@ class OrderController extends Controller
                 'search' => $search,
                 'username' => $username,
                 'target' => $target,
+                'category_id' => $categoryId !== null ? (string) $categoryId : '',
+                'service_id' => $serviceId !== null ? (string) $serviceId : '',
+                'api_id' => $apiId !== null ? (string) $apiId : '',
+                'rows' => (string) $perPage,
             ],
             'statuses' => self::STATUSES,
+            'categories' => $this->categoryOptions(),
+            'services' => $this->serviceOptions(),
+            'providers' => $this->providerOptions(),
+            'rowsOptions' => self::ROWS_OPTIONS,
         ]);
     }
 
@@ -499,6 +541,63 @@ class OrderController extends Controller
         }
 
         return $data;
+    }
+
+    private function normalizeNumericFilter(mixed $raw): ?int
+    {
+        if (! is_scalar($raw)) {
+            return null;
+        }
+
+        $value = trim((string) $raw);
+
+        if ($value === '' || ! is_numeric($value)) {
+            return null;
+        }
+
+        return (int) $value;
+    }
+
+    /** @return list<array{id: int, name: string}> */
+    private function categoryOptions(): array
+    {
+        return ServiceCategory::query()
+            ->orderBy('name')
+            ->select(['id', 'name'])
+            ->get()
+            ->map(fn (ServiceCategory $category): array => [
+                'id' => (int) $category->id,
+                'name' => (string) $category->name,
+            ])
+            ->all();
+    }
+
+    /** @return list<array{id: int, name: string}> */
+    private function serviceOptions(): array
+    {
+        return Service::query()
+            ->orderBy('name')
+            ->select(['id', 'name'])
+            ->get()
+            ->map(fn (Service $service): array => [
+                'id' => (int) $service->id,
+                'name' => (string) $service->name,
+            ])
+            ->all();
+    }
+
+    /** @return list<array{id: int, name: string}> */
+    private function providerOptions(): array
+    {
+        return ApiProvider::query()
+            ->orderBy('name')
+            ->select(['id', 'name'])
+            ->get()
+            ->map(fn (ApiProvider $provider): array => [
+                'id' => (int) $provider->id,
+                'name' => (string) $provider->name,
+            ])
+            ->all();
     }
 
     /**
