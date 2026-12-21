@@ -22,7 +22,9 @@ class ProviderDescriptionFetcher
 
     public const CONCURRENCY = 20;
 
-    public const TIMEOUT = 15;
+    public const TIMEOUT = 5;
+
+    public const MAX_TOTAL_SECONDS = 15;
 
     private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -260,7 +262,30 @@ class ProviderDescriptionFetcher
             // hanya digit sehingga URL final selalu mengikuti template ini.
             SafeOutboundUrl::assertSafe(str_replace('{id}', '1', $template));
 
+            // Deadline wall-clock mencegah fatal "Maximum execution time of 30
+            // seconds exceeded" pada web server (max_execution_time=30) saat
+            // provider lambat/rate-limit membuat banyak chunk berurutan.
+            $startedAt = microtime(true);
+            $deadline = $startedAt + self::MAX_TOTAL_SECONDS;
+
+            if (defined('LARAVEL_START')) {
+                $elapsed = $startedAt - (float) LARAVEL_START;
+
+                // LARAVEL_START bisa stale (mis. test runner lama): hanya pakai
+                // bila selisihnya masuk akal, dan sisakan headroom 6 detik.
+                if ($elapsed >= 0 && $elapsed < 30) {
+                    $deadline = min($deadline, (float) LARAVEL_START + 30 - 6);
+                }
+            }
+
             foreach (array_chunk($ids, self::CONCURRENCY) as $chunk) {
+                $remaining = $deadline - microtime(true);
+
+                if ($remaining < 1.0) {
+                    break; // kembalikan hasil parsial yang sudah terkumpul
+                }
+
+                $chunkTimeout = min(self::TIMEOUT, max(1.0, $remaining));
                 $urls = [];
 
                 foreach ($chunk as $id) {
@@ -268,7 +293,7 @@ class ProviderDescriptionFetcher
                 }
 
                 try {
-                    $responses = Http::pool(function ($pool) use ($urls): void {
+                    $responses = Http::pool(function ($pool) use ($urls, $chunkTimeout): void {
                         foreach ($urls as $url) {
                             $pool->as($url)
                                 ->withHeaders([
@@ -276,7 +301,7 @@ class ProviderDescriptionFetcher
                                     'X-Requested-With' => 'XMLHttpRequest',
                                 ])
                                 ->withoutRedirecting()
-                                ->timeout(self::TIMEOUT)
+                                ->timeout($chunkTimeout)
                                 ->get($url);
                         }
                     });

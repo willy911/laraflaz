@@ -16,7 +16,8 @@ class ProviderDescriptionFetcherTest extends TestCase
     {
         $this->assertSame(300, ProviderDescriptionFetcher::MAX_REQUESTS);
         $this->assertSame(20, ProviderDescriptionFetcher::CONCURRENCY);
-        $this->assertSame(15, ProviderDescriptionFetcher::TIMEOUT);
+        $this->assertSame(5, ProviderDescriptionFetcher::TIMEOUT);
+        $this->assertSame(15, ProviderDescriptionFetcher::MAX_TOTAL_SECONDS);
     }
 
     public function test_build_template_https_discards_path_and_adds_services_suffix(): void
