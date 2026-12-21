@@ -256,6 +256,213 @@ class ProviderDescriptionFetcher
     }
 
     /**
+     * Ekstrak map [service_id => deskripsi mentah] dari daftar layanan respons
+     * API provider berdasarkan key konfigurasi layanan. MURNI STATIS (tanpa
+     * DB/HTTP/model).
+     *
+     * Id dan deskripsi dibaca dari `$config->service_id_key` dan
+     * `$config->description_key` (trim). Key id kosong/`-` -> tidak ada item
+     * yang bisa diekstrak (array kosong). Key deskripsi kosong/`-` -> semua
+     * deskripsi mentah null. Item bukan array atau tanpa id scalar valid
+     * dilewati. Bila `$onlyIds` diisi, hanya id yang ada di daftar itu yang
+     * diambil (perbandingan string setelah trim).
+     *
+     * @param  iterable<mixed>  $services
+     * @param  array<int, mixed>|null  $onlyIds
+     * @return array<string, string|null> map [string id => string|null]
+     */
+    public static function extractRawDescriptions(ApiService $config, iterable $services, ?array $onlyIds = null): array
+    {
+        $rawIdKey = $config->service_id_key;
+
+        if (! is_scalar($rawIdKey)) {
+            return [];
+        }
+
+        $idKey = trim((string) $rawIdKey);
+
+        if ($idKey === '' || $idKey === '-') {
+            return [];
+        }
+
+        $rawDescKey = $config->description_key;
+        $descKey = is_scalar($rawDescKey) ? trim((string) $rawDescKey) : '';
+
+        if ($descKey === '' || $descKey === '-') {
+            $descKey = null;
+        }
+
+        $allowed = null;
+
+        if ($onlyIds !== null) {
+            $allowed = [];
+
+            foreach ($onlyIds as $onlyId) {
+                if (! is_scalar($onlyId)) {
+                    continue;
+                }
+
+                $normalized = trim((string) $onlyId);
+
+                if ($normalized === '') {
+                    continue;
+                }
+
+                $allowed[$normalized] = true;
+            }
+        }
+
+        $rawDescriptions = [];
+
+        foreach ($services as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $rawId = $item[$idKey] ?? null;
+
+            if (! is_scalar($rawId)) {
+                continue;
+            }
+
+            $id = trim((string) $rawId);
+
+            if ($id === '') {
+                continue;
+            }
+
+            if ($allowed !== null && ! isset($allowed[$id])) {
+                continue;
+            }
+
+            $description = $descKey !== null ? ($item[$descKey] ?? null) : null;
+
+            $rawDescriptions[$id] = is_scalar($description) ? (string) $description : null;
+        }
+
+        return $rawDescriptions;
+    }
+
+    /**
+     * Pintu tunggal resolusi deskripsi dari map deskripsi mentah: normalisasi
+     * tiap deskripsi dan lengkapi yang kosong/placeholder `-` dari sumber
+     * tambahan (scrape/config atau endpoint per-ID), dengan prioritas yang sama
+     * seperti fillMissingDescriptions().
+     *
+     * @param  array<int|string, mixed>  $rawDescriptions  map [id => deskripsi mentah]
+     * @return array<string, string> map [string id => deskripsi non-empty ternormalisasi]
+     */
+    public function resolveDescriptions(ApiService $config, array $rawDescriptions): array
+    {
+        $resolved = [];
+        $missing = [];
+
+        foreach ($rawDescriptions as $rawId => $rawDescription) {
+            if (! is_scalar($rawId)) {
+                continue;
+            }
+
+            $id = trim((string) $rawId);
+
+            if ($id === '' || preg_match('/^\d+$/', $id) !== 1) {
+                continue;
+            }
+
+            $normalized = $this->normalizeDescription(
+                is_scalar($rawDescription) ? (string) $rawDescription : null
+            );
+
+            if ($normalized !== null && trim($normalized) !== '-') {
+                $resolved[$id] = $normalized;
+                unset($missing[$id]);
+
+                continue;
+            }
+
+            if (! isset($resolved[$id])) {
+                $missing[$id] = $id;
+            }
+        }
+
+        if ($missing === []) {
+            return $resolved;
+        }
+
+        $extra = $this->resolveMissingDescriptions($config, array_values($missing));
+
+        foreach ($extra as $id => $description) {
+            $key = is_scalar($id) ? trim((string) $id) : '';
+
+            if (! isset($missing[$key]) || isset($resolved[$key])) {
+                continue;
+            }
+
+            if (! is_string($description) || trim($description) === '' || trim($description) === '-') {
+                continue;
+            }
+
+            $resolved[$key] = $description;
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Pintu tunggal pre-pass deskripsi dari respons API: ekstrak deskripsi
+     * mentah lalu normalisasi + lengkapi lewat resolveDescriptions().
+     *
+     * @param  iterable<mixed>  $services
+     * @param  array<int, mixed>|null  $onlyIds
+     * @return array<string, string> map [string id => deskripsi non-empty ternormalisasi]
+     */
+    public function resolveDescriptionsFromApi(ApiService $config, iterable $services, ?array $onlyIds = null): array
+    {
+        return $this->resolveDescriptions($config, static::extractRawDescriptions($config, $services, $onlyIds));
+    }
+
+    /**
+     * Terapkan map deskripsi hasil resolusi ke item mapped berdasarkan
+     * `service_id`. Hanya deskripsi string non-empty yang diterapkan.
+     *
+     * @param  array<int|string, mixed>  $mapped
+     * @param  array<int|string, string>  $descriptions
+     * @return int jumlah item mapped yang deskripsinya diperbarui.
+     */
+    public function applyResolvedDescriptions(array &$mapped, array $descriptions): int
+    {
+        $filled = 0;
+
+        foreach ($mapped as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $rawId = $item['service_id'] ?? null;
+
+            if (! is_scalar($rawId)) {
+                continue;
+            }
+
+            $id = trim((string) $rawId);
+
+            if ($id === '') {
+                continue;
+            }
+
+            $description = $descriptions[$id] ?? null;
+
+            if (! is_string($description) || trim($description) === '') {
+                continue;
+            }
+
+            $mapped[$index]['description'] = $description;
+            $filled++;
+        }
+
+        return $filled;
+    }
+
+    /**
      * Ambil deskripsi untuk daftar id layanan provider lewat endpoint standar
      * Perfect Panel secara batch (Http::pool) per chunk konkurensi.
      *
@@ -410,17 +617,54 @@ class ProviderDescriptionFetcher
             return 0;
         }
 
+        $descriptions = $this->resolveMissingDescriptions($config, $missingIds);
+
+        return $this->applyDescriptions($mapped, $pending, $descriptions);
+    }
+
+    /**
+     * Ambil deskripsi untuk id yang kosong dari sumber tambahan, urut prioritas:
+     * 1. Scrape config provider (satu request, scrape-only) bila aktif.
+     * 2. Endpoint standar Perfect Panel per-ID (descriptionsForIds) bila tidak.
+     *
+     * @param  array<int, mixed>  $missingIds
+     * @return array<string, string> map [string id => deskripsi non-empty ternormalisasi]
+     */
+    private function resolveMissingDescriptions(ApiService $config, array $missingIds): array
+    {
+        // Scrape bulk mengembalikan seluruh layanan dalam satu request, jadi
+        // jangan potong id ke MAX_REQUESTS di sini; batas itu hanya untuk
+        // fallback per-ID (descriptionsForIds).
+        $ids = $this->normalizeServiceIds($missingIds, null);
+
+        if ($ids === []) {
+            return [];
+        }
+
         $scrapeConfig = $this->resolveScrapeConfig($config);
 
         if ($scrapeConfig !== null) {
-            $descriptions = $this->scrapeDescriptions($config, $scrapeConfig);
+            $wanted = array_flip($ids);
+            $descriptions = [];
 
-            return $this->applyDescriptions($mapped, $pending, $descriptions);
+            foreach ($this->scrapeDescriptions($config, $scrapeConfig) as $rawId => $description) {
+                $id = is_scalar($rawId) ? trim((string) $rawId) : '';
+
+                if ($id === '' || ! isset($wanted[$id])) {
+                    continue;
+                }
+
+                if (! is_string($description) || trim($description) === '' || trim($description) === '-') {
+                    continue;
+                }
+
+                $descriptions[$id] = $description;
+            }
+
+            return $descriptions;
         }
 
-        $descriptions = $this->descriptionsForIds($config, $missingIds);
-
-        return $this->applyDescriptions($mapped, $pending, $descriptions);
+        return $this->descriptionsForIds($config, array_slice($ids, 0, self::MAX_REQUESTS));
     }
 
     /**
@@ -741,12 +985,13 @@ class ProviderDescriptionFetcher
     }
 
     /**
-     * Filter id unik berupa digit (^\d+$) dan batasi MAX_REQUESTS per panggilan.
+     * Filter id unik berupa digit (^\d+$). Batasi ke $limit item bila limit
+     * diisi (default MAX_REQUESTS); null berarti tanpa batas (dipakai scrape).
      *
      * @param  array<int, mixed>  $serviceIds
      * @return list<string>
      */
-    private function normalizeServiceIds(array $serviceIds): array
+    private function normalizeServiceIds(array $serviceIds, ?int $limit = self::MAX_REQUESTS): array
     {
         $ids = [];
         $seen = [];
@@ -765,7 +1010,7 @@ class ProviderDescriptionFetcher
             $seen[$id] = true;
             $ids[] = $id;
 
-            if (count($ids) >= self::MAX_REQUESTS) {
+            if ($limit !== null && count($ids) >= $limit) {
                 break;
             }
         }

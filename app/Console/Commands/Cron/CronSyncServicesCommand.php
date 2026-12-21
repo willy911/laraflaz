@@ -8,6 +8,7 @@ use App\Models\AutoDesc;
 use App\Models\Service;
 use App\Models\ServiceLog;
 use App\Services\Cron\ProviderParamBuilder;
+use App\Services\Fetch\ProviderDescriptionFetcher;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
@@ -46,7 +47,7 @@ class CronSyncServicesCommand extends Command
 
     protected $description = 'Sinkron daftar & harga layanan dari provider (port cronjob/Layanan::updates)';
 
-    public function handle(ProviderParamBuilder $paramBuilder): int
+    public function handle(ProviderParamBuilder $paramBuilder, ProviderDescriptionFetcher $descriptionFetcher): int
     {
         $listApi = ApiProvider::query()
             ->where('is_auto_update', 1)
@@ -57,7 +58,7 @@ class CronSyncServicesCommand extends Command
 
         foreach ($listApi as $api) {
             try {
-                $this->processApi($api, $paramBuilder, $autoDescs);
+                $this->processApi($api, $paramBuilder, $descriptionFetcher, $autoDescs);
             } catch (Throwable $e) {
                 $this->error('Api #'.$api->id.' gagal disinkron: '.$e->getMessage());
 
@@ -68,7 +69,7 @@ class CronSyncServicesCommand extends Command
         return self::SUCCESS;
     }
 
-    private function processApi(ApiProvider $api, ProviderParamBuilder $paramBuilder, $autoDescs): void
+    private function processApi(ApiProvider $api, ProviderParamBuilder $paramBuilder, ProviderDescriptionFetcher $descriptionFetcher, $autoDescs): void
     {
         $apiService = ApiService::query()->where('api_id', $api->id)->first();
 
@@ -113,6 +114,8 @@ class CronSyncServicesCommand extends Command
             return;
         }
 
+        $descriptionMap = $descriptionFetcher->resolveDescriptionsFromApi($apiService, $dataServiceRaw);
+
         $dataService = $this->groupByKey($dataServiceRaw, (string) $apiService->service_id_key);
         $existingServiceIds = array_keys($dataService);
 
@@ -120,7 +123,7 @@ class CronSyncServicesCommand extends Command
 
         foreach ($dataService as $key => $value) {
             try {
-                $this->processService($api, $apiService, $key, $value, $autoDescs, $now);
+                $this->processService($api, $apiService, $key, $value, $autoDescs, $now, $descriptionMap);
             } catch (Throwable $e) {
                 $this->error('Service api #'.$api->id.' kunci '.$key.' gagal disinkron: '.$e->getMessage());
 
@@ -155,7 +158,7 @@ class CronSyncServicesCommand extends Command
     /**
      * @param  array<int|string, array<string, mixed>>  $value  item-item provider untuk satu kunci layanan
      */
-    private function processService(ApiProvider $api, ApiService $apiService, mixed $key, array $value, $autoDescs, string $now): void
+    private function processService(ApiProvider $api, ApiService $apiService, mixed $key, array $value, $autoDescs, string $now, array $descriptionMap): void
     {
         $service = Service::query()
             ->where('api_id', $api->id)
@@ -197,6 +200,13 @@ class CronSyncServicesCommand extends Command
 
         // Deviasi terdokumentasi dari bug CI ($value[...] bukan $value[0][...]).
         $desc = $item[$apiService->description_key] ?? '';
+
+        $descriptionKey = is_scalar($key) ? trim((string) $key) : '';
+        $resolved = $descriptionKey !== '' ? ($descriptionMap[$descriptionKey] ?? null) : null;
+
+        if (is_string($resolved) && trim($resolved) !== '' && trim($resolved) !== '-') {
+            $desc = $resolved;
+        }
 
         foreach ($autoDescs as $change) {
             $keyword = (string) $change->name;

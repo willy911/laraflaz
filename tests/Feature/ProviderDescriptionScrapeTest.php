@@ -254,6 +254,183 @@ class ProviderDescriptionScrapeTest extends TestCase
         });
     }
 
+    public function test_resolve_descriptions_from_api_normalizes_raw_and_filters_only_ids(): void
+    {
+        $config = new ApiService([
+            'api_id' => 987659,
+            'end_point' => 'https://zz-helper.example.test/api/v2',
+            'service_id_key' => 'id',
+            'description_key' => 'description',
+        ]);
+
+        $services = [
+            ['id' => '501', 'description' => 'A<br>B'],
+            ['id' => 502, 'description' => ''],
+            ['id' => '503', 'description' => '-'],
+        ];
+
+        Http::fake(function ($request) {
+            if ($request->url() === 'https://zz-helper.example.test/services/get-service-description/502') {
+                return Http::response(['description' => 'Dua'], 200);
+            }
+
+            if ($request->url() === 'https://zz-helper.example.test/services/get-service-description/503') {
+                return Http::response(['description' => 'Tiga'], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $resolved = $this->fetcher()->resolveDescriptionsFromApi($config, $services, ['502']);
+
+        $this->assertSame(['502' => 'Dua'], $resolved);
+        Http::assertSentCount(1);
+        Http::assertNotSent(function ($request): bool {
+            return str_contains($request->url(), '/services/get-service-description/501')
+                || str_contains($request->url(), '/services/get-service-description/503');
+        });
+    }
+
+    public function test_resolve_descriptions_from_api_fills_dash_and_fills_missing_without_filter(): void
+    {
+        $config = new ApiService([
+            'api_id' => 987660,
+            'end_point' => 'https://zz-helper2.example.test/api/v2',
+            'service_id_key' => 'id',
+            'description_key' => 'description',
+        ]);
+
+        $services = [
+            ['id' => '601', 'description' => 'Halo <b>601</b>'],
+            ['id' => '602', 'description' => ' - '],
+            ['id' => '603', 'description' => null],
+        ];
+
+        Http::fake(function ($request) {
+            if ($request->url() === 'https://zz-helper2.example.test/services/get-service-description/602') {
+                return Http::response(['description' => 'Fallback 602'], 200);
+            }
+
+            if ($request->url() === 'https://zz-helper2.example.test/services/get-service-description/603') {
+                return Http::response(['description' => 'Fallback 603'], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $resolved = $this->fetcher()->resolveDescriptionsFromApi($config, $services);
+
+        $this->assertSame([
+            '601' => 'Halo 601',
+            '602' => 'Fallback 602',
+            '603' => 'Fallback 603',
+        ], $resolved);
+        Http::assertSentCount(2);
+        Http::assertNotSent(function ($request): bool {
+            return str_contains($request->url(), '/services/get-service-description/601');
+        });
+    }
+
+    public function test_extract_raw_descriptions_handles_dash_description_key_and_only_ids(): void
+    {
+        $services = [
+            ['id' => '701', 'description' => 'Desc 701'],
+            ['id' => '702', 'description' => 'Desc 702'],
+        ];
+
+        $dashDescription = new ApiService([
+            'service_id_key' => 'id',
+            'description_key' => '-',
+        ]);
+
+        $this->assertSame(
+            ['701' => null, '702' => null],
+            ProviderDescriptionFetcher::extractRawDescriptions($dashDescription, $services)
+        );
+        $this->assertSame(
+            ['701' => null],
+            ProviderDescriptionFetcher::extractRawDescriptions($dashDescription, $services, ['701'])
+        );
+
+        $dashId = new ApiService([
+            'service_id_key' => '-',
+            'description_key' => 'description',
+        ]);
+
+        $this->assertSame(
+            [],
+            ProviderDescriptionFetcher::extractRawDescriptions($dashId, $services)
+        );
+    }
+
+    public function test_apply_resolved_descriptions_updates_matching_mapped_items_and_counts(): void
+    {
+        $mapped = [
+            ['service_id' => '801', 'description' => '-'],
+            ['service_id' => '802', 'description' => 'Tetap'],
+            ['service_id' => '803', 'description' => null],
+        ];
+
+        $filled = $this->fetcher()->applyResolvedDescriptions($mapped, [
+            '801' => 'Satu',
+            '803' => 'Tiga',
+        ]);
+
+        $this->assertSame(2, $filled);
+        $this->assertSame('Satu', $mapped[0]['description']);
+        $this->assertSame('Tetap', $mapped[1]['description']);
+        $this->assertSame('Tiga', $mapped[2]['description']);
+    }
+
+    public function test_bulk_scrape_fills_more_than_max_requests_missing_ids(): void
+    {
+        $this->setScrapeConfig([
+            '987661' => [
+                'enabled' => true,
+                'url' => 'https://zz-bulk.example.test/services',
+                'mode' => 'json',
+                'data_key' => 'SERVICES_DATA',
+            ],
+        ]);
+
+        $scrapeItems = [];
+        $services = [];
+
+        for ($id = 1; $id <= 305; $id++) {
+            $scrapeItems[] = ['id' => (string) $id, 'description' => 'Bulk '.$id];
+            $services[] = ['id' => (string) $id, 'description' => null];
+        }
+
+        $body = '<script>window.SERVICES_DATA = '.json_encode($scrapeItems).';</script>';
+
+        Http::fake([
+            'https://zz-bulk.example.test/services' => Http::response($body, 200, ['Content-Type' => 'text/html']),
+        ]);
+
+        $config = new ApiService([
+            'api_id' => 987661,
+            'end_point' => 'https://zz-bulk.example.test/api/v2',
+            'service_id_key' => 'id',
+            'description_key' => 'description',
+        ]);
+
+        $resolved = $this->fetcher()->resolveDescriptionsFromApi($config, $services);
+
+        $this->assertCount(305, $resolved);
+        $this->assertSame('Bulk 1', $resolved['1']);
+        $this->assertSame('Bulk 300', $resolved['300']);
+        $this->assertSame('Bulk 305', $resolved['305']);
+
+        Http::assertSentCount(1);
+        Http::assertSent(function ($request): bool {
+            return $request->url() === 'https://zz-bulk.example.test/services'
+                && $request->method() === 'GET';
+        });
+        Http::assertNotSent(function ($request): bool {
+            return str_contains($request->url(), '/services/get-service-description/');
+        });
+    }
+
     private function fetcher(): ProviderDescriptionFetcher
     {
         return app(ProviderDescriptionFetcher::class);

@@ -34,9 +34,7 @@ class ServiceFetchController extends Controller
 {
     private const OWNER_ERROR = 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.';
 
-    public function __construct(private readonly ProviderServiceFetchService $fetch)
-    {
-    }
+    public function __construct(private readonly ProviderServiceFetchService $fetch) {}
 
     // ------------------------------------------------------------------
     // Halaman Inertia (GET)
@@ -152,7 +150,7 @@ class ServiceFetchController extends Controller
             }
 
             $provider = $this->fetch->provider((int) $data['api_id']);
-            $mapped = $this->fetch->fetchMapped($provider, $this->pricingInput($request), $withCategory);
+            $mapped = $this->fetch->fetchMapped($provider, $this->pricingInput($request), $withCategory, $ids);
             $selected = $this->filterByServiceIds($mapped, $ids);
 
             $categoryResolver = $withCategory
@@ -259,7 +257,7 @@ class ServiceFetchController extends Controller
             }
 
             $provider = $this->fetch->provider((int) $data['api_id']);
-            $mapped = $this->fetch->fetchMapped($provider, $this->pricingInput($request), false);
+            $mapped = $this->fetch->fetchMapped($provider, $this->pricingInput($request), false, $ids);
             $selected = $this->filterByServiceIds($mapped, $ids);
             $categoryId = (int) $data['service_category_id'];
 
@@ -724,4 +722,3 @@ class ServiceFetchController extends Controller
             ->all();
     }
 }
-

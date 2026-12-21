@@ -113,15 +113,21 @@ class ProviderServiceFetchService
      * Ambil layanan provider lalu kembalikan item hasil mapping (harga jual).
      *
      * @param  array<string, mixed>  $pricingInput
+     * @param  array<int, mixed>|null  $onlyIds  batasi resolusi deskripsi ke id tertentu (null = semua)
      * @return list<array<string, mixed>>
      */
-    public function fetchMapped(ApiProvider $provider, array $pricingInput = [], bool $requireCategory = false): array
-    {
+    public function fetchMapped(
+        ApiProvider $provider,
+        array $pricingInput = [],
+        bool $requireCategory = false,
+        ?array $onlyIds = null,
+    ): array {
         $pricing = $this->resolvePricing($provider, $pricingInput);
         [$config, $items] = $this->fetchItems($provider, $requireCategory);
 
         $mapped = $this->mapItems($config, $items, $pricing);
-        $this->descriptionFetcher->fillMissingDescriptions($config, $mapped);
+        $descriptions = $this->descriptionFetcher->resolveDescriptionsFromApi($config, $items, $onlyIds);
+        $this->descriptionFetcher->applyResolvedDescriptions($mapped, $descriptions);
 
         return $mapped;
     }
