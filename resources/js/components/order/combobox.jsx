@@ -1,9 +1,9 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from 'cmdk';
 import { Check, ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.jsx';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../ui/command.jsx';
 
 /**
  * Normalisasi teks untuk pencarian: huruf kecil + buang diakritik.
@@ -66,6 +66,34 @@ export default function Combobox({
 }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
+    const contentRef = useRef(null);
+
+    // Saat popover berada di dalam Radix Dialog, react-remove-scroll memasang
+    // listener di document yang memblokir wheel/touchmove. Hentikan propagasi
+    // di elemen popover agar scroll native CommandList tetap berjalan.
+    useEffect(() => {
+        if (!open) {
+            return undefined;
+        }
+
+        const element = contentRef.current;
+
+        if (!element) {
+            return undefined;
+        }
+
+        const stopPropagation = (event) => {
+            event.stopPropagation();
+        };
+
+        element.addEventListener('wheel', stopPropagation, { passive: true });
+        element.addEventListener('touchmove', stopPropagation, { passive: true });
+
+        return () => {
+            element.removeEventListener('wheel', stopPropagation);
+            element.removeEventListener('touchmove', stopPropagation);
+        };
+    }, [open]);
 
     const selectedOption = options.find((option) => String(option.value) === String(value ?? ''));
     const waitingForQuery = requireQuery && query.trim() === '';
@@ -108,21 +136,25 @@ export default function Combobox({
             </PopoverPrimitive.Trigger>
             <PopoverPrimitive.Portal>
                 <PopoverPrimitive.Content
+                    ref={contentRef}
                     align="start"
                     sideOffset={4}
-                    className="z-50 w-[var(--radix-popover-trigger-width)] rounded-lg border bg-popover p-0 text-popover-foreground shadow-lg outline-none"
+                    collisionPadding={8}
+                    onWheel={(event) => event.stopPropagation()}
+                    onTouchMove={(event) => event.stopPropagation()}
+                    className="pointer-events-auto z-[60] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden rounded-lg border bg-popover p-0 text-popover-foreground shadow-lg outline-none"
                 >
                     <Command
                         filter={strictFilter ? containsAllTokens : undefined}
-                        className="flex w-full flex-col overflow-hidden"
+                        className="flex h-auto min-h-0 w-full flex-col overflow-hidden [&_[data-slot=command-input-wrapper]]:shrink-0"
                     >
                         <CommandInput
                             value={query}
                             onValueChange={setQuery}
                             placeholder={searchPlaceholder}
-                            className="w-full border-b border-border bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
+                            className="h-9 w-full bg-transparent px-0 py-0 text-sm outline-none placeholder:text-muted-foreground"
                         />
-                        <CommandList className="max-h-[300px] overflow-x-hidden overflow-y-auto">
+                        <CommandList className="min-h-0 max-h-[300px] overflow-x-hidden overflow-y-auto overscroll-contain">
                             {waitingForQuery ? (
                                 <div className="px-3 py-6 text-center text-sm text-muted-foreground">
                                     {queryHint}
@@ -148,7 +180,7 @@ export default function Combobox({
                                                 <CommandItem
                                                     key={String(option.value)}
                                                     value={itemValue}
-                                                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                                                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
                                                     onSelect={() => {
                                                         onChange(option.value);
                                                         setOpen(false);
@@ -159,7 +191,7 @@ export default function Combobox({
                                                     <Check
                                                         className={cn(
                                                             'ml-auto size-4 shrink-0',
-                                                            isSelected ? 'opacity-100' : 'opacity-0',
+                                                            isSelected ? 'text-foreground opacity-100' : 'opacity-0',
                                                         )}
                                                     />
                                                 </CommandItem>
