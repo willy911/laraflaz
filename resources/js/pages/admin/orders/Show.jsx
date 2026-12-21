@@ -33,7 +33,7 @@ const STATUS_BADGE_VARIANTS = {
     'In progress': 'blue',
     Success: 'green',
     Error: 'red',
-    Partial: 'outline',
+    Partial: 'secondary',
 };
 
 function StatusBadge({ status }) {

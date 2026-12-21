@@ -59,6 +59,37 @@ function serviceOptionLabel(service) {
     return `#${service.id} - ${service.name} - ${formatRupiah(service.price)}`;
 }
 
+function servicePriceValue(service) {
+    const raw = service?.price;
+
+    if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) {
+        return Number.POSITIVE_INFINITY;
+    }
+
+    const price = Number(raw);
+
+    return Number.isFinite(price) ? price : Number.POSITIVE_INFINITY;
+}
+
+function sortServicesByPrice(services) {
+    return [...services].sort((a, b) => {
+        const priceA = servicePriceValue(a);
+        const priceB = servicePriceValue(b);
+
+        if (priceA !== priceB) {
+            return priceA < priceB ? -1 : 1;
+        }
+
+        const nameDiff = String(a?.name ?? '').localeCompare(String(b?.name ?? ''));
+
+        if (nameDiff !== 0) {
+            return nameDiff;
+        }
+
+        return String(a?.id ?? '').localeCompare(String(b?.id ?? ''), undefined, { numeric: true });
+    });
+}
+
 function formatNumber(value) {
     const amount = Number(value);
 
@@ -480,6 +511,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
     const favoriteServices = services.filter((service) => Boolean(service.is_favorite));
     const hasNoFavorites = favoriteServices.length === 0;
     const baseServices = favoritesOnly ? favoriteServices : services;
+    const sortedServices = sortServicesByPrice(baseServices);
 
     const categories = [...new Set(baseServices.map((service) => service.category_name).filter(Boolean))];
 
@@ -500,7 +532,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
           ]
         : categories;
 
-    const visibleServices = baseServices.filter((service) => {
+    const visibleServices = sortedServices.filter((service) => {
         const matchCategory = !categoryName || service.category_name === categoryName;
         const matchPlatform =
             !platformKeyword || String(service.category_name ?? '').toLowerCase().includes(platformKeyword);
@@ -510,7 +542,7 @@ export default function OrderSingle({ services = [], initialServiceId = null }) 
 
     const categoryOptions = platformCategories.map((category) => ({ value: category, label: category }));
 
-    const searchServiceOptions = baseServices.map((service) => ({
+    const searchServiceOptions = sortedServices.map((service) => ({
         value: String(service.id),
         label: serviceOptionLabel(service),
     }));

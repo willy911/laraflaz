@@ -70,7 +70,7 @@ const STATUS_BUTTON_VARIANTS = {
     'In progress': 'info',
     Success: 'success',
     Error: 'destructive',
-    Partial: 'outline',
+    Partial: 'secondary',
 };
 
 function statusButtonVariant(status) {

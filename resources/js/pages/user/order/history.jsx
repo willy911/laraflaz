@@ -58,7 +58,7 @@ const STATUS_META = {
     processing: { label: 'Processing', variant: 'blue', icon: Loader2, progress: true },
     in_progress: { label: 'In Progress', variant: 'blue', icon: Loader2, progress: true },
     success: { label: 'Success', variant: 'green', icon: CheckCircle2 },
-    partial: { label: 'Partial', variant: 'red', icon: XCircle },
+    partial: { label: 'Partial', variant: 'secondary', icon: XCircle },
     error: { label: 'Error', variant: 'red', icon: XCircle },
     canceled: { label: 'Canceled', variant: 'red', icon: XCircle },
 };
