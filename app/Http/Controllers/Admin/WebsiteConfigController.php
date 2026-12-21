@@ -23,17 +23,18 @@ use Throwable;
  *
  * Port CI admin/Website_config: method lama profile, landing_page,
  * social_media_contact, information_page, smtp, tags, register, recaptcha,
- * tripay, paydisini, waysender, others, qrisneo, cdn digabung menjadi satu
+ * tripay, flazpay, waysender, others, qrisneo, cdn digabung menjadi satu
  * halaman dengan menu 14 seksi (lihat resources/js/pages/admin/settings/index.jsx).
  * Pemetaan seksi -> key mengikuti method CI tersebut; key §4 inventory
  * yang tidak punya method CI khusus ditempatkan di seksi yang masuk akal:
  *  - color_theme & footer_website -> profile (hidden)
- *  - paydisini_api_key -> paydisini (hidden)
  *  - cekmutasi_token & borneo_gateway_token -> others (hidden)
- * Seluruh 74 key §4 terpetakan tepat satu kali, ditambah 3 key Cloudflare
- * Turnstile di seksi recaptcha, 6 key CDN, serta key operasional
+ * Key legacy gateway lama yang sudah tidak dipakai (lihat
+ * IGNORED_LEGACY_KEYS) tidak lagi dikelola maupun ditampilkan.
+ * Seluruh 73 key §4 aktif terpetakan tepat satu kali, ditambah 3 key
+ * Cloudflare Turnstile di seksi recaptcha, 6 key CDN, serta key operasional
  * last_orders_marquee_show dan gopay_callback_secret di seksi others
- * (total 85 key kanonis).
+ * (total 84 key kanonis).
  *
  * Masking secret: daftar SECRET_KEYS tidak pernah dikirim nilainya ke
  * browser. Props hanya berisi '••••••••' bila terisi + filled=true.
@@ -66,7 +67,6 @@ class WebsiteConfigController extends Controller
         'smtp_password',
         'tripay_private_key',
         'tripay_api_key',
-        'paydisini_api_key',
         'flazpay_client_secret',
         'flazpay_client_id',
         'recaptcha_secret_key',
@@ -76,6 +76,17 @@ class WebsiteConfigController extends Controller
         'gopay_callback_secret',
         'waysender_api_key',
         'cdn_secret_access_key',
+    ];
+
+    /**
+     * Key legacy gateway lama yang masih mungkin tersisa di tabel
+     * website_config. Tidak dikelola, tidak ditampilkan, dan tidak boleh
+     * ditulis lewat seksi mana pun (termasuk `others`).
+     *
+     * @var list<string>
+     */
+    private const IGNORED_LEGACY_KEYS = [
+        'paydisini_api_key',
     ];
 
     /**
@@ -164,9 +175,8 @@ class WebsiteConfigController extends Controller
         'tripay' => [
             'tripay_api_key', 'tripay_merchant_code', 'tripay_private_key',
         ],
-        'paydisini' => [
-            'paydisini_api_key', 'flazpay_client_id', 'flazpay_merchant_id',
-            'flazpay_client_secret',
+        'flazpay' => [
+            'flazpay_client_id', 'flazpay_merchant_id', 'flazpay_client_secret',
         ],
         'waysender' => [
             'waysender_api_key', 'waysender_endpoint', 'waysender_sender',
@@ -390,26 +400,20 @@ class WebsiteConfigController extends Controller
             'placeholder' => 'Tripay PRIVATE KEY',
         ],
 
-        // Paydisini
-        'paydisini_api_key' => [
-            'label' => 'Paydisini API Key',
-            'type' => 'password',
-            'placeholder' => 'Paydisini API Key',
-            'hidden' => true,
-        ],
+        // FlazPay
         'flazpay_client_id' => [
-            'label' => 'Flazpay Client Id',
+            'label' => 'FlazPay Client Id',
             'type' => 'password',
-            'placeholder' => 'Flazpay Client Id',
+            'placeholder' => 'FlazPay Client Id',
         ],
         'flazpay_merchant_id' => [
-            'label' => 'Flazpay Merchant Id',
-            'placeholder' => 'Flazpay Merchant Id',
+            'label' => 'FlazPay Merchant Id',
+            'placeholder' => 'FlazPay Merchant Id',
         ],
         'flazpay_client_secret' => [
-            'label' => 'Flazpay Client Secret',
+            'label' => 'FlazPay Client Secret',
             'type' => 'password',
-            'placeholder' => 'Flazpay Client Secret',
+            'placeholder' => 'FlazPay Client Secret',
         ],
 
         // Waysender
@@ -584,7 +588,11 @@ class WebsiteConfigController extends Controller
         // Key yang ada di tabel tetapi tidak ada di daftar §4 (mis. key
         // operasional baru) tetap ditampilkan di tab others agar tidak
         // hilang dari halaman, dengan masking yang sama bila sensitif.
-        $extraKeys = array_values(array_diff(array_keys($rows->all()), array_keys($known)));
+        $extraKeys = array_values(array_diff(
+            array_keys($rows->all()),
+            array_keys($known),
+            self::IGNORED_LEGACY_KEYS
+        ));
         sort($extraKeys);
         foreach ($extraKeys as $key) {
             $tabs['others'][] = $this->item($key, $rows->get($key), true, true);
@@ -966,6 +974,10 @@ class WebsiteConfigController extends Controller
 
             foreach (DB::table('website_config')->pluck('name') as $name) {
                 $name = (string) $name;
+
+                if (in_array($name, self::IGNORED_LEGACY_KEYS, true)) {
+                    continue;
+                }
 
                 if (! isset($canonical[$name])) {
                     $allowed[$name] = true;

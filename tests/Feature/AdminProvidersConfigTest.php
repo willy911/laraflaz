@@ -39,7 +39,6 @@ class AdminProvidersConfigTest extends TestCase
         'smtp_password',
         'tripay_private_key',
         'tripay_api_key',
-        'paydisini_api_key',
         'flazpay_client_secret',
         'flazpay_client_id',
         'recaptcha_secret_key',

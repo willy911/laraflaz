@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Callback\ManiController;
-use App\Http\Controllers\Callback\PaydisiniCreateController;
+use App\Http\Controllers\Callback\FlazpayCreateController;
 use App\Models\OrderList;
 use App\Models\User;
 use App\Services\Cron\ProviderParamBuilder;
@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Feature test PaydisiniCreateController + ManiController.
+ * Feature test FlazpayCreateController + ManiController.
  *
  * Diisolasi ke clone DB tulis `fp_test_dev`: test ini SKIP bila env proses
  * DB_DATABASE bukan fp_test_dev, dan MENGASSERT nama database terpilih
@@ -26,12 +26,12 @@ use Tests\TestCase;
  * keluar di-fake deterministik via Http::fake(); jalur yang memang tidak
  * memanggil HTTP dibuktikan dengan Http::assertNothingSent.
  *
- * Data disposable: user berusername `zz_paymani_*`, deposit Pending,
- * order_list, dan satu deposit_method test 'ZZ Paymani Test' —
+ * Data disposable: user berusername `zz_flazmani_*`, deposit Pending,
+ * order_list, dan satu deposit_method test 'ZZ Flazmani Test' —
  * semuanya dihapus pada cleanup (setUp membersihkan sisa run
  * sebelumnya, tearDown membersihkan run ini).
  */
-class PaydisiniCreateManiTest extends TestCase
+class FlazpayCreateManiTest extends TestCase
 {
     private const DUP_API_ID = 990012;
 
@@ -44,7 +44,7 @@ class PaydisiniCreateManiTest extends TestCase
         parent::setUp();
 
         if (env('DB_DATABASE') !== 'fp_test_dev') {
-            $this->markTestSkipped('PaydisiniCreateManiTest requires process env DB_DATABASE=fp_test_dev.');
+            $this->markTestSkipped('FlazpayCreateManiTest requires process env DB_DATABASE=fp_test_dev.');
         }
 
         // Guard keras sebelum query/tulis apa pun: database terpilih
@@ -53,19 +53,19 @@ class PaydisiniCreateManiTest extends TestCase
 
         if (! Schema::hasTable('deposit') || ! Schema::hasTable('user')
             || ! Schema::hasTable('deposit_method') || ! Schema::hasTable('order_list')) {
-            $this->markTestSkipped('PaydisiniCreateManiTest requires deposit/user/deposit_method/order_list tables in fp_test_dev.');
+            $this->markTestSkipped('FlazpayCreateManiTest requires deposit/user/deposit_method/order_list tables in fp_test_dev.');
         }
 
         $this->cleanupDisposableData();
 
         $this->testMethodId = (int) DB::table('deposit_method')->insertGetId([
-            'name' => 'ZZ Paymani Test',
+            'name' => 'ZZ Flazmani Test',
             'type' => 'auto',
             'category' => 'other',
             'rate' => 1,
             'description' => '-',
             'min_deposit' => 1000,
-            'payment_gateway' => 'paydisini',
+            'payment_gateway' => 'flazpay',
             'payment_gateway_code' => 'ZZTEST',
             'status' => 1,
             'image' => null,
@@ -92,12 +92,12 @@ class PaydisiniCreateManiTest extends TestCase
     {
         Http::fake();
 
-        $userId = $this->makeUser('zz_paymani_a');
+        $userId = $this->makeUser('zz_flazmani_a');
         $reference = $this->uniqueReference('owned');
         $depositId = $this->makeDeposit($userId, $reference);
 
-        $response = $this->paydisiniController()->create(
-            $this->requestAsUser('/paydisini/create', ['deposit_id' => $depositId], $userId)
+        $response = $this->flazpayController()->create(
+            $this->requestAsUser('/flazpay/create', ['deposit_id' => $depositId], $userId)
         );
 
         $body = json_decode((string) $response->getContent(), true);
@@ -119,7 +119,7 @@ class PaydisiniCreateManiTest extends TestCase
     }
 
     // ------------------------------------------------------------------
-    // (a2) create() baru (method+amount) memanggil gateway paydisini
+    // (a2) create() baru (method+amount) memanggil gateway flazpay
     //      lewat DepositCreationService lalu membuat deposit Pending
     //      dengan reference dari respons gateway.
     // ------------------------------------------------------------------
@@ -135,10 +135,10 @@ class PaydisiniCreateManiTest extends TestCase
             ], 200);
         });
 
-        $userId = $this->makeUser('zz_paymani_new');
+        $userId = $this->makeUser('zz_flazmani_new');
 
-        $response = $this->paydisiniController()->create(
-            $this->requestAsUser('/paydisini/create', [
+        $response = $this->flazpayController()->create(
+            $this->requestAsUser('/flazpay/create', [
                 'method_id' => $this->testMethodId,
                 'amount' => 5000,
             ], $userId)
@@ -157,7 +157,7 @@ class PaydisiniCreateManiTest extends TestCase
 
         $this->assertNotNull($deposit);
         $this->assertSame('Pending', $deposit->status);
-        $this->assertSame('paydisini', $deposit->payment_gateway);
+        $this->assertSame('flazpay', $deposit->payment_gateway);
         $this->assertSame($uniqueCode, $deposit->reference);
 
         $decoded = json_decode((string) $deposit->payment_gateway_response, true);
@@ -177,12 +177,12 @@ class PaydisiniCreateManiTest extends TestCase
     {
         Http::fake();
 
-        $ownerId = $this->makeUser('zz_paymani_owner');
-        $otherId = $this->makeUser('zz_paymani_other');
+        $ownerId = $this->makeUser('zz_flazmani_owner');
+        $otherId = $this->makeUser('zz_flazmani_other');
         $depositId = $this->makeDeposit($ownerId, $this->uniqueReference('other'));
 
-        $response = $this->paydisiniController()->create(
-            $this->requestAsUser('/paydisini/create', ['deposit_id' => $depositId], $otherId)
+        $response = $this->flazpayController()->create(
+            $this->requestAsUser('/flazpay/create', ['deposit_id' => $depositId], $otherId)
         );
 
         $body = json_decode((string) $response->getContent(), true);
@@ -208,7 +208,7 @@ class PaydisiniCreateManiTest extends TestCase
     {
         Http::fake();
 
-        $userId = $this->makeUser('zz_paymani_mani');
+        $userId = $this->makeUser('zz_flazmani_mani');
         $orderId = $this->makeOrder($userId, 'Processing');
 
         $response = $this->maniController()->status(
@@ -274,8 +274,8 @@ class PaydisiniCreateManiTest extends TestCase
             ], 200);
         });
 
-        $userId = $this->makeUser('zz_paymani_poll');
-        $apiOrderId = 'zz-paymani-poll-'.bin2hex(random_bytes(6));
+        $userId = $this->makeUser('zz_flazmani_poll');
+        $apiOrderId = 'zz-flazmani-poll-'.bin2hex(random_bytes(6));
         $orderId = $this->makeOrder($userId, 'Processing', (int) $config->api_id, $apiOrderId);
 
         $response = $this->maniController()->status(
@@ -318,8 +318,8 @@ class PaydisiniCreateManiTest extends TestCase
             ], 200);
         });
 
-        $userId = $this->makeUser('zz_paymani_dup');
-        $sharedApiOrderId = 'zz-paymani-dup-'.bin2hex(random_bytes(6));
+        $userId = $this->makeUser('zz_flazmani_dup');
+        $sharedApiOrderId = 'zz-flazmani-dup-'.bin2hex(random_bytes(6));
         $orderA = $this->makeOrder($userId, 'Pending', self::DUP_API_ID, $sharedApiOrderId);
         $orderB = $this->makeOrder($userId, 'Pending', self::DUP_API_ID, $sharedApiOrderId);
 
@@ -362,8 +362,8 @@ class PaydisiniCreateManiTest extends TestCase
 
         Http::fake();
 
-        $userId = $this->makeUser('zz_paymani_deadline');
-        $apiOrderId = 'zz-paymani-deadline-'.bin2hex(random_bytes(6));
+        $userId = $this->makeUser('zz_flazmani_deadline');
+        $apiOrderId = 'zz-flazmani-deadline-'.bin2hex(random_bytes(6));
         $orderId = $this->makeOrder($userId, 'Processing', (int) $config->api_id, $apiOrderId);
         $order = OrderList::query()->whereKey($orderId)->first();
         $this->assertNotNull($order);
@@ -385,7 +385,7 @@ class PaydisiniCreateManiTest extends TestCase
     // ------------------------------------------------------------------
     // (d) Grep mandiri: tidak ada referensi gate panggilan eksternal;
     //     jalur HTTP tetap hanya di pollProvider() ManiController dan
-    //     DepositCreationService (bukan di PaydisiniCreateController).
+    //     DepositCreationService (bukan di FlazpayCreateController).
     // ------------------------------------------------------------------
 
     public function test_no_calls_gate_references_remain_and_http_stays_in_provider_paths(): void
@@ -394,19 +394,19 @@ class PaydisiniCreateManiTest extends TestCase
         $paymentGate = 'payment'.'_calls_enabled';
 
         $maniPath = __DIR__.'/../../app/Http/Controllers/Callback/ManiController.php';
-        $paydisiniPath = __DIR__.'/../../app/Http/Controllers/Callback/PaydisiniCreateController.php';
+        $flazpayPath = __DIR__.'/../../app/Http/Controllers/Callback/FlazpayCreateController.php';
         $servicePath = __DIR__.'/../../app/Services/Deposit/DepositCreationService.php';
 
         $maniSource = file_get_contents($maniPath);
         $this->assertNotFalse($maniSource, "Tidak dapat membaca {$maniPath}");
-        $paydisiniSource = file_get_contents($paydisiniPath);
-        $this->assertNotFalse($paydisiniSource, "Tidak dapat membaca {$paydisiniPath}");
+        $flazpaySource = file_get_contents($flazpayPath);
+        $this->assertNotFalse($flazpaySource, "Tidak dapat membaca {$flazpayPath}");
         $serviceSource = file_get_contents($servicePath);
         $this->assertNotFalse($serviceSource, "Tidak dapat membaca {$servicePath}");
 
         foreach ([
             'ManiController' => $maniSource,
-            'PaydisiniCreateController' => $paydisiniSource,
+            'FlazpayCreateController' => $flazpaySource,
             'DepositCreationService' => $serviceSource,
         ] as $label => $source) {
             $this->assertStringNotContainsString($providerGate, $source, "{$label} tidak boleh lagi mereferensikan {$providerGate}.");
@@ -432,15 +432,15 @@ class PaydisiniCreateManiTest extends TestCase
             'Http:: di ManiController harus berada di dalam pollProvider().'
         );
 
-        // PaydisiniCreateController tidak memanggil Http:: sama sekali:
+        // FlazpayCreateController tidak memanggil Http:: sama sekali:
         // seluruh panggilan gateway hidup di DepositCreationService.
-        $paydisiniCode = $this->codeWithoutComments($paydisiniSource);
+        $flazpayCode = $this->codeWithoutComments($flazpaySource);
         $this->assertStringNotContainsString(
             'Http::',
-            $paydisiniCode,
-            'PaydisiniCreateController tidak boleh memanggil Http:: — gateway hanya lewat DepositCreationService.'
+            $flazpayCode,
+            'FlazpayCreateController tidak boleh memanggil Http:: — gateway hanya lewat DepositCreationService.'
         );
-        $this->assertStringContainsString('DepositCreationService', $paydisiniCode);
+        $this->assertStringContainsString('DepositCreationService', $flazpayCode);
 
         $serviceCode = $this->codeWithoutComments($serviceSource);
         $this->assertStringContainsString(
@@ -454,9 +454,9 @@ class PaydisiniCreateManiTest extends TestCase
     // Helpers
     // ------------------------------------------------------------------
 
-    private function paydisiniController(): PaydisiniCreateController
+    private function flazpayController(): FlazpayCreateController
     {
-        return new PaydisiniCreateController(app(DepositCreationService::class));
+        return new FlazpayCreateController(app(DepositCreationService::class));
     }
 
     private function maniController(): ManiController
@@ -480,7 +480,7 @@ class PaydisiniCreateManiTest extends TestCase
 
     private function uniqueReference(string $prefix): string
     {
-        return 'zzpm_'.$prefix.'_'.bin2hex(random_bytes(8));
+        return 'zzfm_'.$prefix.'_'.bin2hex(random_bytes(8));
     }
 
     private function makeUser(string $username): int
@@ -490,7 +490,7 @@ class PaydisiniCreateManiTest extends TestCase
         return (int) DB::table('user')->insertGetId([
             'username' => $username,
             'password' => 'disposable-test-password',
-            'full_name' => 'ZZ Paymani Test',
+            'full_name' => 'ZZ Flazmani Test',
             'email' => $username.'@example.invalid',
             'balance' => 0,
             'level' => 'Member',
@@ -518,7 +518,7 @@ class PaydisiniCreateManiTest extends TestCase
             'amount' => 5000,
             'balance' => 5000,
             'status' => 'Pending',
-            'payment_gateway' => 'paydisini',
+            'payment_gateway' => 'flazpay',
             'reference' => $reference,
             'created_at' => $now,
             'updated_at' => $now,
@@ -531,7 +531,7 @@ class PaydisiniCreateManiTest extends TestCase
 
         return (int) DB::table('order_list')->insertGetId([
             'user_id' => $userId,
-            'target' => 'zz-paymani-target',
+            'target' => 'zz-flazmani-target',
             'quantity' => 100,
             'price' => 1000,
             'profit' => 100,
@@ -542,7 +542,7 @@ class PaydisiniCreateManiTest extends TestCase
             'is_cancel' => 0,
             'total_refund' => 0,
             'api_id' => $apiId,
-            'api_order_id' => $apiOrderId ?? 'zz-paymani-'.bin2hex(random_bytes(6)),
+            'api_order_id' => $apiOrderId ?? 'zz-flazmani-'.bin2hex(random_bytes(6)),
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -636,13 +636,13 @@ class PaydisiniCreateManiTest extends TestCase
     }
 
     /**
-     * Hapus total data disposable (user zz_paymani_*, deposit,
+     * Hapus total data disposable (user zz_flazmani_*, deposit,
      * log_balance_usage, order_list, deposit_method test) dari fp_test_dev.
      */
     private function cleanupDisposableData(): void
     {
         $userIds = DB::table('user')
-            ->where('username', 'like', 'zz_paymani_%')
+            ->where('username', 'like', 'zz_flazmani_%')
             ->pluck('id');
 
         if ($userIds->isNotEmpty()) {
@@ -652,7 +652,7 @@ class PaydisiniCreateManiTest extends TestCase
             DB::table('user')->whereIn('id', $userIds)->delete();
         }
 
-        DB::table('deposit_method')->where('name', 'ZZ Paymani Test')->delete();
+        DB::table('deposit_method')->where('name', 'ZZ Flazmani Test')->delete();
         DB::table('api_request_param')->where('api_id', self::DUP_API_ID)->delete();
         DB::table('api_status')->where('api_id', self::DUP_API_ID)->delete();
     }

@@ -24,7 +24,7 @@ use Throwable;
  *  5. Rate berjenjang deposit_methode_param (pertama..kedua → rate_key),
  *     fallback deposit_method.rate; balance = rate * amount final.
  *  6. Reference dibuat di muka (dipakai juga sebagai unique_code
- *     paydisini / merchant_ref tripay).
+ *     FlazPay Snap / merchant_ref tripay).
  *  7. Gateway dipanggil sesuai payment_gateway metode; metode manual
  *     (payment_gateway kosong) tanpa HTTP.
  *  8. Insert deposit Pending dalam transaksi (timestamps diisi manual).
@@ -34,7 +34,7 @@ use Throwable;
  * PENGAMAN GATEWAY (syarat mutlak):
  *  - Manual (payment_gateway kosong): tanpa HTTP; deposit Pending lokal
  *    dengan payment_gateway_response JSON ['manual' => true, 'reference' => ...].
- *  - paydisini/tripay/qrisneo memanggil gateway sesuai cabang
+ *  - flazpay/tripay/qrisneo memanggil gateway sesuai cabang
  *    masing-masing; qrisdana melempar CODE A400 (Qriss::convert bergantung
  *    generator QR phpqrcode + URL generator QR eksternal — tidak diporting,
  *    sesuai izin brief untuk cabang rumit); gateway tak dikenal / gagal HTTP
@@ -142,10 +142,11 @@ class DepositCreationService
         $balance = $rate * $amount;
         // END SET GET BALANCE //
 
-        $gatewayRaw = $method->payment_gateway;
-        $gateway = ($gatewayRaw === null || trim((string) $gatewayRaw) === '')
-            ? null
-            : trim((string) $gatewayRaw);
+        // Nama gateway dinormalisasi (alias legacy DB -> 'flazpay').
+        $gateway = DepositMethod::normalizeGateway(
+            $method->payment_gateway === null ? null : (string) $method->payment_gateway
+        );
+        $gateway = ($gateway === null || $gateway === '') ? null : $gateway;
 
         // 6. REFERENCE (pra-assign unik, <= 120 char) //
         $reference = $this->makeReference($gateway);
@@ -165,8 +166,8 @@ class DepositCreationService
                 'manual' => true,
                 'reference' => $reference,
             ]);
-        } elseif ($gateway === 'paydisini') {
-            [$responseBody, $decoded, $reference] = $this->createViaPaydisini(
+        } elseif ($gateway === 'flazpay') {
+            [$responseBody, $decoded, $reference] = $this->createViaFlazpay(
                 $user,
                 $method,
                 $amount,
@@ -279,14 +280,16 @@ class DepositCreationService
     }
 
     /**
-     * FlazPay Snap (paydisini) setara Deposit::new() CI: form POST dengan
-     * signature md5(client_id.client_secret.merchant_id.unique.service.amount.'new').
+     * FlazPay Snap setara Deposit::new() CI: form POST ke
+     * https://flazpay.id/snap/v1/request/create dengan kredensial
+     * website_config flazpay_* dan signature
+     * md5(client_id.client_secret.merchant_id.unique.service.amount.'new').
      *
      * @return array{0: string, 1: array, 2: string} [body mentah, decoded, reference respons]
      *
      * @throws DepositCreationException CODE A400 bila gagal/non-sukses
      */
-    private function createViaPaydisini(User $user, DepositMethod $method, float $amount, string $reference, ?string $phoneNumber): array
+    private function createViaFlazpay(User $user, DepositMethod $method, float $amount, string $reference, ?string $phoneNumber): array
     {
         $merchantId = $this->websiteConfig('flazpay_merchant_id');
         $clientId = $this->websiteConfig('flazpay_client_id');

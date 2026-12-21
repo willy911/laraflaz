@@ -231,7 +231,7 @@ export default function DepositMethodForm({ data, setData, errors, processing, s
                     >
                         <option value="">Tanpa gateway</option>
                         <option value="tripay">tripay</option>
-                        <option value="paydisini">paydisini</option>
+                        <option value="flazpay">FlazPay</option>
                         <option value="qrisneo">qrisneo</option>
                         <option value="qrisdana">qrisdana</option>
                     </select>

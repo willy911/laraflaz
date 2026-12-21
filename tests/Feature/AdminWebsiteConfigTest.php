@@ -34,7 +34,6 @@ class AdminWebsiteConfigTest extends TestCase
         'smtp_password',
         'tripay_private_key',
         'tripay_api_key',
-        'paydisini_api_key',
         'flazpay_client_secret',
         'flazpay_client_id',
         'recaptcha_secret_key',
@@ -57,7 +56,7 @@ class AdminWebsiteConfigTest extends TestCase
         'register' => 3,
         'recaptcha' => 6,
         'tripay' => 3,
-        'paydisini' => 4,
+        'flazpay' => 3,
         'waysender' => 3,
         'others' => 11,
         'qrisneo' => 2,
@@ -68,7 +67,6 @@ class AdminWebsiteConfigTest extends TestCase
     private const HIDDEN_KEYS = [
         'color_theme',
         'footer_website',
-        'paydisini_api_key',
         'cekmutasi_token',
         'borneo_gateway_token',
     ];
@@ -116,7 +114,9 @@ class AdminWebsiteConfigTest extends TestCase
         'smtp_password',
         'smtp_auth',
         'tripay_api_key',
-        'paydisini_api_key',
+        'flazpay_client_secret',
+        'flazpay_client_id',
+        'flazpay_merchant_id',
         'cekmutasi_token',
         'borneo_gateway_token',
         'cdn_url',
@@ -239,7 +239,7 @@ class AdminWebsiteConfigTest extends TestCase
             }
         }
 
-        $this->assertGreaterThanOrEqual(85, count($flat), '14 seksi harus memuat seluruh 85 key kanonis (74 + 3 Turnstile + 6 CDN + 2 key operasional others).');
+        $this->assertGreaterThanOrEqual(84, count($flat), '14 seksi harus memuat seluruh 84 key kanonis.');
 
         // Key hidden non-CI tetap ada di tabs dengan hidden=true.
         foreach (self::HIDDEN_KEYS as $hiddenKey) {
@@ -424,21 +424,6 @@ class AdminWebsiteConfigTest extends TestCase
             (string) DB::table('website_config')->where('name', 'footer_website')->value('value')
         );
 
-        $paydisini = $this->post('/admin/website-config', [
-            'section' => 'paydisini',
-            'values' => [
-                'paydisini' => [
-                    'paydisini_api_key' => 'zz-paydisini-key-value',
-                ],
-            ],
-        ]);
-        $paydisini->assertRedirect();
-        $paydisini->assertSessionHas('responseSuccess');
-        $this->assertSame(
-            'zz-paydisini-key-value',
-            (string) DB::table('website_config')->where('name', 'paydisini_api_key')->value('value')
-        );
-
         $others = $this->post('/admin/website-config', [
             'section' => 'others',
             'values' => [
@@ -458,6 +443,177 @@ class AdminWebsiteConfigTest extends TestCase
             'zz-borneo-token-value',
             (string) DB::table('website_config')->where('name', 'borneo_gateway_token')->value('value')
         );
+    }
+
+    public function test_flazpay_section_saves_masks_secret_and_ignores_legacy_paydisini_key(): void
+    {
+        // Siapkan row legacy paydisini_api_key (bila sudah ada, snapshot dulu).
+        $legacyRow = DB::table('website_config')
+            ->where('name', 'paydisini_api_key')
+            ->orderBy('id')
+            ->first(['id', 'value']);
+        $legacyExisted = $legacyRow !== null;
+        $legacyOriginal = $legacyRow !== null && $legacyRow->value !== null ? (string) $legacyRow->value : null;
+
+        if ($legacyExisted) {
+            DB::table('website_config')->where('id', $legacyRow->id)->update(['value' => 'zz-legacy-paydisini-key']);
+        } else {
+            DB::table('website_config')->insert([
+                'name' => 'paydisini_api_key',
+                'value' => 'zz-legacy-paydisini-key',
+            ]);
+        }
+
+        try {
+            $response = $this->post('/admin/website-config', [
+                'section' => 'flazpay',
+                'values' => [
+                    'flazpay' => [
+                        'flazpay_client_id' => 'zz-flazpay-client-id',
+                        'flazpay_merchant_id' => 'zz-flazpay-merchant-id',
+                        'flazpay_client_secret' => 'zz-flazpay-client-secret',
+                    ],
+                ],
+            ]);
+
+            $response->assertRedirect();
+            $response->assertSessionHas('responseSuccess');
+
+            $this->assertSame(
+                'zz-flazpay-client-id',
+                (string) DB::table('website_config')->where('name', 'flazpay_client_id')->value('value')
+            );
+            $this->assertSame(
+                'zz-flazpay-merchant-id',
+                (string) DB::table('website_config')->where('name', 'flazpay_merchant_id')->value('value')
+            );
+            $this->assertSame(
+                'zz-flazpay-client-secret',
+                (string) DB::table('website_config')->where('name', 'flazpay_client_secret')->value('value')
+            );
+
+            // Index: seksi flazpay ada, secret ter-mask, dan legacy
+            // paydisini_api_key tidak muncul di tabs maupun props.
+            $request = $this->inertiaRequest('/admin/website-config');
+            $payload = app(WebsiteConfigController::class)->index()->toResponse($request)->getData(true);
+            $props = $payload['props'] ?? [];
+            $serialized = (string) json_encode($props);
+
+            $this->assertFalse(
+                str_contains($serialized, 'zz-flazpay-client-secret'),
+                'Props tidak boleh memuat nilai asli flazpay_client_secret.'
+            );
+            $this->assertFalse(
+                str_contains($serialized, 'zz-flazpay-client-id'),
+                'Props tidak boleh memuat nilai asli flazpay_client_id.'
+            );
+            $this->assertFalse(
+                str_contains($serialized, 'zz-legacy-paydisini-key'),
+                'Props tidak boleh memuat nilai lama paydisini_api_key.'
+            );
+
+            $flat = [];
+            foreach ($props['tabs'] ?? [] as $items) {
+                foreach ((array) $items as $item) {
+                    if (isset($item['name'])) {
+                        $flat[(string) $item['name']] = $item;
+                    }
+                }
+            }
+
+            $this->assertArrayNotHasKey('paydisini_api_key', $flat, 'Key legacy paydisini_api_key tidak boleh tampil di tabs.');
+            foreach (['flazpay_client_id', 'flazpay_merchant_id', 'flazpay_client_secret'] as $key) {
+                $this->assertArrayHasKey($key, $flat, "{$key} harus ada di tabs flazpay.");
+            }
+            foreach (['flazpay_client_id', 'flazpay_client_secret'] as $secretKey) {
+                $this->assertTrue($flat[$secretKey]['secret'] ?? false, "{$secretKey} harus secret=true.");
+                $this->assertTrue($flat[$secretKey]['filled'] ?? false, "{$secretKey} terisi harus filled=true.");
+                $this->assertSame('••••••••', $flat[$secretKey]['value'] ?? null, "{$secretKey} harus di-mask.");
+            }
+            $this->assertSame('zz-flazpay-merchant-id', $flat['flazpay_merchant_id']['value'] ?? null);
+
+            // Secret kosong / placeholder tidak menimpa nilai lama.
+            foreach (['', '••••••••'] as $submittedSecret) {
+                $preserve = $this->post('/admin/website-config', [
+                    'section' => 'flazpay',
+                    'values' => [
+                        'flazpay' => [
+                            'flazpay_merchant_id' => 'zz-flazpay-merchant-id-updated',
+                            'flazpay_client_id' => $submittedSecret,
+                            'flazpay_client_secret' => $submittedSecret,
+                        ],
+                    ],
+                ]);
+                $preserve->assertRedirect();
+                $preserve->assertSessionHas('responseSuccess');
+                $this->assertSame(
+                    'zz-flazpay-merchant-id-updated',
+                    (string) DB::table('website_config')->where('name', 'flazpay_merchant_id')->value('value')
+                );
+                $this->assertSame(
+                    'zz-flazpay-client-id',
+                    (string) DB::table('website_config')->where('name', 'flazpay_client_id')->value('value'),
+                    'Secret kosong/placeholder harus mempertahankan flazpay_client_id.'
+                );
+                $this->assertSame(
+                    'zz-flazpay-client-secret',
+                    (string) DB::table('website_config')->where('name', 'flazpay_client_secret')->value('value'),
+                    'Secret kosong/placeholder harus mempertahankan flazpay_client_secret.'
+                );
+            }
+
+            // Nilai secret baru non-kosong mengganti nilai lama.
+            $replace = $this->post('/admin/website-config', [
+                'section' => 'flazpay',
+                'values' => [
+                    'flazpay' => [
+                        'flazpay_client_secret' => 'zz-flazpay-client-secret-new',
+                    ],
+                ],
+            ]);
+            $replace->assertRedirect();
+            $replace->assertSessionHas('responseSuccess');
+            $this->assertSame(
+                'zz-flazpay-client-secret-new',
+                (string) DB::table('website_config')->where('name', 'flazpay_client_secret')->value('value')
+            );
+
+            // Seksi paydisini sudah tidak ada -> ditolak.
+            $oldSection = $this->post('/admin/website-config', [
+                'section' => 'paydisini',
+                'values' => [
+                    'paydisini' => [
+                        'paydisini_api_key' => 'zz-should-not-save',
+                    ],
+                ],
+            ]);
+            $oldSection->assertRedirect();
+            $this->assertSame('Seksi pengaturan tidak valid.', session('responseError'));
+
+            // Key legacy paydisini_api_key tidak boleh diupdate via others
+            // (IGNORED_LEGACY_KEYS) dan nilai lamanya tidak berubah.
+            $others = $this->post('/admin/website-config', [
+                'section' => 'others',
+                'values' => [
+                    'others' => [
+                        'paydisini_api_key' => 'zz-should-not-save',
+                    ],
+                ],
+            ]);
+            $others->assertRedirect();
+            $this->assertNotSame('', (string) session('responseError'));
+            $this->assertSame(
+                'zz-legacy-paydisini-key',
+                (string) DB::table('website_config')->where('name', 'paydisini_api_key')->value('value'),
+                'paydisini_api_key legacy tidak boleh berubah lewat seksi others.'
+            );
+        } finally {
+            if ($legacyExisted) {
+                DB::table('website_config')->where('id', $legacyRow->id)->update(['value' => $legacyOriginal]);
+            } else {
+                DB::table('website_config')->where('name', 'paydisini_api_key')->delete();
+            }
+        }
     }
 
     public function test_profile_logo_upload_stores_random_name_and_removes_old_file(): void

@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\Service;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -75,6 +76,23 @@ class RouteSmokeTest extends TestCase
         $this->post('/childpanel')->assertNotFound();
         $this->get('/admin/childpanel')->assertNotFound();
         $this->post('/admin/childpanel/1/status')->assertNotFound();
+    }
+
+    public function test_paydisini_routes_are_removed_and_flazpay_routes_exist(): void
+    {
+        // Route Paydisini sudah dihapus seluruhnya (tidak terdaftar).
+        $this->assertFalse(Route::has('paydisini.callback'));
+        $this->assertFalse(Route::has('notif.paydisini'));
+        $this->assertFalse(Route::has('paydisini.create'));
+
+        // Route pengganti FlazPay terdaftar.
+        $this->assertTrue(Route::has('notif.flazpay'));
+        $this->assertTrue(Route::has('flazpay.create'));
+
+        // Endpoint lama mengembalikan 404, bukan redirect auth.
+        $this->post('/paydisini/callback')->assertNotFound();
+        $this->post('/notif/paydisini')->assertNotFound();
+        $this->post('/paydisini/create')->assertNotFound();
     }
 
     public function test_admin_pages_render_after_login(): void

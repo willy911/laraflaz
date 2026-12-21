@@ -336,7 +336,8 @@ class UserJourneyE2ETest extends TestCase
         $this->assertSame((int) $method->id, (int) $deposit->deposit_method_id);
         $this->assertSame('Pending', $deposit->status);
         $this->assertGreaterThanOrEqual((float) $method->min_deposit, (float) $deposit->amount);
-        // Gateway paydisini aktif: reference = unique_code dari respons gateway.
+        // Gateway flazpay aktif: reference = unique_code dari respons gateway.
+        $this->assertSame('flazpay', trim((string) $deposit->payment_gateway));
         $this->assertNotEmpty($this->gatewayUniqueCode);
         $this->assertStringStartsWith('zz-dep-', (string) $deposit->reference);
         $this->assertSame($this->gatewayUniqueCode, (string) $deposit->reference);

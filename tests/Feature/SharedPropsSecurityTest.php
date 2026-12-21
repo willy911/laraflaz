@@ -94,7 +94,6 @@ class SharedPropsSecurityTest extends TestCase
         'tripay_merchant_code',
         'tripay_api_key',
         'tripay_private_key',
-        'paydisini_api_key',
         'waysender_sender',
         'waysender_endpoint',
         'waysender_api_key',

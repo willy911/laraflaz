@@ -11,41 +11,11 @@ use Illuminate\Http\Request;
 use Throwable;
 
 /**
- * Pembuatan transaksi deposit Paydisini — jalur terpisah dari callback.
- *
- * CATATAN KONTRAK CI (dibaca dari sumber, bukan asumsi):
- *  - application/controllers/Paydisini.php::paydisini() di CI ternyata
- *    adalah penerima CALLBACK (POST key/unique_code/status/signature),
- *    bukan pembuatan transaksi. Penerimaan callback itu sudah dialihkan
- *    ke GatewayCallbackController (paydisiniCallback/notifPaydisini) dan
- *    TIDAK diduplikasi di sini.
- *  - Pembuatan transaksi Paydisini di CI hidup di
- *    application/controllers/request/Deposit.php::new() cabang
- *    payment_gateway == 'paydisini' (POST form ke FlazPay Snap:
- *    mid/client_id/client_secret/action=new/unique_code/service/amount/
- *    note/type_fee/phone_number/return_url/signature, signature
- *    md5(client_id.client_secret.merchant_id.unique.service.amount.'new'),
- *    kredensial dari website_config flazpay_*). Respons sukses CI:
- *    JSON {result:true, type:'alert', msg:'Deposit berhasil dibuat!',
- *    redirect_url:<data.redirect_url gateway | base_url deposit/invoice/id>}.
- *    Respons gagal: JSON {result:false, type:'alert'|'form-validation', msg:...}
- *    dengan HTTP 200.
- *
- * Karena itu controller ini mendelegasikan pembuatan deposit ke
- * DepositCreationService (semantiknya membuat deposit), yang memanggil
- * gateway sesuai payment_gateway metode. Controller ini sendiri TIDAK
- * memanggil Http:: sama sekali.
- *
- * Parameter create():
- *  - method_id (alias CI: method) — id deposit_method aktif non-direct.
- *  - amount — nominal deposit (>= min_deposit metode).
- *  - phone_number (nullable) — nomor pengirim, meniru CI.
- *  - deposit_id (opsional) — bila diberikan, deposit Pending yang sudah
- *    ada milik user yang login diteruskan ke DepositCreationService
- *    dengan metode+nominal deposit tersebut (validasi kepemilikan;
- *    gerbang limit-Pending service menolak sebelum HTTP gateway).
+ * Pembuatan deposit via FlazPay Snap (CI request/Deposit::new cabang
+ * FlazPay): user login membuat transaksi baru atau melanjutkan deposit
+ * Pending yang sudah ada.
  */
-class PaydisiniCreateController extends Controller
+class FlazpayCreateController extends Controller
 {
     public function __construct(
         private readonly DepositCreationService $depositCreationService,

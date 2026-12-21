@@ -22,8 +22,6 @@ class EnsureWebsiteNotUnderMaintenance
         'callback/*',
         'notif',
         'notif/*',
-        'paydisini/callback',
-        'passdisini/callback',
         'mani/status',
         'request',
         'request/*',

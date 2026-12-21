@@ -117,6 +117,51 @@ class DepositCreationTest extends TestCase
         ]);
     }
 
+    public function test_legacy_paydisini_deposit_method_is_normalized_to_flazpay(): void
+    {
+        $uniqueCode = 'zz-dep-'.Str::lower(Str::random(10));
+
+        $methodId = (int) DB::table('deposit_method')->insertGetId([
+            'name' => 'ZZ Legacy Paydisini Test',
+            'type' => 'auto',
+            'category' => 'other',
+            'rate' => 1,
+            'description' => '-',
+            'min_deposit' => 1000,
+            'payment_gateway' => 'paydisini',
+            'payment_gateway_code' => 'ZZLEGACY',
+            'status' => 1,
+            'image' => null,
+        ]);
+
+        Http::fake([
+            'https://flazpay.id/*' => Http::response([
+                'status' => true,
+                'data' => ['unique_code' => $uniqueCode],
+            ], 200),
+        ]);
+
+        try {
+            $result = app(DepositCreationService::class)->create($this->testUser, [
+                'method_id' => $methodId,
+                'amount' => 10000.0,
+                'phone_number' => null,
+            ]);
+
+            $deposit = $result['deposit'];
+
+            $this->assertSame('flazpay', trim((string) $deposit->payment_gateway));
+            $this->assertSame($uniqueCode, (string) $deposit->reference);
+            $this->assertSame('Pending', $deposit->status);
+
+            Http::assertSent(fn ($request) => $request->url() === 'https://flazpay.id/snap/v1/request/create');
+            Http::assertSentCount(1);
+        } finally {
+            DB::table('deposit')->where('user_id', $this->testUser?->id)->delete();
+            DB::table('deposit_method')->where('id', $methodId)->delete();
+        }
+    }
+
     public function test_second_create_is_rejected_while_pending_exists(): void
     {
         $method = $this->activeNonDirectMethod();
@@ -218,7 +263,8 @@ class DepositCreationTest extends TestCase
     {
         $method = $this->activeNonDirectMethod();
         $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
-        $this->assertSame('paydisini', trim((string) $method->payment_gateway));
+        // Baris DB legacy (paydisini) dinormalisasi ke gateway kanonik flazpay.
+        $this->assertSame('flazpay', DepositMethod::normalizeGateway($method->payment_gateway));
 
         $uniqueCode = 'zz-dep-'.Str::lower(Str::random(10));
         $gatewayUrl = 'https://pay.example.test/checkout/zz-gateway';
@@ -259,7 +305,8 @@ class DepositCreationTest extends TestCase
     {
         $method = $this->activeNonDirectMethod();
         $this->assertNotNull($method, 'fp_test_dev must have an active non-direct deposit method.');
-        $this->assertSame('paydisini', trim((string) $method->payment_gateway));
+        // Baris DB legacy (paydisini) dinormalisasi ke gateway kanonik flazpay.
+        $this->assertSame('flazpay', DepositMethod::normalizeGateway($method->payment_gateway));
 
         $uniqueCode = 'zz-dep-'.Str::lower(Str::random(10));
         $gatewayUrl = 'https://pay.example.test/checkout/zz-gateway';
@@ -351,7 +398,7 @@ class DepositCreationTest extends TestCase
             'amount' => 1,
             'balance' => 0,
             'status' => 'Success',
-            'payment_gateway' => 'paydisini',
+            'payment_gateway' => 'flazpay',
             'reference' => $existingReference,
             'created_at' => $now,
             'updated_at' => $now,

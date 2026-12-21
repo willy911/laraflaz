@@ -67,7 +67,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             '/callback/*',
             '/notif/*',
-            '/paydisini/callback',
         ]);
         $middleware->web(append: [
             EnsureWebsiteNotUnderMaintenance::class,

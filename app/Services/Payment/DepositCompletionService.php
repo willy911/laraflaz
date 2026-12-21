@@ -12,9 +12,9 @@ use Throwable;
 
 /**
  * Penyelesaian deposit dari callback gateway (Tripay, GoPay/server.js,
- * Paydisini, FlazPay) — port dari perilaku CI:
+ * FlazPay) — port dari perilaku CI:
  *  - Callback::tripay(), Callback::gopay()
- *  - Paydisini::callback(), Notif::paydisini(), Notif::flazpay()
+ *  - Notif::flazpay()
  *
  * IDEMPOTENSI: setiap penyelesaian berjalan dalam SATU transaksi, baris
  * deposit dikunci (lockForUpdate), lalu status diubah dengan conditional
@@ -48,7 +48,7 @@ class DepositCompletionService
      *
      * @param  string  $gateway  filter payment_gateway; string kosong ''
      *                           berarti filter gateway diabaikan (lookup
-     *                           reference saja, seperti CI Paydisini/FlazPay).
+     *                           reference saja, perilaku CI FlazPay lama).
      * @param  float|null  $expectedAmount  bila tidak null, nominal deposit
      *                                       wajib cocok (toleransi 1e-5).
      * @return bool true hanya bila transisi Pending -> Success benar-benar

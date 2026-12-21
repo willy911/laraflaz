@@ -34,7 +34,7 @@ const SECTION_ORDER = [
     'register',
     'recaptcha',
     'tripay',
-    'paydisini',
+    'flazpay',
     'waysender',
     'others',
     'qrisneo',
@@ -52,7 +52,7 @@ const SECTION_META = {
     register: { label: 'Register', title: 'Pengaturan Halaman Registrasi' },
     recaptcha: { label: 'Recaptcha V2', title: 'Pengaturan ReCaptcha V2' },
     tripay: { label: 'Tripay', title: 'Pengaturan Tripay' },
-    paydisini: { label: 'Paydisini', title: 'Pengaturan Paydisini' },
+    flazpay: { label: 'FlazPay', title: 'Pengaturan FlazPay' },
     waysender: { label: 'Waysender', title: 'Pengaturan Waysender' },
     others: { label: 'Lainnya', title: 'Pengaturan Lainnya' },
     qrisneo: { label: 'Qris Code', title: 'Pengaturan Qris Code' },
@@ -1146,7 +1146,7 @@ export default function SettingsIndex({ tabs = {} }) {
                     </div>
                 );
 
-            case 'paydisini':
+            case 'flazpay':
                 return (
                     <div className="grid gap-5">
                         {renderField('flazpay_merchant_id')}

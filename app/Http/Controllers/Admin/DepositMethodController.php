@@ -37,10 +37,13 @@ class DepositMethodController extends Controller
 
     private const CATEGORIES = ['bank', 'emoney', 'pulsa', 'va', 'qris', 'mart', 'usd'];
 
-    /** Peta gateway persis CI Deposit_method::$payment_gateway. */
+    /**
+     * Peta gateway form deposit (flazpay menggantikan gateway lama yang
+     * sudah tidak dipakai).
+     */
     private const GATEWAYS = [
         'tripay' => 'TRIPAY',
-        'paydisini' => 'PAYDISINI',
+        'flazpay' => 'FLAZPAY',
         'qrisneo' => 'QRIS CODE NEO',
         'qrisdana' => 'QRIS CODE DANA',
     ];
@@ -272,7 +275,9 @@ class DepositMethodController extends Controller
 
         // description CI memakai strip_tags; samakan di sini.
         $validated['description'] = strip_tags((string) $validated['description']);
-        $validated['payment_gateway'] = (string) ($validated['payment_gateway'] ?? '');
+        $validated['payment_gateway'] = (string) (
+            DepositMethod::normalizeGateway($validated['payment_gateway'] ?? null) ?? ''
+        );
         $validated['payment_gateway_code'] = (string) ($validated['payment_gateway_code'] ?? '');
 
         return $validated;
@@ -350,7 +355,7 @@ class DepositMethodController extends Controller
             'rate' => (float) $method->rate,
             'description' => $method->description,
             'min_deposit' => (float) $method->min_deposit,
-            'payment_gateway' => $method->payment_gateway,
+            'payment_gateway' => DepositMethod::normalizeGateway($method->payment_gateway),
             'payment_gateway_code' => $method->payment_gateway_code,
             'status' => (int) $method->status,
             'image' => $method->image,

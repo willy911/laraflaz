@@ -51,10 +51,10 @@ use App\Http\Controllers\Ajax\LegacyWriteAjaxController;
 use App\Http\Controllers\Api\LegacyApiExtraController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\UserAuthController;
+use App\Http\Controllers\Callback\FlazpayCreateController;
 use App\Http\Controllers\Callback\GatewayCallbackController;
 use App\Http\Controllers\Callback\ManiController;
 use App\Http\Controllers\Callback\MutationNotifController;
-use App\Http\Controllers\Callback\PaydisiniCreateController;
 use App\Http\Controllers\Guest\LandingController;
 use App\Http\Controllers\Guest\PageController as GuestPageController;
 use App\Http\Controllers\Guest\ServiceLogController;
@@ -500,10 +500,10 @@ Route::get('/api/documentationv2', [LegacyApiExtraController::class, 'documentat
 // Regenerate api key: menerima secret_key (klien API) atau sesi login (tombol di halaman dokumentasi).
 Route::match(['get', 'post'], '/api/regenerate', [LegacyApiExtraController::class, 'regenerate'])->name('api.regenerate');
 
-// Paydisini create (CI request/Deposit::new cabang paydisini) — user membuat/melanjutkan transaksi.
-Route::post('/paydisini/create', [PaydisiniCreateController::class, 'create'])
+// FlazPay create (CI request/Deposit::new cabang FlazPay) — user membuat/melanjutkan transaksi.
+Route::post('/flazpay/create', [FlazpayCreateController::class, 'create'])
     ->middleware('auth')
-    ->name('paydisini.create');
+    ->name('flazpay.create');
 
 // Polling status order (CI Mani::status) — dipanggil cron/klien lama, tanpa auth seperti CI.
 Route::match(['get', 'post'], '/mani/status', [ManiController::class, 'status'])->name('mani.status');
@@ -559,8 +559,6 @@ Route::post('/callback/tripay', [GatewayCallbackController::class, 'tripay'])->n
 if (config('flazpedia.gopay_callback_enabled', false)) {
     Route::post('/callback/gopay', [GatewayCallbackController::class, 'gopay'])->name('callback.gopay');
 }
-Route::post('/paydisini/callback', [GatewayCallbackController::class, 'paydisiniCallback'])->name('paydisini.callback');
-Route::post('/notif/paydisini', [GatewayCallbackController::class, 'notifPaydisini'])->name('notif.paydisini');
 Route::post('/notif/flazpay', [GatewayCallbackController::class, 'notifFlazpay'])->name('notif.flazpay');
 
 // Notif mutasi bank/e-money (URL dibekukan dari CI Notif; CSRF exception /notif/*).
