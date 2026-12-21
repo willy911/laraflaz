@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Admin\ServiceFetchController;
 use App\Models\Admin;
+use App\Models\ApiService;
+use App\Services\Fetch\ProviderDescriptionFetcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -244,11 +246,20 @@ class ServiceFetchTest extends TestCase
                 '302' => ['name' => 'ZZ Fetch Map B', 'category' => 'ZZ Fetch Cat One', 'description' => 'M2', 'min' => 2, 'max' => 20, 'price' => 6000, 'refill' => true, 'cancel' => true],
             ],
         ];
-        Http::fakeSequence()
-            ->push($rootList, 200)
-            ->push($rootList, 200)
-            ->push($rootList, 200)
-            ->push($mapResponse, 200);
+        $listCalls = 0;
+        Http::fake(function ($request) use (&$listCalls, $rootList, $mapResponse) {
+            if ($request->url() === 'https://zz-fetch.example.test/services/get-service-description/201') {
+                return Http::response(['description' => 'Baris 1<br>Baris 2'], 200);
+            }
+
+            if ($request->url() === self::ENDPOINT) {
+                $listCalls++;
+
+                return Http::response($listCalls >= 4 ? $mapResponse : $rootList, 200);
+            }
+
+            return Http::response([], 404);
+        });
 
         $res = $this->controller()->singleServices($this->postRequest('/admin/fetch-service/single/services', [
             'api_id' => $apiId,
@@ -258,8 +269,16 @@ class ServiceFetchTest extends TestCase
         ]));
         $data = $this->jsonData($res);
         $this->assertSame(['201', '202'], array_column($data['services'], 'service_id'));
-        $this->assertSame('-', $data['services'][0]['description']);
+        $this->assertSame("Baris 1\nBaris 2", $data['services'][0]['description']);
+        $this->assertSame('D', $data['services'][1]['description']);
         $this->assertSame('ZZ Fetch Cat One', $data['services'][0]['category']);
+
+        Http::assertSent(function ($request): bool {
+            return $request->url() === 'https://zz-fetch.example.test/services/get-service-description/201'
+                && $request->method() === 'GET'
+                && $request->hasHeader('X-Requested-With', 'XMLHttpRequest')
+                && $request->hasHeader('User-Agent');
+        });
 
         // Filter kategori.
         $filtered = $this->controller()->singleServices($this->postRequest('/admin/fetch-service/single/services', [
@@ -299,6 +318,180 @@ class ServiceFetchTest extends TestCase
         $this->assertSame(0, $mapData['services'][0]['is_cancel']);
         $this->assertSame(1, $mapData['services'][1]['is_refill']);
         $this->assertSame(1, $mapData['services'][1]['is_cancel']);
+    }
+
+    public function test_missing_descriptions_are_filled_from_perfect_panel_endpoint(): void
+    {
+        $apiId = $this->makeReadyProvider();
+        $services = [
+            ['id' => '401', 'name' => 'ZZ Fetch Desc Empty', 'category' => 'ZZ Fetch Cat One', 'description' => '', 'min' => 1, 'max' => 5, 'price' => '1000', 'refill' => 0, 'cancel' => 0, 'type' => 'Default'],
+            ['id' => '402', 'name' => 'ZZ Fetch Desc Dash', 'category' => 'ZZ Fetch Cat One', 'description' => ' - ', 'min' => 1, 'max' => 5, 'price' => '1000', 'refill' => 0, 'cancel' => 0, 'type' => 'Default'],
+            ['id' => '403', 'name' => 'ZZ Fetch Desc Present', 'category' => 'ZZ Fetch Cat One', 'description' => 'Deskripsi asli', 'min' => 1, 'max' => 5, 'price' => '1000', 'refill' => 0, 'cancel' => 0, 'type' => 'Default'],
+        ];
+
+        Http::fake(function ($request) use ($services) {
+            if ($request->url() === self::ENDPOINT) {
+                return Http::response(['data' => $services], 200);
+            }
+
+            if ($request->url() === 'https://zz-fetch.example.test/services/get-service-description/401') {
+                return Http::response(['description' => 'Baris 1<br>Baris 2'], 200);
+            }
+
+            if ($request->url() === 'https://zz-fetch.example.test/services/get-service-description/402') {
+                return Http::response(['description' => '<p>Paragraf</p><p>Kedua &amp; akhir</p>'], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $res = $this->controller()->singleServices($this->postRequest('/admin/fetch-service/single/services', [
+            'api_id' => $apiId,
+            'currency' => 'idr',
+            'profit_type' => 'biasa',
+            'profit' => 0,
+        ]));
+
+        $data = $this->jsonData($res);
+        $this->assertSame('success', $data['status'] ?? null);
+        $this->assertSame(['401', '402', '403'], array_column($data['services'], 'service_id'));
+        $this->assertSame("Baris 1\nBaris 2", $data['services'][0]['description']);
+        $this->assertSame("Paragraf\n\nKedua & akhir", $data['services'][1]['description']);
+        $this->assertSame('Deskripsi asli', $data['services'][2]['description']);
+
+        Http::assertSent(function ($request): bool {
+            return $request->url() === 'https://zz-fetch.example.test/services/get-service-description/401'
+                && $request->method() === 'GET'
+                && $request->hasHeader('X-Requested-With', 'XMLHttpRequest')
+                && $request->hasHeader('User-Agent');
+        });
+        Http::assertSent(function ($request): bool {
+            return $request->url() === 'https://zz-fetch.example.test/services/get-service-description/402'
+                && $request->method() === 'GET';
+        });
+        Http::assertNotSent(function ($request): bool {
+            return $request->url() === 'https://zz-fetch.example.test/services/get-service-description/403';
+        });
+        Http::assertSentCount(3);
+    }
+
+    public function test_description_endpoint_failures_are_non_fatal_and_keep_dash(): void
+    {
+        $apiId = $this->makeReadyProvider();
+        $services = [
+            ['id' => '411', 'name' => 'ZZ Fetch Desc 500', 'category' => 'ZZ Fetch Cat One', 'description' => '', 'min' => 1, 'max' => 5, 'price' => '1000', 'refill' => 0, 'cancel' => 0, 'type' => 'Default'],
+            ['id' => '412', 'name' => 'ZZ Fetch Desc Invalid', 'category' => 'ZZ Fetch Cat One', 'description' => '-', 'min' => 1, 'max' => 5, 'price' => '1000', 'refill' => 0, 'cancel' => 0, 'type' => 'Default'],
+            ['id' => '413', 'name' => 'ZZ Fetch Desc Bad Type', 'category' => 'ZZ Fetch Cat One', 'description' => '-', 'min' => 1, 'max' => 5, 'price' => '1000', 'refill' => 0, 'cancel' => 0, 'type' => 'Default'],
+        ];
+
+        Http::fake(function ($request) use ($services) {
+            if ($request->url() === self::ENDPOINT) {
+                return Http::response(['data' => $services], 200);
+            }
+
+            if (str_ends_with($request->url(), '/411')) {
+                return Http::response(['error' => 'boom'], 500);
+            }
+
+            if (str_ends_with($request->url(), '/412')) {
+                return Http::response(['foo' => 'bar'], 200);
+            }
+
+            if (str_ends_with($request->url(), '/413')) {
+                return Http::response(['description' => ['bukan string']], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $res = $this->controller()->singleServices($this->postRequest('/admin/fetch-service/single/services', [
+            'api_id' => $apiId,
+            'currency' => 'idr',
+            'profit_type' => 'biasa',
+            'profit' => 0,
+        ]));
+
+        $this->assertSame(200, $res->getStatusCode());
+        $data = $this->jsonData($res);
+        $this->assertSame('success', $data['status'] ?? null);
+        $this->assertSame(['411', '412', '413'], array_column($data['services'], 'service_id'));
+        $this->assertSame('-', $data['services'][0]['description']);
+        $this->assertSame('-', $data['services'][1]['description']);
+        $this->assertSame('-', $data['services'][2]['description']);
+
+        foreach (['411', '412', '413'] as $id) {
+            Http::assertSent(function ($request) use ($id): bool {
+                return $request->url() === 'https://zz-fetch.example.test/services/get-service-description/'.$id
+                    && $request->method() === 'GET';
+            });
+        }
+    }
+
+    public function test_unsafe_description_endpoint_is_rejected_without_http_or_exception(): void
+    {
+        Http::fake();
+        $fetcher = app(ProviderDescriptionFetcher::class);
+
+        $unsafeEndpoints = [
+            'http://127.0.0.1/services',
+            'http://169.254.169.254/latest/meta-data',
+            'http://localhost/services',
+            '/services',
+            'ftp://zz-fetch.example.test/services',
+            '',
+        ];
+
+        foreach ($unsafeEndpoints as $endpoint) {
+            $config = new ApiService(['end_point' => $endpoint]);
+            $mapped = [
+                ['service_id' => '421', 'description' => '-'],
+                ['service_id' => '422', 'description' => null],
+                ['service_id' => '423', 'description' => 'Tetap'],
+            ];
+
+            $filled = $fetcher->fillMissingDescriptions($config, $mapped);
+
+            $this->assertSame(0, $filled, $endpoint);
+            $this->assertSame('-', $mapped[0]['description'], $endpoint);
+            $this->assertNull($mapped[1]['description'], $endpoint);
+            $this->assertSame('Tetap', $mapped[2]['description'], $endpoint);
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_existing_description_does_not_trigger_additional_description_requests(): void
+    {
+        $apiId = $this->makeReadyProvider();
+        $services = $this->sampleServices();
+        $services[0]['description'] = 'Desc A<br>Baris 2';
+
+        Http::fake(function ($request) use ($services) {
+            if ($request->url() === self::ENDPOINT) {
+                return Http::response(['data' => $services], 200);
+            }
+
+            return Http::response(['description' => 'Tidak boleh terpakai'], 200);
+        });
+
+        $res = $this->controller()->singleServices($this->postRequest('/admin/fetch-service/single/services', [
+            'api_id' => $apiId,
+            'currency' => 'idr',
+            'profit_type' => 'biasa',
+            'profit' => 0,
+        ]));
+
+        $data = $this->jsonData($res);
+        $this->assertSame('success', $data['status'] ?? null);
+        $this->assertSame(
+            ["Desc A\nBaris 2", 'Desc B', 'Desc C'],
+            array_column($data['services'], 'description')
+        );
+
+        Http::assertNotSent(function ($request): bool {
+            return str_contains($request->url(), '/services/get-service-description/');
+        });
+        Http::assertSentCount(1);
     }
 
     public function test_fetch_by_id_filters_ids_inserts_with_explicit_category_and_skips_duplicates(): void

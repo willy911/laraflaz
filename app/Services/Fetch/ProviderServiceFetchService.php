@@ -19,9 +19,7 @@ use Throwable;
  * Exception ramah untuk kegagalan konfigurasi/provider (bukan bug internal).
  * Didefinisikan di file yang sama agar modul ini tetap tiga file.
  */
-class ProviderFetchException extends \RuntimeException
-{
-}
+class ProviderFetchException extends \RuntimeException {}
 
 /**
  * Pengambil daftar layanan dari provider SMM (porting perilaku legacy
@@ -42,9 +40,10 @@ class ProviderFetchException extends \RuntimeException
  */
 class ProviderServiceFetchService
 {
-    public function __construct(private readonly ProviderParamBuilder $paramBuilder)
-    {
-    }
+    public function __construct(
+        private readonly ProviderParamBuilder $paramBuilder,
+        private readonly ProviderDescriptionFetcher $descriptionFetcher,
+    ) {}
 
     public function provider(int $apiId): ApiProvider
     {
@@ -121,7 +120,10 @@ class ProviderServiceFetchService
         $pricing = $this->resolvePricing($provider, $pricingInput);
         [$config, $items] = $this->fetchItems($provider, $requireCategory);
 
-        return $this->mapItems($config, $items, $pricing);
+        $mapped = $this->mapItems($config, $items, $pricing);
+        $this->descriptionFetcher->fillMissingDescriptions($config, $mapped);
+
+        return $mapped;
     }
 
     /**
@@ -482,11 +484,9 @@ class ProviderServiceFetchService
 
         $descKey = $this->configuredKey($config->description_key);
         $descRaw = $descKey !== null ? ($item[$descKey] ?? null) : null;
-        $description = is_scalar($descRaw) ? trim((string) $descRaw) : '';
-
-        if ($description === '') {
-            $description = '-';
-        }
+        $description = $this->descriptionFetcher->normalizeDescription(
+            is_scalar($descRaw) ? (string) $descRaw : null
+        ) ?? '-';
 
         $typeKey = $this->configuredKey($config->service_type_key);
         $typeRaw = $typeKey !== null ? ($item[$typeKey] ?? null) : null;
