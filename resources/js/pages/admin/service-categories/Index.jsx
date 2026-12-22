@@ -93,7 +93,26 @@ function hasRowsInQuery(url) {
     return new URLSearchParams(query).has('rows');
 }
 
-function CategoryCreateDialog({ basePath, onOpenChange }) {
+function buildListQuery(search, rows) {
+    const params = new URLSearchParams();
+    const normalizedSearch = String(search ?? '').trim();
+
+    if (normalizedSearch !== '') {
+        params.set('search', normalizedSearch);
+    }
+
+    const normalizedRows = String(rows ?? '').trim();
+
+    if (normalizedRows !== '') {
+        params.set('rows', normalizedRows);
+    }
+
+    const queryString = params.toString();
+
+    return queryString !== '' ? `?${queryString}` : '';
+}
+
+function CategoryCreateDialog({ basePath, listQuery = '', onOpenChange }) {
     const { data, setData, post, processing, errors, reset } = useForm({
         name: '',
     });
@@ -101,7 +120,7 @@ function CategoryCreateDialog({ basePath, onOpenChange }) {
     const submit = (event) => {
         event.preventDefault();
 
-        post(basePath, {
+        post(`${basePath}${listQuery}`, {
             preserveScroll: true,
             onSuccess: () => {
                 reset();
@@ -159,7 +178,7 @@ function CategoryCreateDialog({ basePath, onOpenChange }) {
     );
 }
 
-function CategoryEditDialog({ editId, basePath, onClose }) {
+function CategoryEditDialog({ editId, basePath, listQuery = '', onClose }) {
     const { data, setData, patch, processing, errors } = useForm({
         name: '',
     });
@@ -219,7 +238,7 @@ function CategoryEditDialog({ editId, basePath, onClose }) {
     const submit = (event) => {
         event.preventDefault();
 
-        patch(`${basePath}/${editId}`, {
+        patch(`${basePath}/${editId}${listQuery}`, {
             preserveScroll: true,
             onSuccess: onClose,
         });
@@ -301,6 +320,7 @@ export default function ServiceCategoriesIndex({
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
     const [rowsPerPage, setRowsPerPage] = useState(initialRows);
+    const listQuery = buildListQuery(filters.search, rowsPerPage);
     const [createOpen, setCreateOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
     const [editId, setEditId] = useState(null);
@@ -574,7 +594,7 @@ export default function ServiceCategoriesIndex({
             confirmLabel: 'Hapus',
             confirmVariant: 'destructive',
             onConfirm: () => {
-                router.delete(`${basePath}/${category.id}`, { preserveScroll: true });
+                router.delete(`${basePath}/${category.id}${listQuery}`, { preserveScroll: true });
             },
         });
     };
@@ -601,7 +621,7 @@ export default function ServiceCategoriesIndex({
             confirmVariant: 'destructive',
             onConfirm: () => {
                 router.post(
-                    '/admin/service-category/bulk-delete',
+                    `/admin/service-category/bulk-delete${listQuery}`,
                     { ids: selectedIds },
                     {
                         preserveScroll: true,
@@ -881,9 +901,17 @@ export default function ServiceCategoriesIndex({
                 </Card>
             </div>
 
-            {createOpen && <CategoryCreateDialog basePath={basePath} onOpenChange={setCreateOpen} />}
+            {createOpen && (
+                <CategoryCreateDialog basePath={basePath} listQuery={listQuery} onOpenChange={setCreateOpen} />
+            )}
             {editOpen && editId !== null && (
-                <CategoryEditDialog key={editId} editId={editId} basePath={basePath} onClose={closeEdit} />
+                <CategoryEditDialog
+                    key={editId}
+                    editId={editId}
+                    basePath={basePath}
+                    listQuery={listQuery}
+                    onClose={closeEdit}
+                />
             )}
         </AdminLayout>
     );

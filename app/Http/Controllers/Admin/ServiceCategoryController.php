@@ -138,7 +138,7 @@ class ServiceCategoryController extends Controller
             'name' => $name,
         ]);
 
-        return redirect(self::INDEX_URL)
+        return $this->redirectToIndex($request)
             ->with('responseSuccess', "Data #{$category->id} berhasil ditambahkan.");
     }
 
@@ -184,7 +184,7 @@ class ServiceCategoryController extends Controller
             'name' => $name,
         ])->save();
 
-        return redirect(self::INDEX_URL)
+        return $this->redirectToIndex($request)
             ->with('responseSuccess', "Data #{$category->id} berhasil diperbarui.");
     }
 
@@ -202,7 +202,7 @@ class ServiceCategoryController extends Controller
             $category->delete();
         });
 
-        return redirect()->back(fallback: self::INDEX_URL)
+        return $this->redirectToIndex($request)
             ->with('responseSuccess', "Data #{$id} berhasil dihapus.");
     }
 
@@ -246,8 +246,41 @@ class ServiceCategoryController extends Controller
             return response()->json(['status' => true, 'message' => $message]);
         }
 
-        return redirect()->back(fallback: self::INDEX_URL)
+        return $this->redirectToIndex($request)
             ->with('responseSuccess', $message);
+    }
+
+    /**
+     * Redirect ke halaman index sambil mempertahankan query list yang valid
+     * (`search` non-empty dan `rows` dalam whitelist) agar preferensi baris
+     * per halaman tidak kembali ke default setelah aksi mutasi.
+     */
+    private function redirectToIndex(Request $request): RedirectResponse
+    {
+        $params = [];
+
+        $search = trim((string) $request->input('search', ''));
+
+        if ($search !== '') {
+            $params['search'] = $search;
+        }
+
+        $rowsInput = $request->input('rows');
+        $rowsInput = is_int($rowsInput)
+            ? (string) $rowsInput
+            : (is_string($rowsInput) ? trim($rowsInput) : '');
+
+        if (preg_match('/^[0-9]+$/', $rowsInput) === 1) {
+            $rowsCandidate = (int) $rowsInput;
+
+            if (in_array($rowsCandidate, self::ROWS_OPTIONS, true)) {
+                $params['rows'] = (string) $rowsCandidate;
+            }
+        }
+
+        $queryString = http_build_query($params);
+
+        return redirect(self::INDEX_URL.($queryString !== '' ? '?'.$queryString : ''));
     }
 
     /**
