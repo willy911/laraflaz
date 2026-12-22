@@ -30,7 +30,7 @@
     {{-- Placeholder loading sebelum React me-render (digantikan createRoot).
          Murni inline/head style, tanpa dependensi CSS eksternal. --}}
     <style>
-        .flz-boot { text-align: center; padding-top: 18vh; }
+        .flz-boot { text-align: center; padding: 24px 16px 0; }
         .flz-boot__icon { width: 56px; height: 56px; margin: 0 auto; display: block; object-fit: contain; animation: flz-boot-pulse 1.2s ease-in-out infinite; }
         @keyframes flz-boot-pulse {
             0%, 100% { transform: scale(0.88); opacity: 0.65; }
@@ -60,13 +60,13 @@
     @elseif(config('inertia.use_script_element_for_initial_page'))
         <script data-page="app" type="application/json">{!! json_encode($page, JSON_HEX_TAG) !!}</script>
         <div id="app">
-            <div class="flz-boot" style="text-align:center;padding-top:18vh;" role="status" aria-live="polite" aria-label="Memuat Flazpedia...">
+            <div class="flz-boot" role="status" aria-live="polite" aria-label="Memuat Flazpedia...">
                 <img class="flz-boot__icon" src="/images/brand/22acf6c76c5e684688e5e7881fbee140.png" alt="" width="56" height="56">
             </div>
         </div>
     @else
         <div id="app" data-page="{{ json_encode($page) }}">
-            <div class="flz-boot" style="text-align:center;padding-top:18vh;" role="status" aria-live="polite" aria-label="Memuat Flazpedia...">
+            <div class="flz-boot" role="status" aria-live="polite" aria-label="Memuat Flazpedia...">
                 <img class="flz-boot__icon" src="/images/brand/22acf6c76c5e684688e5e7881fbee140.png" alt="" width="56" height="56">
             </div>
         </div>
