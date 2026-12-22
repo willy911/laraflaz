@@ -24,10 +24,9 @@ use Throwable;
  *    show tetap tidak membocorkan field internal;
  *  - POST /order/refill/{id} dan /order/cancel/{id} memakai
  *    OrderActionService (refill default +24 jam, cancel web +24 jam/1440 menit),
- *    memvalidasi kepemilikan/kelayakan (refill hanya untuk layanan refill +
- *    status Success/Completed; cancel hanya untuk layanan cancel + status
- *    selain Error/Partial/Success/Completed), dan membalas JSON atau
- *    redirect+flash.
+ *    memvalidasi kepemilikan, flag layanan (is_refill/is_cancel), dan
+ *    cooldown next_refill/next_cancel — status order tidak lagi menjadi
+ *    gerbang — lalu membalas JSON atau redirect+flash.
  *
  * WAJIB dijalankan dengan DB_DATABASE=fp_test_dev — tidak pernah menulis
  * ke database lain. Data disposable berprefix `zz_orderact_test` (user,
@@ -259,7 +258,7 @@ class UserOrderActionsTest extends TestCase
                 ->missing('order.cancel_available'));
     }
 
-    public function test_index_refill_available_requires_flag_success_status_and_cooldown(): void
+    public function test_index_refill_available_requires_flag_and_cooldown(): void
     {
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
@@ -293,19 +292,31 @@ class UserOrderActionsTest extends TestCase
                 'status' => 'Pending',
                 'is_refill' => 1,
                 'next_refill' => $past,
-                'expected' => false,
+                'expected' => true,
             ],
             'processing_past' => [
                 'status' => 'Processing',
                 'is_refill' => 1,
                 'next_refill' => $past,
-                'expected' => false,
+                'expected' => true,
             ],
             'in_progress_past' => [
                 'status' => 'In progress',
                 'is_refill' => 1,
                 'next_refill' => $past,
-                'expected' => false,
+                'expected' => true,
+            ],
+            'error_past' => [
+                'status' => 'Error',
+                'is_refill' => 1,
+                'next_refill' => $past,
+                'expected' => true,
+            ],
+            'partial_past' => [
+                'status' => 'Partial',
+                'is_refill' => 1,
+                'next_refill' => $past,
+                'expected' => true,
             ],
             'success_future' => [
                 'status' => 'Success',
@@ -339,7 +350,7 @@ class UserOrderActionsTest extends TestCase
         }
     }
 
-    public function test_index_cancel_available_requires_flag_allowed_status_and_cooldown(): void
+    public function test_index_cancel_available_requires_flag_and_cooldown(): void
     {
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
@@ -367,31 +378,37 @@ class UserOrderActionsTest extends TestCase
                 'status' => 'Error',
                 'is_cancel' => 1,
                 'next_cancel' => $past,
-                'expected' => false,
+                'expected' => true,
             ],
             'partial_past' => [
                 'status' => 'Partial',
                 'is_cancel' => 1,
                 'next_cancel' => $past,
-                'expected' => false,
+                'expected' => true,
             ],
             'success_past' => [
                 'status' => 'Success',
                 'is_cancel' => 1,
                 'next_cancel' => $past,
-                'expected' => false,
+                'expected' => true,
             ],
             'completed_past' => [
                 'status' => 'Completed',
                 'is_cancel' => 1,
                 'next_cancel' => $past,
-                'expected' => false,
+                'expected' => true,
             ],
             'success_trim_case_past' => [
                 'status' => '  sUcCeSs ',
                 'is_cancel' => 1,
                 'next_cancel' => $past,
-                'expected' => false,
+                'expected' => true,
+            ],
+            'success_null_cooldown' => [
+                'status' => 'Success',
+                'is_cancel' => 1,
+                'next_cancel' => null,
+                'expected' => true,
             ],
             'pending_future' => [
                 'status' => 'Pending',
@@ -493,27 +510,47 @@ class UserOrderActionsTest extends TestCase
             ]);
         $this->assertSame(0, DB::table('refill_list')->where('order_id', $disabledId)->count());
 
-        // Status selain Success/Completed ditolak walau flag & cooldown lolos.
-        foreach (['Pending', 'Processing', 'In progress', 'Error', 'Partial'] as $status) {
-            $nonSuccessId = $this->createOrderRow($this->testUser, [
+        // Status apa pun yang dulu digate sekarang tetap memanggil provider dan sukses.
+        $statuses = ['Pending', 'Processing', 'In progress', 'Error', 'Partial'];
+        foreach ($statuses as $status) {
+            $statusOrderId = $this->createOrderRow($this->testUser, [
                 'status' => $status,
                 'is_refill' => 1,
                 'next_refill' => now()->subDay()->toDateTimeString(),
             ]);
 
-            $this->actingAs($this->testUser, 'web')
-                ->postJson('/order/refill/' . $nonSuccessId)
-                ->assertStatus(422)
+            $statusResponse = $this->actingAs($this->testUser, 'web')
+                ->postJson('/order/refill/' . $statusOrderId)
+                ->assertOk()
                 ->assertJson([
-                    'status' => false,
-                    'message' => 'Refill belum bisa digunakan.',
+                    'status' => true,
+                    'message' => 'Refill berhasil diproses',
+                    'data' => ['order_id' => $statusOrderId],
                 ]);
-            $this->assertSame(0, DB::table('refill_list')->where('order_id', $nonSuccessId)->count());
+
+            $statusRefillId = (int) $statusResponse->json('data.refill_id');
+            $this->assertGreaterThan(0, $statusRefillId);
+
+            $this->assertDatabaseHas('refill_list', [
+                'id' => $statusRefillId,
+                'user_id' => $this->testUser->id,
+                'order_id' => $statusOrderId,
+                'api_id' => $this->apiId,
+                'status' => 'Pending',
+            ]);
+            $this->assertStringStartsWith(
+                'zz-ref-',
+                (string) DB::table('refill_list')->where('id', $statusRefillId)->value('api_refill_id')
+            );
+            $this->assertSame(
+                now()->addDay()->toDateTimeString(),
+                (string) DB::table('order_list')->where('id', $statusOrderId)->value('next_refill')
+            );
         }
-        Http::assertSentCount(1);
+        Http::assertSentCount(1 + count($statuses));
     }
 
-    public function test_cancel_success_cooldown_and_status_or_flag_rejection(): void
+    public function test_cancel_success_cooldown_and_flag_rejection(): void
     {
         $past = now()->subDay()->toDateTimeString();
         $orderId = $this->createOrderRow($this->testUser, [
@@ -565,31 +602,60 @@ class UserOrderActionsTest extends TestCase
         $this->assertSame(1, DB::table('cancel_list')->where('order_id', $orderId)->count());
         Http::assertSentCount(1);
 
-        // Status terlarang (case-insensitive + trim) atau is_cancel != 1 ditolak.
-        foreach ([
-            ['status' => 'Success', 'is_cancel' => 1],
-            ['status' => 'success', 'is_cancel' => 1],
-            ['status' => ' Completed ', 'is_cancel' => 1],
-            ['status' => 'Error', 'is_cancel' => 1],
-            ['status' => 'Partial', 'is_cancel' => 1],
-            ['status' => 'Pending', 'is_cancel' => 0],
-        ] as $case) {
-            $rejectedId = $this->createOrderRow($this->testUser, [
-                'status' => $case['status'],
-                'is_cancel' => $case['is_cancel'],
+        // Status apa pun yang dulu digate sekarang tetap memanggil provider dan sukses.
+        $allowedStatuses = ['Success', 'success', ' Completed ', 'Error', 'Partial'];
+        foreach ($allowedStatuses as $status) {
+            $statusOrderId = $this->createOrderRow($this->testUser, [
+                'status' => $status,
+                'is_cancel' => 1,
                 'next_cancel' => $past,
             ]);
 
-            $this->actingAs($this->testUser, 'web')
-                ->postJson('/order/cancel/' . $rejectedId)
-                ->assertStatus(422)
+            $statusResponse = $this->actingAs($this->testUser, 'web')
+                ->postJson('/order/cancel/' . $statusOrderId)
+                ->assertOk()
                 ->assertJson([
-                    'status' => false,
-                    'message' => 'Pesanan tidak dapat dibatalkan.',
+                    'status' => true,
+                    'message' => 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit',
+                    'data' => ['order_id' => $statusOrderId],
                 ]);
-            $this->assertSame(0, DB::table('cancel_list')->where('order_id', $rejectedId)->count());
+
+            $statusCancelId = (int) $statusResponse->json('data.cancel_id');
+            $this->assertGreaterThan(0, $statusCancelId);
+
+            $this->assertDatabaseHas('cancel_list', [
+                'id' => $statusCancelId,
+                'user_id' => $this->testUser->id,
+                'order_id' => $statusOrderId,
+                'api_id' => $this->apiId,
+            ]);
+            $this->assertStringStartsWith(
+                'zz-can-',
+                (string) DB::table('cancel_list')->where('id', $statusCancelId)->value('api_cancel_id')
+            );
+            $this->assertSame(
+                now()->addMinutes(1440)->toDateTimeString(),
+                (string) DB::table('order_list')->where('id', $statusOrderId)->value('next_cancel')
+            );
         }
-        Http::assertSentCount(1);
+
+        // Flag layanan is_cancel != 1 tetap ditolak tanpa HTTP/insert.
+        $disabledId = $this->createOrderRow($this->testUser, [
+            'status' => 'Pending',
+            'is_cancel' => 0,
+            'next_cancel' => $past,
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $disabledId)
+            ->assertStatus(422)
+            ->assertJson([
+                'status' => false,
+                'message' => 'Pesanan tidak dapat dibatalkan.',
+            ]);
+        $this->assertSame(0, DB::table('cancel_list')->where('order_id', $disabledId)->count());
+
+        Http::assertSentCount(1 + count($allowedStatuses));
     }
 
     public function test_cancel_with_four_byte_emoji_service_and_provider_log_is_stored_safely(): void
@@ -671,11 +737,15 @@ class UserOrderActionsTest extends TestCase
             (int) DB::table('cancel_list')->where('id', $cancelId)->value('api_cancel_id')
         );
         $this->assertSame(
+            0,
+            (int) DB::table('cancel_list')->where('id', $cancelId)->value('api_log_cancel')
+        );
+        $this->assertSame(
             now()->addMinutes(1440)->toDateTimeString(),
             (string) DB::table('order_list')->where('id', $cancelOrderId)->value('next_cancel')
         );
 
-        // Refill hanya untuk order berstatus Success/Completed, jadi pakai order terpisah.
+        // Order terpisah untuk refill (status tidak lagi menjadi gerbang aksi).
         $refillOrderId = $this->createOrderRow($this->testUser, [
             'api_id' => $manualApiId,
             'is_refill' => 1,
@@ -691,6 +761,10 @@ class UserOrderActionsTest extends TestCase
         $this->assertSame(
             0,
             (int) DB::table('refill_list')->where('id', $refillId)->value('api_refill_id')
+        );
+        $this->assertSame(
+            0,
+            (int) DB::table('refill_list')->where('id', $refillId)->value('api_log_refill')
         );
         $this->assertSame(
             now()->addDay()->toDateTimeString(),
@@ -783,25 +857,45 @@ class UserOrderActionsTest extends TestCase
             ->assertRedirect('/order/history')
             ->assertSessionHas('responseError', 'Refill belum bisa digunakan.');
 
-        $nonSuccessRefillId = $this->createOrderRow($this->testUser, [
+        // Status Pending yang dulu digate kini sukses walau lewat request form.
+        $pendingRefillId = $this->createOrderRow($this->testUser, [
             'status' => 'Pending',
             'is_refill' => 1,
             'next_refill' => $past,
         ]);
 
         $this->actingAs($this->testUser, 'web')
-            ->post('/order/refill/' . $nonSuccessRefillId)
+            ->post('/order/refill/' . $pendingRefillId)
             ->assertRedirect('/order/history')
-            ->assertSessionHas('responseError', 'Refill belum bisa digunakan.');
+            ->assertSessionHas('responseSuccess', 'Refill berhasil diproses');
 
-        $successOrderId = $this->createOrderRow($this->testUser, [
+        // Status Success yang dulu digate untuk cancel kini sukses.
+        $successCancelOrderId = $this->createOrderRow($this->testUser, [
             'status' => 'Success',
             'is_cancel' => 1,
             'next_cancel' => $past,
         ]);
 
         $this->actingAs($this->testUser, 'web')
-            ->post('/order/cancel/' . $successOrderId)
+            ->post('/order/cancel/' . $successCancelOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseSuccess', 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit');
+
+        // Cooldown cancel pada request form juga menjadi flash responseError.
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/cancel/' . $successCancelOrderId)
+            ->assertRedirect('/order/history')
+            ->assertSessionHas('responseError', self::CANCEL_FAILED);
+
+        // Flag cancel mati tetap error.
+        $disabledCancelId = $this->createOrderRow($this->testUser, [
+            'status' => 'Pending',
+            'is_cancel' => 0,
+            'next_cancel' => $past,
+        ]);
+
+        $this->actingAs($this->testUser, 'web')
+            ->post('/order/cancel/' . $disabledCancelId)
             ->assertRedirect('/order/history')
             ->assertSessionHas('responseError', 'Pesanan tidak dapat dibatalkan.');
     }

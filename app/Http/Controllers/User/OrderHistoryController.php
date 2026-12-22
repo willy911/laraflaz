@@ -24,12 +24,6 @@ class OrderHistoryController extends Controller
     /** Cooldown cancel user Flazpedia setelah cancel web berhasil: 24 jam. */
     private const CANCEL_COOLDOWN_MINUTES = 1440;
 
-    /** Status (lowercase, sudah trim) yang mengizinkan refill. */
-    private const REFILL_ALLOWED_STATUSES = ['success', 'completed'];
-
-    /** Status (lowercase, sudah trim) yang melarang cancel. */
-    private const CANCEL_BLOCKED_STATUSES = ['error', 'partial', 'success', 'completed'];
-
     public function __construct(
         private readonly OrderActionService $orderActionService,
     ) {}
@@ -114,7 +108,7 @@ class OrderHistoryController extends Controller
                 : $this->redirectHistoryError('Pesanan tidak ditemukan.');
         }
 
-        if ((int) $order->is_refill !== 1 || ! $this->statusAllowsRefill($order)) {
+        if ((int) $order->is_refill !== 1) {
             return $isJson
                 ? $this->jsonActionError('Refill belum bisa digunakan.', 422)
                 : $this->redirectHistoryError('Refill belum bisa digunakan.');
@@ -163,7 +157,7 @@ class OrderHistoryController extends Controller
                 : $this->redirectHistoryError('Pesanan tidak ditemukan.');
         }
 
-        if ((int) $order->is_cancel !== 1 || ! $this->statusAllowsCancel($order)) {
+        if ((int) $order->is_cancel !== 1) {
             return $isJson
                 ? $this->jsonActionError('Pesanan tidak dapat dibatalkan.', 422)
                 : $this->redirectHistoryError('Pesanan tidak dapat dibatalkan.');
@@ -270,32 +264,15 @@ class OrderHistoryController extends Controller
         return $data;
     }
 
-    private function normalizedStatus(OrderList $order): string
-    {
-        return strtolower(trim((string) $order->status));
-    }
-
-    private function statusAllowsRefill(OrderList $order): bool
-    {
-        return in_array($this->normalizedStatus($order), self::REFILL_ALLOWED_STATUSES, true);
-    }
-
-    private function statusAllowsCancel(OrderList $order): bool
-    {
-        return ! in_array($this->normalizedStatus($order), self::CANCEL_BLOCKED_STATUSES, true);
-    }
-
     private function refillAvailable(OrderList $order): bool
     {
         return (int) $order->is_refill === 1
-            && $this->statusAllowsRefill($order)
             && $this->cooldownPassed($order->next_refill);
     }
 
     private function cancelAvailable(OrderList $order): bool
     {
         return (int) $order->is_cancel === 1
-            && $this->statusAllowsCancel($order)
             && $this->cooldownPassed($order->next_cancel);
     }
 

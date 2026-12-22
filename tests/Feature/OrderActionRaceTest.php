@@ -293,19 +293,18 @@ class OrderActionRaceTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_rejected_time_and_status_gates_do_not_call_http_or_change_db(): void
+    public function test_rejected_cooldown_flag_and_ownership_gates_do_not_call_http_or_change_db(): void
     {
         Http::fake();
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
 
+        // Status order tidak lagi menjadi gerbang; yang tersisa: cooldown dan flag layanan.
         $cancelCases = [
             ['status' => 'Pending', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
-            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
-            ['status' => '  sUcCeSs ', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
-            ['status' => 'Completed', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
-            ['status' => 'Error', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
             ['status' => 'Pending', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Success', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
         ];
 
         foreach ($cancelCases as $case) {
@@ -327,10 +326,9 @@ class OrderActionRaceTest extends TestCase
 
         $refillCases = [
             ['status' => 'Success', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
-            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
-            ['status' => 'Processing', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
-            ['status' => 'Partially', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
             ['status' => 'Success', 'is_refill' => 0, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Pending', 'is_refill' => 0, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
         ];
 
         foreach ($refillCases as $case) {
@@ -354,7 +352,9 @@ class OrderActionRaceTest extends TestCase
         $foreignOrderId = $this->createOrderRow($this->otherUser, [
             'status' => 'Pending',
             'is_cancel' => 1,
+            'is_refill' => 1,
             'next_cancel' => $past,
+            'next_refill' => $past,
         ]);
         $beforeForeign = DB::table('order_list')->where('id', $foreignOrderId)->first();
 
@@ -362,9 +362,14 @@ class OrderActionRaceTest extends TestCase
             fn () => app(OrderActionService::class)->requestCancel($this->testUser, $foreignOrderId),
             'Pesanan tidak ditemukan'
         );
+        $this->assertActionThrows(
+            fn () => app(OrderActionService::class)->requestRefill($this->testUser, $foreignOrderId),
+            'Pesanan tidak ditemukan'
+        );
 
         $this->assertEquals($beforeForeign, DB::table('order_list')->where('id', $foreignOrderId)->first());
         $this->assertSame(0, DB::table('cancel_list')->where('order_id', $foreignOrderId)->count());
+        $this->assertSame(0, DB::table('refill_list')->where('order_id', $foreignOrderId)->count());
 
         Http::assertNothingSent();
     }

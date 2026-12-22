@@ -9,9 +9,11 @@ use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\TicketController;
 use App\Models\Admin;
 use App\Models\OrderList;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -34,6 +36,12 @@ class AdminOrdersDepositsTicketsTest extends TestCase
 
     private const DEPOSIT_BALANCE = 9900.0;
 
+    private const API_NAME_PREFIX = 'zz_batch7b_api_';
+
+    private const CANCEL_END_POINT = 'https://zz-batch7b.test/api/cancel';
+
+    private const REFILL_END_POINT = 'https://zz-batch7b.test/api/refill';
+
     private ?Admin $admin = null;
 
     private int $userId = 0;
@@ -45,6 +53,8 @@ class AdminOrdersDepositsTicketsTest extends TestCase
     private string $depositReference = '';
 
     private int $orderId = 0;
+
+    private int $manualApiId = 0;
 
     private int $ticketId = 0;
 
@@ -105,9 +115,10 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $this->assertSame(1, $this->depositLogCount());
     }
 
-    public function test_force_refill_and_force_cancel_create_pending_rows_in_local_mode(): void
+    public function test_force_refill_and_force_cancel_use_manual_provider_without_http(): void
     {
         $this->actingAs($this->admin, 'admin');
+        Http::fake();
 
         $controller = app(OrderController::class);
 
@@ -116,12 +127,24 @@ class AdminOrdersDepositsTicketsTest extends TestCase
 
         // next_refill disposable diset jauh di masa depan: force_* admin ala CI
         // memang tidak punya gerbang waktu, jadi tetap harus berhasil (bypass).
-        $controller->forceRefill($this->adminRequest("/admin/order/{$this->orderId}/force-refill"), $this->orderId);
+        $refillResponse = $controller->forceRefill(
+            $this->adminRequest("/admin/order/{$this->orderId}/force-refill"),
+            $this->orderId
+        );
+
+        $this->assertInstanceOf(RedirectResponse::class, $refillResponse);
+        $this->assertSame(
+            'Force refill berhasil diproses.',
+            $refillResponse->getSession()?->get('responseSuccess')
+        );
+        $this->assertNull($refillResponse->getSession()?->get('responseError'));
 
         $refill = DB::table('refill_list')->where('order_id', $this->orderId)->first();
         $this->assertNotNull($refill, 'Force refill harus membuat baris refill_list.');
         $this->assertSame($this->userId, (int) $refill->user_id);
+        $this->assertSame($this->manualApiId, (int) $refill->api_id);
         $this->assertSame('0', (string) $refill->api_refill_id);
+        $this->assertSame('0', (string) $refill->api_log_refill);
 
         if (Schema::hasColumn('refill_list', 'status')) {
             $this->assertSame('Pending', (string) $refill->status);
@@ -129,20 +152,247 @@ class AdminOrdersDepositsTicketsTest extends TestCase
 
         $this->assertNextAdvancedToTomorrow('next_refill');
 
-        $controller->forceCancel($this->adminRequest("/admin/order/{$this->orderId}/force-cancel"), $this->orderId);
+        $cancelResponse = $controller->forceCancel(
+            $this->adminRequest("/admin/order/{$this->orderId}/force-cancel"),
+            $this->orderId
+        );
+
+        $this->assertInstanceOf(RedirectResponse::class, $cancelResponse);
+        $this->assertSame(
+            'Force cancel berhasil diproses.',
+            $cancelResponse->getSession()?->get('responseSuccess')
+        );
+        $this->assertNull($cancelResponse->getSession()?->get('responseError'));
 
         $cancel = DB::table('cancel_list')->where('order_id', $this->orderId)->first();
         $this->assertNotNull($cancel, 'Force cancel harus membuat baris cancel_list.');
         $this->assertSame($this->userId, (int) $cancel->user_id);
+        $this->assertSame($this->manualApiId, (int) $cancel->api_id);
         $this->assertSame('0', (string) $cancel->api_cancel_id);
+        $this->assertSame('0', (string) $cancel->api_log_cancel);
         $this->assertFalse(Schema::hasColumn('cancel_list', 'status'), 'cancel_list memang tanpa kolom status di skema.');
 
         $this->assertNextAdvancedToTomorrow('next_cancel');
+
+        // Provider manual: nol HTTP.
+        Http::assertNothingSent();
+    }
+
+    public function test_force_refill_and_force_cancel_call_non_manual_provider_for_formerly_blocked_statuses(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $apiId = $this->createApiFixture(manual: false);
+        $providerApiKey = (string) DB::table('api')->where('id', $apiId)->value('api_key');
+
+        $sent = [];
+        $providerSequence = 0;
+        $expectedRefillIds = [];
+        $expectedCancelIds = [];
+        $expectedRefillBodies = [];
+        $expectedCancelBodies = [];
+
+        Http::fake(function ($request) use (
+            &$sent,
+            &$providerSequence,
+            &$expectedRefillIds,
+            &$expectedCancelIds,
+            &$expectedRefillBodies,
+            &$expectedCancelBodies
+        ) {
+            $url = (string) $request->url();
+            $providerSequence++;
+
+            $sent[] = [
+                'url' => $url,
+                'method' => $request->method(),
+                'is_form' => $request->isForm(),
+                'data' => $request->data(),
+            ];
+
+            if (str_contains($url, '/refill')) {
+                $id = 'zz-b7b-ref-'.$providerSequence;
+                $body = json_encode(['refill' => $id, 'padding' => str_repeat('x', 150)]);
+                $expectedRefillIds[] = $id;
+                $expectedRefillBodies[] = $body;
+
+                return Http::response($body, 200, ['Content-Type' => 'application/json']);
+            }
+
+            if (str_contains($url, '/cancel')) {
+                $id = 'zz-b7b-can-'.$providerSequence;
+                $body = json_encode(['cancel' => $id, 'padding' => str_repeat('x', 150)]);
+                $expectedCancelIds[] = $id;
+                $expectedCancelBodies[] = $body;
+
+                return Http::response($body, 200, ['Content-Type' => 'application/json']);
+            }
+
+            return Http::response(['error' => 'unexpected endpoint'], 404);
+        });
+
+        $controller = app(OrderController::class);
+        $statuses = ['Success', 'Error', 'Partial'];
+
+        foreach ($statuses as $status) {
+            $apiOrderId = 'zz-b7b-poid-'.Str::lower($status).'-'.Str::lower(Str::random(6));
+            $orderId = $this->makeForceOrder($apiId, $status, $apiOrderId);
+
+            // Force refill: status yang dulu diblokir + next_refill +30 hari
+            // tetap memanggil provider HTTP dan memajukan next_refill.
+            $refillResponse = $controller->forceRefill(
+                $this->adminRequest("/admin/order/{$orderId}/force-refill"),
+                $orderId
+            );
+
+            $this->assertInstanceOf(RedirectResponse::class, $refillResponse);
+            $this->assertSame(
+                'Force refill berhasil diproses.',
+                $refillResponse->getSession()?->get('responseSuccess'),
+                "Force refill flash mismatch for status {$status}."
+            );
+            $this->assertNull($refillResponse->getSession()?->get('responseError'));
+
+            $refillSent = $sent[array_key_last($sent)];
+            $this->assertSame(self::REFILL_END_POINT, $refillSent['url']);
+            $this->assertSame('POST', $refillSent['method']);
+            $this->assertTrue($refillSent['is_form'], 'Provider request harus form-urlencoded.');
+            $this->assertSame($apiOrderId, $refillSent['data']['order_id'] ?? null);
+            $this->assertSame($providerApiKey, $refillSent['data']['api_key'] ?? null);
+
+            $refill = DB::table('refill_list')->where('order_id', $orderId)->first();
+            $this->assertNotNull($refill, "Force refill harus membuat refill_list untuk status {$status}.");
+            $this->assertSame($this->userId, (int) $refill->user_id);
+            $this->assertSame($apiId, (int) $refill->api_id);
+            $this->assertSame(end($expectedRefillIds), (string) $refill->api_refill_id);
+            $this->assertSame(
+                mb_substr(end($expectedRefillBodies), 0, 100),
+                (string) $refill->api_log_refill
+            );
+
+            if (Schema::hasColumn('refill_list', 'status')) {
+                $this->assertSame('Pending', (string) $refill->status);
+            }
+
+            $this->assertNextAdvancedToTomorrow('next_refill', $orderId);
+
+            // Force cancel: status sama dan next_cancel +30 hari tetap HTTP.
+            $cancelResponse = $controller->forceCancel(
+                $this->adminRequest("/admin/order/{$orderId}/force-cancel"),
+                $orderId
+            );
+
+            $this->assertInstanceOf(RedirectResponse::class, $cancelResponse);
+            $this->assertSame(
+                'Force cancel berhasil diproses.',
+                $cancelResponse->getSession()?->get('responseSuccess'),
+                "Force cancel flash mismatch for status {$status}."
+            );
+            $this->assertNull($cancelResponse->getSession()?->get('responseError'));
+
+            $cancelSent = $sent[array_key_last($sent)];
+            $this->assertSame(self::CANCEL_END_POINT, $cancelSent['url']);
+            $this->assertSame('POST', $cancelSent['method']);
+            $this->assertTrue($cancelSent['is_form'], 'Provider request harus form-urlencoded.');
+            $this->assertSame($apiOrderId, $cancelSent['data']['order_id'] ?? null);
+            $this->assertSame($providerApiKey, $cancelSent['data']['api_key'] ?? null);
+
+            $cancel = DB::table('cancel_list')->where('order_id', $orderId)->first();
+            $this->assertNotNull($cancel, "Force cancel harus membuat cancel_list untuk status {$status}.");
+            $this->assertSame($this->userId, (int) $cancel->user_id);
+            $this->assertSame($apiId, (int) $cancel->api_id);
+            $this->assertSame(end($expectedCancelIds), (string) $cancel->api_cancel_id);
+            $this->assertSame(
+                mb_substr(end($expectedCancelBodies), 0, 100),
+                (string) $cancel->api_log_cancel
+            );
+
+            $this->assertNextAdvancedToTomorrow('next_cancel', $orderId);
+        }
+
+        $this->assertSame(count($statuses) * 2, count($sent));
+        Http::assertSentCount(count($statuses) * 2);
+    }
+
+    public function test_force_refill_and_force_cancel_rollback_and_flash_error_when_provider_fails(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $apiId = $this->createApiFixture(manual: false);
+        $originalNextRefill = '2030-01-01 00:00:00';
+        $originalNextCancel = '2030-01-02 00:00:00';
+
+        $orderId = $this->makeForceOrder($apiId, 'Success', 'zz-b7b-fail-'.Str::lower(Str::random(8)), [
+            'next_refill' => $originalNextRefill,
+            'next_cancel' => $originalNextCancel,
+        ]);
+
+        Http::fake(function ($request) {
+            $url = (string) $request->url();
+
+            if (str_contains($url, '/refill')) {
+                return Http::response('provider down', 500);
+            }
+
+            if (str_contains($url, '/cancel')) {
+                // JSON valid tanpa key id provider -> harus dianggap gagal.
+                return Http::response(json_encode(['message' => 'no id returned']), 200, [
+                    'Content-Type' => 'application/json',
+                ]);
+            }
+
+            return Http::response(['error' => 'unexpected endpoint'], 404);
+        });
+
+        $controller = app(OrderController::class);
+
+        $refillResponse = $controller->forceRefill(
+            $this->adminRequest("/admin/order/{$orderId}/force-refill"),
+            $orderId
+        );
+
+        $this->assertInstanceOf(RedirectResponse::class, $refillResponse);
+        $this->assertSame(
+            'Force refill gagal diproses.',
+            $refillResponse->getSession()?->get('responseError')
+        );
+        $this->assertNull($refillResponse->getSession()?->get('responseSuccess'));
+        $this->assertSame(0, (int) DB::table('refill_list')->where('order_id', $orderId)->count());
+        $this->assertSame(
+            $originalNextRefill,
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_refill'),
+            'Provider gagal: next_refill harus di-rollback.'
+        );
+
+        $cancelResponse = $controller->forceCancel(
+            $this->adminRequest("/admin/order/{$orderId}/force-cancel"),
+            $orderId
+        );
+
+        $this->assertInstanceOf(RedirectResponse::class, $cancelResponse);
+        $this->assertSame(
+            'Force cancel gagal diproses.',
+            $cancelResponse->getSession()?->get('responseError')
+        );
+        $this->assertNull($cancelResponse->getSession()?->get('responseSuccess'));
+        $this->assertSame(0, (int) DB::table('cancel_list')->where('order_id', $orderId)->count());
+        $this->assertSame(
+            $originalNextCancel,
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel'),
+            'Provider gagal: next_cancel harus di-rollback.'
+        );
+        $this->assertSame(
+            $originalNextRefill,
+            (string) DB::table('order_list')->where('id', $orderId)->value('next_refill')
+        );
+
+        Http::assertSentCount(2);
     }
 
     public function test_force_cancel_strips_four_byte_emoji_from_cancel_list(): void
     {
         $this->actingAs($this->admin, 'admin');
+        Http::fake();
 
         // Mojibake UTF-8 yang dibaca sebagai Windows-1252: setelah repairName()
         // menjadi emoji 4-byte (🚀) yang ditolak kolom utf8mb3 cancel_list.
@@ -181,6 +431,7 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $this->assertSame('0', (string) $cancel->api_cancel_id);
         $this->assertSame('0', (string) $cancel->api_log_cancel);
         $this->assertNextAdvancedToTomorrow('next_cancel');
+        Http::assertNothingSent();
     }
 
     public function test_ticket_admin_reply_sets_responded_status_and_saves_reply(): void
@@ -275,9 +526,10 @@ class AdminOrdersDepositsTicketsTest extends TestCase
             ->count();
     }
 
-    private function assertNextAdvancedToTomorrow(string $column): void
+    private function assertNextAdvancedToTomorrow(string $column, ?int $orderId = null): void
     {
-        $next = DB::table('order_list')->where('id', $this->orderId)->value($column);
+        $orderId ??= $this->orderId;
+        $next = DB::table('order_list')->where('id', $orderId)->value($column);
         $this->assertNotNull($next, "order_list.{$column} harus terisi setelah force_*.");
 
         $timestamp = strtotime((string) $next);
@@ -341,6 +593,8 @@ class AdminOrdersDepositsTicketsTest extends TestCase
             'updated_at' => $now,
         ]);
 
+        $this->manualApiId = $this->createApiFixture(manual: true);
+
         $this->orderId = (int) DB::table('order_list')->insertGetId([
             'user_id' => $this->userId,
             'service_id' => null,
@@ -355,7 +609,7 @@ class AdminOrdersDepositsTicketsTest extends TestCase
             'is_refill' => 1,
             'is_cancel' => 1,
             'total_refund' => 0.0,
-            'api_id' => 0,
+            'api_id' => $this->manualApiId,
             'next_refill' => now()->addDays(30)->toDateTimeString(),
             'next_cancel' => now()->addDays(30)->toDateTimeString(),
             'created_at' => $now,
@@ -406,5 +660,94 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         }
 
         DB::table('admin')->where('username', self::ADMIN_USERNAME)->delete();
+
+        $apiIds = DB::table('api')
+            ->where('name', 'like', self::API_NAME_PREFIX.'%')
+            ->pluck('id')
+            ->all();
+
+        if ($apiIds !== []) {
+            DB::table('api_request_param')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api_cancel')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api_refill')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api')->whereIn('id', $apiIds)->delete();
+        }
+    }
+
+    private function createApiFixture(bool $manual): int
+    {
+        $apiId = (int) DB::table('api')->insertGetId([
+            'name' => self::API_NAME_PREFIX.($manual ? 'manual_' : 'remote_').Str::lower(Str::random(8)),
+            'api_id' => 'zz-b7b-api-'.Str::lower(Str::random(8)),
+            'api_key' => 'zz-b7b-key-'.Str::lower(Str::random(8)),
+            'secret_key' => Str::random(16),
+            'is_manual' => $manual ? 1 : 0,
+            'status' => 1,
+        ]);
+
+        if ($manual) {
+            return $apiId;
+        }
+
+        DB::table('api_cancel')->insert([
+            'api_id' => $apiId,
+            'end_point' => self::CANCEL_END_POINT,
+            'success_response' => '{}',
+            'method' => 'POST',
+            'cancel_id_key' => 'cancel',
+        ]);
+        DB::table('api_refill')->insert([
+            'api_id' => $apiId,
+            'end_point' => self::REFILL_END_POINT,
+            'success_response' => '{}',
+            'method' => 'POST',
+            'refill_id_key' => 'refill',
+        ]);
+
+        foreach (['cancel', 'refill'] as $type) {
+            DB::table('api_request_param')->insert([
+                'param_key' => 'order_id',
+                'param_value' => 'order_id',
+                'param_type' => 'table_column',
+                'api_type' => $type,
+                'api_id' => $apiId,
+            ]);
+            DB::table('api_request_param')->insert([
+                'param_key' => 'api_key',
+                'param_value' => '@@provider_default:api_key@@',
+                'param_type' => 'custom',
+                'api_type' => $type,
+                'api_id' => $apiId,
+            ]);
+        }
+
+        return $apiId;
+    }
+
+    private function makeForceOrder(int $apiId, string $status, string $apiOrderId, array $overrides = []): int
+    {
+        $now = now()->toDateTimeString();
+
+        return (int) DB::table('order_list')->insertGetId(array_merge([
+            'user_id' => $this->userId,
+            'service_id' => null,
+            'service' => 'ZZ Batch7b Service',
+            'target' => 'https://example.test/zz-batch7b-target',
+            'quantity' => 100,
+            'price' => 5000.0,
+            'profit' => 0.0,
+            'status' => $status,
+            'is_api' => 0,
+            'is_refund' => 0,
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'total_refund' => 0.0,
+            'api_id' => $apiId,
+            'api_order_id' => $apiOrderId,
+            'next_refill' => now()->addDays(30)->toDateTimeString(),
+            'next_cancel' => now()->addDays(30)->toDateTimeString(),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $overrides));
     }
 }

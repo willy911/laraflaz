@@ -19,7 +19,8 @@ use Tests\TestCase;
  * WAJIB dijalankan dengan DB_DATABASE=fp_test_dev — tidak pernah menulis
  * ke database lain. Setiap test membuat user disposable `zz_apiwrite_test*`
  * beserta seluruh jejak tulisnya dan membersihkannya di tearDown
- * (log_balance_usage, refill_list, cancel_list, order_list, deposit, user).
+ * (log_balance_usage, refill_list, cancel_list, order_list, deposit, user,
+ * api + api_cancel/api_refill/api_request_param disposable).
  *
  * Catatan: route /api/* untuk endpoint tulis diwiring oleh mandor, jadi
  * test ini bisa gagal 404 sampai wiring selesai. Provider/gateway
@@ -28,6 +29,8 @@ use Tests\TestCase;
 class LegacyApiWriteTest extends TestCase
 {
     private const USERNAME_PREFIX = 'zz_apiwrite_test';
+
+    private const API_NAME_PREFIX = 'zz_apiwrite_test_api_';
 
     private const CANCEL_FAILED = 'Gagal Melakukan Permintaan cancel (Waktu cancel Sebelumnya Belum Selesai)';
 
@@ -50,7 +53,18 @@ class LegacyApiWriteTest extends TestCase
         $selected = DB::selectOne('SELECT DATABASE() AS db')->db ?? null;
         $this->assertSame('fp_test_dev', $selected, 'Selected database must be fp_test_dev.');
 
-        foreach (['user', 'order_list', 'cancel_list', 'refill_list', 'deposit', 'service'] as $table) {
+        foreach ([
+            'user',
+            'order_list',
+            'cancel_list',
+            'refill_list',
+            'deposit',
+            'service',
+            'api',
+            'api_cancel',
+            'api_refill',
+            'api_request_param',
+        ] as $table) {
             if (! Schema::hasTable($table)) {
                 $this->markTestSkipped('Legacy API write tests require the fp_test_dev ' . $table . ' table.');
             }
@@ -81,7 +95,7 @@ class LegacyApiWriteTest extends TestCase
             ], 200);
         });
 
-        $this->cleanupTestUsers();
+        $this->cleanupDisposableData();
         $this->testUser = $this->makeTestUser();
         $this->secretKey = LegacyCrypto::encrypt((string) $this->testUser->id);
     }
@@ -89,7 +103,7 @@ class LegacyApiWriteTest extends TestCase
     protected function tearDown(): void
     {
         try {
-            $this->cleanupTestUsers();
+            $this->cleanupDisposableData();
         } finally {
             $this->testUser = null;
             $this->secretKey = '';
@@ -172,10 +186,10 @@ class LegacyApiWriteTest extends TestCase
             'user_id' => $this->testUser->id,
             'order_id' => $orderId,
         ]);
-        $this->assertStringStartsWith(
-            'zz-can-',
-            (string) DB::table('cancel_list')->where('id', $cancelId)->value('api_cancel_id')
-        );
+        $cancelRow = DB::table('cancel_list')->where('id', $cancelId)->first();
+        $this->assertStringStartsWith('zz-can-', (string) $cancelRow->api_cancel_id);
+        $this->assertStringContainsString('zz-can-', (string) $cancelRow->api_log_cancel);
+        $this->assertNextCooldownAdvanced('next_cancel', $orderId);
 
         DB::table('order_list')->where('id', $orderId)->update([
             'status' => 'Success',
@@ -195,10 +209,10 @@ class LegacyApiWriteTest extends TestCase
             'order_id' => $orderId,
             'status' => 'Pending',
         ]);
-        $this->assertStringStartsWith(
-            'zz-ref-',
-            (string) DB::table('refill_list')->where('id', $refillId)->value('api_refill_id')
-        );
+        $refillRow = DB::table('refill_list')->where('id', $refillId)->first();
+        $this->assertStringStartsWith('zz-ref-', (string) $refillRow->api_refill_id);
+        $this->assertStringContainsString('zz-ref-', (string) $refillRow->api_log_refill);
+        $this->assertNextCooldownAdvanced('next_refill', $orderId);
 
         // status_refill membaca baris refill yang baru dibuat.
         $this->post('/api/status_refill', $this->payload(['id' => $refillId]))
@@ -215,23 +229,23 @@ class LegacyApiWriteTest extends TestCase
         Http::assertSentCount(3);
     }
 
-    public function test_cancel_rejects_forbidden_status_flag_and_cooldown(): void
+    public function test_cancel_rejects_disabled_flag_and_active_cooldown(): void
     {
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
 
+        // Status order tidak lagi menjadi gerbang; penolakan hanya dari flag
+        // layanan is_cancel dan cooldown next_cancel yang belum lewat.
         $cases = [
-            ['status' => 'Error', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
-            ['status' => 'Partial', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
-            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
-            ['status' => 'Completed', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
-            ['status' => '  sUcCeSs ', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
             ['status' => 'Pending', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Success', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
             ['status' => 'Pending', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
         ];
 
         foreach ($cases as $case) {
             $message = $case['message'];
+            $nextCancel = $case['next_cancel'];
             unset($case['message']);
 
             $orderId = $this->createOrderRow($case);
@@ -242,27 +256,32 @@ class LegacyApiWriteTest extends TestCase
                 ->assertJsonPath('data', $message);
 
             $this->assertSame(0, DB::table('cancel_list')->where('order_id', $orderId)->count());
+            $this->assertSame(
+                $nextCancel,
+                (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel')
+            );
         }
 
         Http::assertNothingSent();
     }
 
-    public function test_refill_rejects_forbidden_status_flag_and_cooldown(): void
+    public function test_refill_rejects_disabled_flag_and_active_cooldown(): void
     {
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
 
+        // Status order tidak lagi menjadi gerbang; penolakan hanya dari flag
+        // layanan is_refill dan cooldown next_refill yang belum lewat.
         $cases = [
-            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
-            ['status' => 'Processing', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
-            ['status' => 'Error', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
-            ['status' => 'Partial', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
             ['status' => 'Success', 'is_refill' => 0, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Pending', 'is_refill' => 0, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
             ['status' => 'Success', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
         ];
 
         foreach ($cases as $case) {
             $message = $case['message'];
+            $nextRefill = $case['next_refill'];
             unset($case['message']);
 
             $orderId = $this->createOrderRow($case);
@@ -273,8 +292,93 @@ class LegacyApiWriteTest extends TestCase
                 ->assertJsonPath('data', $message);
 
             $this->assertSame(0, DB::table('refill_list')->where('order_id', $orderId)->count());
+            $this->assertSame(
+                $nextRefill,
+                (string) DB::table('order_list')->where('id', $orderId)->value('next_refill')
+            );
         }
 
+        Http::assertNothingSent();
+    }
+
+    public function test_cancel_succeeds_for_formerly_forbidden_statuses(): void
+    {
+        $apiId = $this->createManualApiFixture();
+        $past = now()->subDay()->toDateTimeString();
+
+        $statuses = ['Error', 'Partial', 'Success', 'Completed', '  sUcCeSs '];
+
+        foreach ($statuses as $status) {
+            $orderId = $this->createOrderRow([
+                'status' => $status,
+                'is_cancel' => 1,
+                'next_cancel' => $past,
+                'api_id' => $apiId,
+            ]);
+
+            $response = $this->post('/api/cancel', $this->payload(['id' => $orderId]));
+
+            $response->assertStatus(200)
+                ->assertJsonPath('status', true)
+                ->assertJsonPath('data.order_id', $orderId);
+
+            $cancelId = (int) $response->json('data.cancel_id');
+            $this->assertGreaterThan(0, $cancelId);
+
+            $row = DB::table('cancel_list')->where('id', $cancelId)->first();
+            $this->assertNotNull($row);
+            $this->assertSame($this->testUser->id, (int) $row->user_id);
+            $this->assertSame($orderId, (int) $row->order_id);
+            $this->assertSame($apiId, (int) $row->api_id);
+            $this->assertSame('0', (string) $row->api_cancel_id);
+            $this->assertSame('0', (string) $row->api_log_cancel);
+            $this->assertNextCooldownAdvanced('next_cancel', $orderId);
+        }
+
+        // Provider manual: tanpa HTTP sama sekali.
+        Http::assertNothingSent();
+    }
+
+    public function test_refill_succeeds_for_formerly_forbidden_statuses(): void
+    {
+        $apiId = $this->createManualApiFixture();
+        $past = now()->subDay()->toDateTimeString();
+
+        $statuses = ['Pending', 'Processing', 'Error', 'Partial'];
+
+        foreach ($statuses as $status) {
+            $orderId = $this->createOrderRow([
+                'status' => $status,
+                'is_refill' => 1,
+                'next_refill' => $past,
+                'api_id' => $apiId,
+            ]);
+
+            $response = $this->post('/api/refill', $this->payload(['id' => $orderId]));
+
+            $response->assertStatus(200)
+                ->assertJsonPath('status', true)
+                ->assertJsonPath('data.order_id', $orderId);
+
+            $refillId = (int) $response->json('data.refill_id');
+            $this->assertGreaterThan(0, $refillId);
+
+            $row = DB::table('refill_list')->where('id', $refillId)->first();
+            $this->assertNotNull($row);
+            $this->assertSame($this->testUser->id, (int) $row->user_id);
+            $this->assertSame($orderId, (int) $row->order_id);
+            $this->assertSame($apiId, (int) $row->api_id);
+
+            if (Schema::hasColumn('refill_list', 'status')) {
+                $this->assertSame('Pending', (string) $row->status);
+            }
+
+            $this->assertSame('0', (string) $row->api_refill_id);
+            $this->assertSame('0', (string) $row->api_log_refill);
+            $this->assertNextCooldownAdvanced('next_refill', $orderId);
+        }
+
+        // Provider manual: tanpa HTTP sama sekali.
         Http::assertNothingSent();
     }
 
@@ -420,8 +524,9 @@ class LegacyApiWriteTest extends TestCase
 
     /**
      * Baris order minimal langsung ke DB (tanpa endpoint), untuk menguji
-     * status_refill dan penolakan aksi secara terisolasi (api_id 0 agar
-     * penolakan terjadi sebelum panggilan provider).
+     * status_refill dan penolakan gerbang (flag/cooldown) secara terisolasi.
+     * Default api_id 0 hanya aman untuk kasus yang berhenti sebelum provider;
+     * kasus sukses wajib mengisi api_id provider disposable.
      */
     private function createOrderRow(array $overrides = []): int
     {
@@ -449,6 +554,27 @@ class LegacyApiWriteTest extends TestCase
             'created_at' => $now,
             'updated_at' => $now,
         ], $overrides));
+    }
+
+    private function assertNextCooldownAdvanced(string $column, int $orderId): void
+    {
+        $value = DB::table('order_list')->where('id', $orderId)->value($column);
+        $timestamp = strtotime((string) $value);
+        $this->assertNotFalse($timestamp);
+        $this->assertGreaterThanOrEqual(now()->timestamp + 1439 * 60, $timestamp);
+        $this->assertLessThanOrEqual(now()->timestamp + 1441 * 60, $timestamp);
+    }
+
+    private function createManualApiFixture(): int
+    {
+        return (int) DB::table('api')->insertGetId([
+            'name' => self::API_NAME_PREFIX . Str::lower(Str::random(8)),
+            'api_id' => 'zz-apiwrite-' . Str::lower(Str::random(8)),
+            'api_key' => Str::random(16),
+            'secret_key' => Str::random(16),
+            'is_manual' => 1,
+            'status' => 1,
+        ]);
     }
 
     private function activeNonDirectMethod(): ?object
@@ -492,21 +618,30 @@ class LegacyApiWriteTest extends TestCase
         return $user;
     }
 
-    private function cleanupTestUsers(): void
+    private function cleanupDisposableData(): void
     {
         $ids = DB::table('user')
             ->where('username', 'like', self::USERNAME_PREFIX . '%')
             ->pluck('id');
 
-        if ($ids->isEmpty()) {
-            return;
+        if ($ids->isNotEmpty()) {
+            DB::table('log_balance_usage')->whereIn('user_id', $ids)->delete();
+            DB::table('refill_list')->whereIn('user_id', $ids)->delete();
+            DB::table('cancel_list')->whereIn('user_id', $ids)->delete();
+            DB::table('order_list')->whereIn('user_id', $ids)->delete();
+            DB::table('deposit')->whereIn('user_id', $ids)->delete();
+            DB::table('user')->whereIn('id', $ids)->delete();
         }
 
-        DB::table('log_balance_usage')->whereIn('user_id', $ids)->delete();
-        DB::table('refill_list')->whereIn('user_id', $ids)->delete();
-        DB::table('cancel_list')->whereIn('user_id', $ids)->delete();
-        DB::table('order_list')->whereIn('user_id', $ids)->delete();
-        DB::table('deposit')->whereIn('user_id', $ids)->delete();
-        DB::table('user')->whereIn('id', $ids)->delete();
+        $apiIds = DB::table('api')
+            ->where('name', 'like', self::API_NAME_PREFIX . '%')
+            ->pluck('id');
+
+        if ($apiIds->isNotEmpty()) {
+            DB::table('api_request_param')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api_cancel')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api_refill')->whereIn('api_id', $apiIds)->delete();
+            DB::table('api')->whereIn('id', $apiIds)->delete();
+        }
     }
 }

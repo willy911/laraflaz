@@ -187,34 +187,46 @@ class AdminOrderMassEditTest extends TestCase
         $past = '2020-01-02 00:00:00';
         $future = now()->addDays(5)->toDateTimeString();
 
+        // Flag aksi admin murni mengikuti is_refill/is_cancel; status dan
+        // next_refill/next_cancel tidak lagi menjadi gerbang.
         $cases = [
-            'refill_due' => [
-                ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past],
+            'enabled_success_past' => [
+                ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 true,
-                false,
-            ],
-            'refill_empty' => [
-                ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => null],
                 true,
-                false,
             ],
-            'refill_future' => [
-                ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future],
-                false,
-                false,
+            'enabled_success_future' => [
+                ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future, 'next_cancel' => $future],
+                true,
+                true,
+            ],
+            'enabled_pending_null' => [
+                ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => null, 'next_cancel' => null],
+                true,
+                true,
+            ],
+            'enabled_error_future' => [
+                ['status' => 'Error', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future, 'next_cancel' => $future],
+                true,
+                true,
+            ],
+            'enabled_partial_past' => [
+                ['status' => 'Partial', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                true,
+                true,
             ],
             'refill_disabled' => [
-                ['status' => 'Success', 'is_refill' => 0, 'is_cancel' => 1, 'next_refill' => $past],
-                false,
-                false,
-            ],
-            'cancel_pending' => [
-                ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past],
+                ['status' => 'Success', 'is_refill' => 0, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 true,
             ],
+            'cancel_disabled' => [
+                ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 0, 'next_refill' => $past, 'next_cancel' => $past],
+                true,
+                false,
+            ],
             'no_actions' => [
-                ['status' => 'Pending', 'is_refill' => 0, 'is_cancel' => 0, 'next_refill' => $past],
+                ['status' => 'Pending', 'is_refill' => 0, 'is_cancel' => 0, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 false,
             ],

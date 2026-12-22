@@ -157,9 +157,6 @@ function formatCountdownText(label, nextValue) {
     return `${label} akan tersedia dalam ${days} Hari, ${hours} Jam, ${minutes} Menit.`;
 }
 
-/** Status yang membuat tombol Cancel hilang sepenuhnya (case-insensitive). */
-const CANCEL_HIDDEN_STATUSES = new Set(['error', 'partial', 'success']);
-
 function StatusBadge({ status, quantity, remains }) {
     const statusKey = resolveStatusKey(status);
     const meta = STATUS_META[statusKey];
@@ -231,16 +228,14 @@ function CountdownPopoverBody({ label, nextValue, fallbackMessage }) {
 
 function OrderActions({ order, actionLoading, onRefill, onCancel }) {
     const [openPopover, setOpenPopover] = useState(null);
-    const statusKey = resolveStatusKey(order.status);
     const showRefill = Boolean(order.is_refill);
-    const showCancel = Boolean(order.is_cancel) && !CANCEL_HIDDEN_STATUSES.has(statusKey);
+    const showCancel = Boolean(order.is_cancel);
     const refillAvailable = order.refill_available === true;
     const cancelAvailable = order.cancel_available === true;
     const refillLoading = actionLoading === `refill-${order.id}`;
     const cancelLoading = actionLoading === `cancel-${order.id}`;
     const rowBusy = refillLoading || cancelLoading;
-    const refillFallbackMessage =
-        statusKey === 'success' ? 'Refill belum tersedia.' : 'Refill tersedia setelah pesanan Success.';
+    const refillFallbackMessage = 'Refill belum tersedia.';
 
     if (!showRefill && !showCancel) {
         return <span className="text-muted-foreground">-</span>;

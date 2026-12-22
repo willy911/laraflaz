@@ -5,18 +5,17 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\ApiProvider;
-use App\Models\CancelList;
 use App\Models\OrderList;
-use App\Models\RefillList;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Models\User;
+use App\Services\Legacy\LegacyOrderActionException;
+use App\Services\Legacy\OrderActionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -27,16 +26,11 @@ use Inertia\Response as InertiaResponse;
  * force_refill, force_cancel). Ritual report/filter massal tidak diporting
  * (filter sederhana status + search via query string, sesuai brief).
  *
- * Mode lokal penuh: TIDAK ada panggilan provider eksternal di sini.
- * forceRefill/forceCancel meniru cabang manual CI (api_*_id = 0, log = 0)
- * secara eksplisit sebagai BYPASS controller: CI force_* memang tidak
- * memeriksa gerbang waktu next_refill/next_cancel (hanya refill()/cancel
- * dari sisi user/API yang memeriksanya lewat OrderActionService), jadi
- * service gerbang waktu sengaja TIDAK dipakai di sini — ia juga bisa
- * memanggil provider bila provider calls enabled, yang dilarang brief.
- * Deviasi dari CI non-manual: CI force_* memanggil provider lalu memakai
- * id/log responsnya; di sini selalu 0/0 (mode lokal), next_* dimajukan
- * +1 hari di dalam transaksi yang sama, persis cabang manual CI.
+ * forceRefill/forceCancel didelegasikan ke OrderActionService force
+ * method: mencari order berdasarkan id, melewati gerbang status dan
+ * waktu/cooldown, tetap mewajibkan flag layanan, lalu memanggil provider
+ * (non-manual: HTTP dengan id/log respons; manual: 0/0 tanpa HTTP) dan
+ * memajukan next_refill/next_cancel +1 hari di dalam transaksi yang sama.
  *
  * Field aman eksplisit: api_id tidak pernah dikirim. api_order_id (POID
  * provider) dikirim pada index & show untuk kebutuhan operasional admin.
@@ -372,8 +366,8 @@ class OrderController extends Controller
     }
 
     /**
-     * Force refill admin (CI force_refill) — bypass gerbang waktu di
-     * controller, mode lokal. Lihat docblock kelas.
+     * Force refill admin (CI force_refill) — bypass gerbang status dan
+     * waktu lewat OrderActionService::forceRefill (memanggil provider).
      */
     public function forceRefill(Request $request, $id): RedirectResponse
     {
@@ -393,40 +387,20 @@ class OrderController extends Controller
                 ->with('responseError', 'Layanan ini tidak mendukung refill.');
         }
 
-        $now = now()->toDateTimeString();
-
-        DB::transaction(function () use ($order, $now) {
-            $attributes = [
-                'user_id' => (int) $order->user_id,
-                'order_id' => (int) $order->id,
-                'api_id' => (int) ($order->api_id ?? 0),
-                // Kolom refill_list varchar(111) di skema; potong aman.
-                'service' => mb_substr((string) $order->service, 0, 111),
-                'target' => mb_substr((string) $order->target, 0, 111),
-                'api_refill_id' => 0,
-                'api_log_refill' => 0,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
-
-            if (Schema::hasColumn('refill_list', 'status')) {
-                $attributes['status'] = 'Pending';
-            }
-
-            RefillList::query()->create($attributes);
-
-            $order->forceFill([
-                'next_refill' => now()->addDay()->toDateTimeString(),
-            ])->save();
-        });
+        try {
+            app(OrderActionService::class)->forceRefill((int) $order->id);
+        } catch (LegacyOrderActionException) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Force refill gagal diproses.');
+        }
 
         return back(fallback: self::INDEX_PATH)
             ->with('responseSuccess', 'Force refill berhasil diproses.');
     }
 
     /**
-     * Force cancel admin (CI force_cancel) — bypass gerbang waktu di
-     * controller, mode lokal. Lihat docblock kelas.
+     * Force cancel admin (CI force_cancel) — bypass gerbang status dan
+     * waktu lewat OrderActionService::forceCancel (memanggil provider).
      */
     public function forceCancel(Request $request, $id): RedirectResponse
     {
@@ -446,33 +420,12 @@ class OrderController extends Controller
                 ->with('responseError', 'Layanan ini tidak mendukung cancel.');
         }
 
-        $now = now()->toDateTimeString();
-
-        DB::transaction(function () use ($order, $now) {
-            $attributes = [
-                'user_id' => (int) $order->user_id,
-                'order_id' => (int) $order->id,
-                'api_id' => (int) ($order->api_id ?? 0),
-                'service' => mb_substr((string) $order->service, 0, 111),
-                'target' => mb_substr((string) $order->target, 0, 111),
-                'api_cancel_id' => 0,
-                'api_log_cancel' => 0,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
-
-            // cancel_list di skema tidak punya kolom status (seperti yang
-            // dicatat OrderActionService) — isi hanya bila kolomnya ada.
-            if (Schema::hasColumn('cancel_list', 'status')) {
-                $attributes['status'] = 'Pending';
-            }
-
-            CancelList::query()->create($attributes);
-
-            $order->forceFill([
-                'next_cancel' => now()->addDay()->toDateTimeString(),
-            ])->save();
-        });
+        try {
+            app(OrderActionService::class)->forceCancel((int) $order->id);
+        } catch (LegacyOrderActionException) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Force cancel gagal diproses.');
+        }
 
         return back(fallback: self::INDEX_PATH)
             ->with('responseSuccess', 'Force cancel berhasil diproses.');
@@ -498,15 +451,8 @@ class OrderController extends Controller
      */
     private function safeOrder(OrderList $order, bool $detail): array
     {
-        $nextRefill = $order->next_refill;
-        $nextRefillTimestamp = ($nextRefill === null || $nextRefill === '')
-            ? false
-            : strtotime((string) $nextRefill);
-        $canForceRefill = (int) $order->is_refill === 1
-            && $order->status === 'Success'
-            && ($nextRefillTimestamp === false || now()->timestamp > $nextRefillTimestamp);
-        $canForceCancel = (int) $order->is_cancel === 1
-            && $order->status !== 'Success';
+        $canForceRefill = (int) $order->is_refill === 1;
+        $canForceCancel = (int) $order->is_cancel === 1;
 
         $data = [
             'id' => (int) $order->id,

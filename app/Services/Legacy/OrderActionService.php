@@ -25,21 +25,24 @@ use Throwable;
  *
  * Urutan cabang per aksi (dipakai bersama web dan seluruh API):
  *  1. Order harus milik user; tidak ada -> 'Pesanan tidak ditemukan'.
- *  2. Gerbang layanan + status (case-insensitive, di-trim):
- *     - Refill hanya boleh bila order_list.is_refill = 1 dan status
- *       'Success'/'Completed'. Gagal -> 'Refill belum bisa digunakan.'.
- *     - Cancel hanya boleh bila order_list.is_cancel = 1 dan status BUKAN
- *       'Error'/'Partial'/'Success'/'Completed'. Gagal ->
- *       'Pesanan tidak dapat dibatalkan.'.
- *  3. Gerbang waktu next_cancel/next_refill: bila masih di masa depan,
- *     exception pesan gagal. CATATAN deviasi yang disengaja: CI lama
- *     tidak membalas apa pun di cabang ini (diam), di sini dibalas
- *     eksplisit agar klien API mendapat jawaban.
+ *  2. Gerbang layanan (flag is_refill/is_cancel = 1):
+ *     - Refill gagal -> 'Refill belum bisa digunakan.'.
+ *     - Cancel gagal -> 'Pesanan tidak dapat dibatalkan.'.
+ *     Status order tidak lagi menjadi gerbang.
+ *  3. Gerbang waktu next_cancel/next_refill (khusus request user/API,
+ *     bukan force admin): bila masih di masa depan, exception pesan
+ *     gagal. CATATAN deviasi yang disengaja: CI lama tidak membalas apa
+ *     pun di cabang ini (diam), di sini dibalas eksplisit agar klien API
+ *     mendapat jawaban.
  *  4. Provider manual (ApiProvider.is_manual = 1): tanpa HTTP,
  *     api_cancel_id/api_refill_id = 0 dan log = 0 (persis CI).
  *  5. Non-manual: SATU-SATUNYA cabang HTTP di service ini. Config/
  *     endpoint hilang, HTTP gagal, atau id provider kosong -> exception
  *     pesan gagal, TANPA insert.
+ *
+ * forceRefill/forceCancel (admin) melewati gerbang waktu dan status,
+ * mencari order berdasarkan id, tetap mewajibkan flag layanan, dan
+ * memakai jalur provider yang sama.
  *
  * Sukses: insert cancel_list/refill_list status 'Pending' dan update
  * next_cancel/next_refill order = now + cooldown dalam satu transaksi
@@ -61,12 +64,6 @@ class OrderActionService
     private const CANCEL_UNAVAILABLE = 'Pesanan tidak dapat dibatalkan.';
 
     private const REFILL_UNAVAILABLE = 'Refill belum bisa digunakan.';
-
-    /** Status (lowercase, sudah trim) yang mengizinkan refill. */
-    private const REFILL_ALLOWED_STATUSES = ['success', 'completed'];
-
-    /** Status (lowercase, sudah trim) yang melarang cancel. */
-    private const CANCEL_BLOCKED_STATUSES = ['error', 'partial', 'success', 'completed'];
 
     public function __construct(private OrderPlacementService $orderPlacementService)
     {
@@ -91,6 +88,33 @@ class OrderActionService
     public function requestRefill(User $user, int $orderId): array
     {
         return $this->request($user, $orderId, 'refill');
+    }
+
+    /**
+     * Force cancel admin: bypass gerbang status dan waktu/cooldown, tetap
+     * mewajibkan flag layanan dan memanggil provider bila non-manual.
+     *
+     * @param  int|null  $cooldownMinutes  null = default 1440 menit (1 hari)
+     * @return array{cancel_id: int, order_id: int, msg: string}
+     *
+     * @throws LegacyOrderActionException
+     */
+    public function forceCancel(int $orderId, ?int $cooldownMinutes = null): array
+    {
+        return $this->force($orderId, 'cancel', $cooldownMinutes);
+    }
+
+    /**
+     * Force refill admin: bypass gerbang status dan waktu/cooldown, tetap
+     * mewajibkan flag layanan dan memanggil provider bila non-manual.
+     *
+     * @return array{refill_id: int, order_id: int, msg: string}
+     *
+     * @throws LegacyOrderActionException
+     */
+    public function forceRefill(int $orderId): array
+    {
+        return $this->force($orderId, 'refill');
     }
 
     /**
@@ -137,72 +161,151 @@ class OrderActionService
 
             [$providerId, $providerLog] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
 
-            $apiId = (int) ($lockedOrder->api_id ?? 0);
+            $insertId = $this->createActionRow(
+                $lockedOrder,
+                $isCancel,
+                (int) $user->id,
+                $providerId,
+                $providerLog,
+                $nowString
+            );
 
-            $attributes = [
-                'user_id' => $user->id,
-                'order_id' => (int) $lockedOrder->id,
-                'api_id' => $apiId,
-                'service' => $lockedOrder->service,
-                'target' => $lockedOrder->target,
-                'created_at' => $nowString,
-                'updated_at' => $nowString,
-            ];
-
-            // cancel_list di skema fp_test/fp_test_dev tidak punya kolom
-            // status (refill_list punya) — hanya isi bila kolomnya ada,
-            // agar insert tidak gagal "unknown column" seperti CI lama.
-            $table = $isCancel ? 'cancel_list' : 'refill_list';
-            if (Schema::hasColumn($table, 'status')) {
-                $attributes['status'] = 'Pending';
-            }
-
-            if ($isCancel) {
-                $attributes['api_cancel_id'] = $providerId;
-                $attributes['api_log_cancel'] = $providerLog;
-
-                $row = CancelList::query()->create($attributes);
-            } else {
-                $attributes['api_refill_id'] = $providerId;
-                $attributes['api_log_refill'] = $providerLog;
-
-                $row = RefillList::query()->create($attributes);
-            }
-
-            return [(int) $lockedOrder->id, (int) $row->id];
+            return [(int) $lockedOrder->id, $insertId];
         });
 
+        return $this->formatResult($isCancel, $resultOrderId, $insertId);
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws LegacyOrderActionException
+     */
+    private function force(int $orderId, string $action, ?int $cooldownMinutes = null): array
+    {
+        $isCancel = $action === 'cancel';
+        $failedMessage = $isCancel ? self::CANCEL_FAILED : self::REFILL_FAILED;
+        $nextField = $isCancel ? 'next_cancel' : 'next_refill';
+
+        [$resultOrderId, $insertId] = DB::transaction(function () use ($orderId, $action, $isCancel, $failedMessage, $nextField, $cooldownMinutes): array {
+            $lockedOrder = OrderList::query()
+                ->whereKey($orderId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $lockedOrder) {
+                throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+            }
+
+            if (! $this->actionAllowed($lockedOrder, $isCancel)) {
+                throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
+            }
+
+            $now = now();
+            $nowString = $now->toDateTimeString();
+
+            // Force admin melewati gerbang waktu/cooldown, tetapi klaim
+            // next_* tetap dilakukan sebelum panggilan provider di dalam
+            // transaksi yang sama.
+            $lockedOrder->forceFill([
+                $nextField => $now->copy()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
+            ])->save();
+
+            [$providerId, $providerLog] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
+
+            $insertId = $this->createActionRow(
+                $lockedOrder,
+                $isCancel,
+                (int) $lockedOrder->user_id,
+                $providerId,
+                $providerLog,
+                $nowString
+            );
+
+            return [(int) $lockedOrder->id, $insertId];
+        });
+
+        return $this->formatResult($isCancel, $resultOrderId, $insertId);
+    }
+
+    /**
+     * Gerbang flag layanan: cancel wajib is_cancel = 1, refill wajib
+     * is_refill = 1. Status order tidak membatasi aksi.
+     */
+    private function actionAllowed(OrderList $order, bool $isCancel): bool
+    {
+        if ($isCancel) {
+            return (int) $order->is_cancel === 1;
+        }
+
+        return (int) $order->is_refill === 1;
+    }
+
+    /**
+     * Insert baris cancel_list/refill_list untuk aksi yang sudah lolos
+     * gerbang dan panggilan provider.
+     */
+    private function createActionRow(
+        OrderList $lockedOrder,
+        bool $isCancel,
+        int $userId,
+        mixed $providerId,
+        mixed $providerLog,
+        string $nowString
+    ): int {
+        $apiId = (int) ($lockedOrder->api_id ?? 0);
+
+        $attributes = [
+            'user_id' => $userId,
+            'order_id' => (int) $lockedOrder->id,
+            'api_id' => $apiId,
+            'service' => $lockedOrder->service,
+            'target' => $lockedOrder->target,
+            'created_at' => $nowString,
+            'updated_at' => $nowString,
+        ];
+
+        // cancel_list di skema fp_test/fp_test_dev tidak punya kolom
+        // status (refill_list punya) — hanya isi bila kolomnya ada,
+        // agar insert tidak gagal "unknown column" seperti CI lama.
+        $table = $isCancel ? 'cancel_list' : 'refill_list';
+        if (Schema::hasColumn($table, 'status')) {
+            $attributes['status'] = 'Pending';
+        }
+
+        if ($isCancel) {
+            $attributes['api_cancel_id'] = $providerId;
+            $attributes['api_log_cancel'] = $providerLog;
+
+            $row = CancelList::query()->create($attributes);
+        } else {
+            $attributes['api_refill_id'] = $providerId;
+            $attributes['api_log_refill'] = $providerLog;
+
+            $row = RefillList::query()->create($attributes);
+        }
+
+        return (int) $row->id;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatResult(bool $isCancel, int $orderId, int $insertId): array
+    {
         if ($isCancel) {
             return [
                 'cancel_id' => $insertId,
-                'order_id' => $resultOrderId,
+                'order_id' => $orderId,
                 'msg' => 'Berhasil melakukan permintaan cancel.',
             ];
         }
 
         return [
             'refill_id' => $insertId,
-            'order_id' => $resultOrderId,
+            'order_id' => $orderId,
             'msg' => 'Berhasil melakukan permintaan Refill.',
         ];
-    }
-
-    /**
-     * Gerbang flag layanan + status order (sama dengan aturan web):
-     *  - cancel: is_cancel = 1 dan status bukan Error/Partial/Success/Completed;
-     *  - refill: is_refill = 1 dan status Success/Completed.
-     */
-    private function actionAllowed(OrderList $order, bool $isCancel): bool
-    {
-        $status = strtolower(trim((string) $order->status));
-
-        if ($isCancel) {
-            return (int) $order->is_cancel === 1
-                && ! in_array($status, self::CANCEL_BLOCKED_STATUSES, true);
-        }
-
-        return (int) $order->is_refill === 1
-            && in_array($status, self::REFILL_ALLOWED_STATUSES, true);
     }
 
     /**
