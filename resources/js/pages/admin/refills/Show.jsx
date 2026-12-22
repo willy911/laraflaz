@@ -2,11 +2,11 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table.jsx';
 import { formatDateTime } from '../../../lib/utils.js';
 
 function displayValue(value) {
@@ -17,15 +17,32 @@ function displayValue(value) {
     return value;
 }
 
-// Baris tabel detail: label kiri (muted), nilai kanan.
-function DetailRow({ label, children }) {
-    return (
-        <TableRow>
-            <TableCell className="w-1/2 align-top font-medium whitespace-normal text-muted-foreground uppercase">{label}</TableCell>
-            <TableCell className="align-top break-words whitespace-pre-wrap">{children}</TableCell>
-        </TableRow>
-    );
-}
+// Kolom tabel detail: label kiri (muted), nilai kanan.
+const detailColumns = [
+    {
+        id: 'label',
+        accessorKey: 'label',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        width: '50%',
+        cell: ({ row }) => (
+            <div className="align-top font-medium whitespace-normal text-muted-foreground uppercase">
+                {row.original.label}
+            </div>
+        ),
+    },
+    {
+        id: 'value',
+        accessorKey: 'value',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => (
+            <div className="align-top break-words whitespace-pre-wrap">{row.original.value}</div>
+        ),
+    },
+];
 
 // Warna status refill (controller Refill CI).
 const STATUS_BADGE_VARIANTS = {
@@ -76,6 +93,26 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
         });
     };
 
+    const rows = [
+        { label: 'ID', value: refill.id },
+        { label: 'ID Order', value: displayValue(refill.order_id) },
+        {
+            label: 'Pengguna',
+            value: refill.username ?? refill.user_name ?? (refill.user_id ? `#${refill.user_id}` : '-'),
+        },
+        { label: 'Layanan', value: displayValue(refill.service) },
+        { label: 'Target', value: displayValue(refill.target) },
+        {
+            label: 'Status',
+            value: <StatusBadge status={refill.status} />,
+        },
+        { label: 'API', value: displayValue(refill.api_name) },
+        { label: 'ID Refill Provider', value: displayValue(refill.api_refill_id) },
+        { label: 'Log Refill Provider', value: displayValue(refill.api_log_refill) },
+        { label: 'Tanggal/Waktu Dibuat', value: formatDateTime(refill.created_at) },
+        { label: 'Pembaruan Terbaru', value: formatDateTime(refill.updated_at) },
+    ];
+
     return (
         <div className="space-y-6">
             {!inDialog && (
@@ -92,25 +129,19 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
                     <CardTitle>Detail Refill #{refill.id}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <Table>
-                        <TableBody>
-                            <DetailRow label="ID">{refill.id}</DetailRow>
-                            <DetailRow label="ID Order">{displayValue(refill.order_id)}</DetailRow>
-                            <DetailRow label="Pengguna">
-                                {refill.username ?? refill.user_name ?? (refill.user_id ? `#${refill.user_id}` : '-')}
-                            </DetailRow>
-                            <DetailRow label="Layanan">{displayValue(refill.service)}</DetailRow>
-                            <DetailRow label="Target">{displayValue(refill.target)}</DetailRow>
-                            <DetailRow label="Status">
-                                <StatusBadge status={refill.status} />
-                            </DetailRow>
-                            <DetailRow label="API">{displayValue(refill.api_name)}</DetailRow>
-                            <DetailRow label="ID Refill Provider">{displayValue(refill.api_refill_id)}</DetailRow>
-                            <DetailRow label="Log Refill Provider">{displayValue(refill.api_log_refill)}</DetailRow>
-                            <DetailRow label="Tanggal/Waktu Dibuat">{formatDateTime(refill.created_at)}</DetailRow>
-                            <DetailRow label="Pembaruan Terbaru">{formatDateTime(refill.updated_at)}</DetailRow>
-                        </TableBody>
-                    </Table>
+                    <DataTable
+                        columns={detailColumns}
+                        data={rows}
+                        getRowId={(row, index) => String(row.id ?? index)}
+                        card={false}
+                        showSearch={false}
+                        showFilterToggle={false}
+                        showRowsPerPage={false}
+                        showColumnVisibility={false}
+                        showToolbar={false}
+                        defaultPageSize={100}
+                        storageKey={null}
+                    />
                 </CardContent>
             </Card>
 

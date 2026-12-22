@@ -1,13 +1,14 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, UserPlus, Users, Wallet } from 'lucide-react';
+import { ArrowLeftRight, UserPlus, Users, Wallet } from 'lucide-react';
 
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatRupiah } from '../../../lib/utils.js';
+import { formatRupiah } from '../../../lib/utils.js';
 
 /**
  * Staff & pengguna — port tampilan CI `public/staff/add_user` (kartu Harga
@@ -20,7 +21,7 @@ import { cn, formatRupiah } from '../../../lib/utils.js';
  * tautan /staff/referral.
  *
  * Gaya Tailwind + shadcn mengikuti pola wuzzuser: Card/CardHeader/CardTitle,
- * Label + Input, Table, Badge saldo, Button. Tidak ada kelas Bootstrap.
+ * Label + Input, DataTable, badge saldo, Button. Tidak ada kelas Bootstrap.
  */
 const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -43,10 +44,7 @@ const SELECT_CLASS =
     'border-input focus-visible:border-ring focus-visible:ring-ring/50 dark:bg-input/30 flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function StaffIndex({ staff, balance, list_level = [], price_bonus = {} }) {
-    const items = Array.isArray(staff) ? staff : (staff?.data ?? []);
-    const links = Array.isArray(staff) ? [] : (staff?.links ?? []);
-    const prevLink = links.find((link) => link.label?.includes('Previous') || link.label?.includes('Sebelumnya'));
-    const nextLink = links.find((link) => link.label?.includes('Next') || link.label?.includes('Berikutnya'));
+    const isArrayData = Array.isArray(staff);
 
     const addForm = useForm({
         email: '',
@@ -77,7 +75,67 @@ export default function StaffIndex({ staff, balance, list_level = [], price_bonu
         });
     };
 
-    const priceRows = Object.entries(price_bonus ?? {});
+    const priceRows = Object.entries(price_bonus ?? {}).map(([level, value]) => ({
+        id: level,
+        level,
+        price: value?.price,
+        bonus: value?.bonus,
+    }));
+
+    const priceColumns = [
+        {
+            id: 'level',
+            accessorKey: 'level',
+            headerName: 'Hak Akses',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Hak Akses" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.level}</span>,
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'Harga Pendaftaran',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga Pendaftaran" />,
+            cell: ({ row }) => <span className="whitespace-nowrap">{formatRupiah(row.original.price)}</span>,
+        },
+        {
+            id: 'bonus',
+            accessorKey: 'bonus',
+            headerName: 'Bonus Saldo Pengguna Baru',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Bonus Saldo Pengguna Baru" />,
+            cell: ({ row }) => <span className="whitespace-nowrap">{formatRupiah(row.original.bonus)}</span>,
+        },
+    ];
+
+    const staffColumns = [
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" className="uppercase" />,
+            cell: ({ row }) => <span className="font-bold">{row.original.username}</span>,
+        },
+        {
+            id: 'full_name',
+            accessorKey: 'full_name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" className="uppercase" />,
+            cell: ({ row }) => <span className="whitespace-normal">{row.original.full_name}</span>,
+        },
+        {
+            id: 'level',
+            accessorKey: 'level',
+            headerName: 'Hak Akses',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Hak Akses" className="uppercase" />,
+            cell: ({ row }) => row.original.level,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Terdaftar',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Terdaftar" className="uppercase" />,
+            cell: ({ row }) => <span className="whitespace-nowrap">{formatDate(row.original.created_at)}</span>,
+        },
+    ];
 
     return (
         <UserLayout>
@@ -114,38 +172,18 @@ export default function StaffIndex({ staff, balance, list_level = [], price_bonu
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-3">
-                            <div className="overflow-x-auto">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead scope="col">Hak Akses</TableHead>
-                                            <TableHead scope="col" className="whitespace-nowrap">
-                                                Harga Pendaftaran
-                                            </TableHead>
-                                            <TableHead scope="col" className="whitespace-nowrap">
-                                                Bonus Saldo Pengguna Baru
-                                            </TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {priceRows.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={3} className="py-6 text-center text-sm text-muted-foreground">
-                                                    Belum ada data harga.
-                                                </TableCell>
-                                            </TableRow>
-                                        ) : (
-                                            priceRows.map(([level, value]) => (
-                                                <TableRow key={level}>
-                                                    <TableCell className="font-medium">{level}</TableCell>
-                                                    <TableCell className="whitespace-nowrap">{formatRupiah(value?.price)}</TableCell>
-                                                    <TableCell className="whitespace-nowrap">{formatRupiah(value?.bonus)}</TableCell>
-                                                </TableRow>
-                                            ))
-                                        )}
-                                    </TableBody>
-                                </Table>
-                            </div>
+                            <DataTable
+                                columns={priceColumns}
+                                data={priceRows}
+                                card={false}
+                                emptyText="Belum ada data harga."
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showToolbar={false}
+                                storageKey="table_user_staff_price_bonus"
+                            />
                             <p className="text-sm text-muted-foreground">
                                 Harga dipotong dari saldo Anda; bonus langsung masuk ke saldo pengguna baru.
                             </p>
@@ -325,68 +363,16 @@ export default function StaffIndex({ staff, balance, list_level = [], price_bonu
                             Pengguna yang Anda Daftarkan
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="overflow-x-auto">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead scope="col" className="uppercase">
-                                            Username
-                                        </TableHead>
-                                        <TableHead scope="col" className="uppercase">
-                                            Nama
-                                        </TableHead>
-                                        <TableHead scope="col" className="uppercase">
-                                            Hak Akses
-                                        </TableHead>
-                                        <TableHead scope="col" className="uppercase">
-                                            Terdaftar
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {items.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada pengguna yang Anda daftarkan.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        items.map((row) => (
-                                            <TableRow key={row.id}>
-                                                <TableCell className="font-bold">{row.username}</TableCell>
-                                                <TableCell className="whitespace-normal">{row.full_name}</TableCell>
-                                                <TableCell>{row.level}</TableCell>
-                                                <TableCell className="whitespace-nowrap">{formatDate(row.created_at)}</TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-
-                        {(prevLink?.url || nextLink?.url) && (
-                            <div className="flex justify-end gap-2">
-                                {prevLink?.url && (
-                                    <Link
-                                        href={prevLink.url}
-                                        className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                    >
-                                        <ChevronLeft className="size-4" aria-hidden="true" />
-                                        Sebelumnya
-                                    </Link>
-                                )}
-                                {nextLink?.url && (
-                                    <Link
-                                        href={nextLink.url}
-                                        className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                    >
-                                        Berikutnya
-                                        <ChevronRight className="size-4" aria-hidden="true" />
-                                    </Link>
-                                )}
-                            </div>
-                        )}
+                    <CardContent>
+                        <DataTable
+                            columns={staffColumns}
+                            {...(isArrayData ? { data: staff } : { tableData: staff })}
+                            card={false}
+                            emptyText="Belum ada pengguna yang Anda daftarkan."
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            storageKey="table_user_staff_registered_users"
+                        />
                     </CardContent>
                 </Card>
             </div>

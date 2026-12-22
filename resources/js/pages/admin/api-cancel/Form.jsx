@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/button.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { Textarea } from '../../../components/ui/textarea.jsx';
 
 const KEY_FIELDS = [
@@ -79,6 +79,89 @@ export default function ApiCancelForm({ apis = [], item = null, params = [], bas
 
     const methodOptions = [...new Set(['GET', 'POST', data.method].filter(Boolean))];
 
+    const paramColumns = [
+        {
+            id: 'param_key',
+            accessorKey: 'param_key',
+            headerName: 'Parameter',
+            header: 'Parameter',
+            enableSorting: false,
+            enableHiding: false,
+            cell: ({ row }) => (
+                <Input
+                    id={`param-key-${row.index}`}
+                    name={`params[${row.index}][param_key]`}
+                    value={row.original.param_key}
+                    onChange={(event) => updateParam(row.index, 'param_key', event.target.value)}
+                    autoComplete="off"
+                />
+            ),
+        },
+        {
+            id: 'param_type',
+            accessorKey: 'param_type',
+            headerName: 'Parameter Type',
+            header: 'Parameter Type',
+            enableSorting: false,
+            enableHiding: false,
+            cell: ({ row }) => (
+                <select
+                    id={`param-type-${row.index}`}
+                    name={`params[${row.index}][param_type]`}
+                    className={SELECT_CLASS}
+                    value={row.original.param_type}
+                    onChange={(event) => updateParam(row.index, 'param_type', event.target.value)}
+                >
+                    <option value="custom">custom</option>
+                    <option value="table_column">table_column</option>
+                </select>
+            ),
+        },
+        {
+            id: 'param_value',
+            accessorKey: 'param_value',
+            headerName: 'Value',
+            header: 'Value',
+            enableSorting: false,
+            enableHiding: false,
+            cell: ({ row }) => (
+                <Input
+                    id={`param-value-${row.index}`}
+                    name={`params[${row.index}][param_value]`}
+                    value={row.original.param_value}
+                    onChange={(event) => updateParam(row.index, 'param_value', event.target.value)}
+                    autoComplete="off"
+                />
+            ),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            header: () => (
+                <div className="text-right">
+                    <span className="sr-only">Aksi</span>
+                </div>
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '64px',
+            cell: ({ row }) => (
+                <div className="text-right">
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon"
+                        onClick={() => removeParam(row.index)}
+                        title="Hapus"
+                        aria-label="Hapus parameter"
+                    >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                </div>
+            ),
+        },
+    ];
+
     return (
         <form onSubmit={submit} className="space-y-5">
             <div className="grid gap-2">
@@ -148,68 +231,19 @@ export default function ApiCancelForm({ apis = [], item = null, params = [], bas
                 <div className="space-y-2">
                     <Label>Request parameters</Label>
                     <FieldError>{errors.params}</FieldError>
-                    <div className="overflow-hidden rounded-lg border border-border bg-card">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Parameter</TableHead>
-                                    <TableHead>Parameter Type</TableHead>
-                                    <TableHead>Value</TableHead>
-                                    <TableHead className="w-16 text-right">
-                                        <span className="sr-only">Aksi</span>
-                                    </TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {data.params.map((param, index) => (
-                                    <TableRow key={index}>
-                                        <TableCell>
-                                            <Input
-                                                id={`param-key-${index}`}
-                                                name={`params[${index}][param_key]`}
-                                                value={param.param_key}
-                                                onChange={(event) => updateParam(index, 'param_key', event.target.value)}
-                                                autoComplete="off"
-                                            />
-                                        </TableCell>
-                                        <TableCell>
-                                            <select
-                                                id={`param-type-${index}`}
-                                                name={`params[${index}][param_type]`}
-                                                className={SELECT_CLASS}
-                                                value={param.param_type}
-                                                onChange={(event) => updateParam(index, 'param_type', event.target.value)}
-                                            >
-                                                <option value="custom">custom</option>
-                                                <option value="table_column">table_column</option>
-                                            </select>
-                                        </TableCell>
-                                        <TableCell>
-                                            <Input
-                                                id={`param-value-${index}`}
-                                                name={`params[${index}][param_value]`}
-                                                value={param.param_value}
-                                                onChange={(event) => updateParam(index, 'param_value', event.target.value)}
-                                                autoComplete="off"
-                                            />
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <Button
-                                                type="button"
-                                                variant="destructive"
-                                                size="icon"
-                                                onClick={() => removeParam(index)}
-                                                title="Hapus"
-                                                aria-label="Hapus parameter"
-                                            >
-                                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </div>
+                    <DataTable
+                        columns={paramColumns}
+                        data={data.params}
+                        getRowId={(_row, index) => String(index)}
+                        card={false}
+                        showToolbar={false}
+                        showSearch={false}
+                        showRowsPerPage={false}
+                        showFilterToggle={false}
+                        showColumnVisibility={false}
+                        showFilterCard={false}
+                        storageKey={null}
+                    />
                     <Button
                         type="button"
                         size="sm"

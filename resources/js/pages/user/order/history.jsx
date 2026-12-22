@@ -1,11 +1,14 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { CheckCircle2, Clock, Copy, History, Info, Loader2, RotateCcw, Search, X, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import {
     Dialog,
     DialogContent,
@@ -19,14 +22,11 @@ import { Label } from '../../../components/ui/label.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatInteger, formatRupiah } from '../../../lib/utils.js';
-import { cleanPageLabel } from '../../guest/_shared.js';
+import { formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { OrderDetailContent } from './detail.jsx';
 
 /**
@@ -388,43 +388,9 @@ async function copyWithToast(value) {
     }
 }
 
-function PaginationLinks({ links }) {
-    return (
-        <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination riwayat order">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Link
-                        key={`${index}-${link.label}`}
-                        href={link.url}
-                        aria-current={link.active ? 'page' : undefined}
-                        className={cn(
-                            buttonVariants({ variant: link.active ? 'default' : 'outline', size: 'sm' }),
-                            'min-w-8',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </Link>
-                ) : (
-                    <span
-                        key={`${index}-${link.label}`}
-                        aria-disabled="true"
-                        className={cn(
-                            buttonVariants({ variant: 'ghost', size: 'sm' }),
-                            'pointer-events-none min-w-8 opacity-50',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </span>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function OrderHistory({ orders, filters }) {
     const confirm = useConfirm();
     const rows = orders?.data ?? [];
-    const links = orders?.links ?? [];
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({
@@ -586,6 +552,173 @@ export default function OrderHistory({ orders, filters }) {
         }
     };
 
+    const columns = [
+        {
+            id: 'select',
+            header: () => (
+                <Checkbox
+                    id="select-all"
+                    aria-label="Pilih semua pesanan"
+                    checked={allSelected}
+                    onCheckedChange={toggleAll}
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    value={row.original.id}
+                    aria-label={`Pilih pesanan ${row.original.id}`}
+                    checked={selectedSet.has(row.original.id)}
+                    onCheckedChange={() => toggleRow(row.original.id)}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm">{order.id}</span>
+                        <Button
+                            variant="secondary"
+                            size="icon"
+                            className="size-7"
+                            aria-label={`Salin ID pesanan ${order.id}`}
+                            onClick={() => copyRowId(order.id)}
+                        >
+                            <Copy className="size-3.5" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'service',
+            accessorKey: 'service',
+            headerName: 'LAYANAN',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="LAYANAN" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <span className="block max-w-[220px] truncate">
+                        {order.service_id ? `${order.service_id} - ` : ''}
+                        {displayValue(order.service)}
+                    </span>
+                );
+            },
+            width: '15%',
+        },
+        {
+            id: 'target',
+            accessorKey: 'target',
+            headerName: 'TARGET',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="TARGET" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <Input
+                            type="text"
+                            id={`target-${order.id}`}
+                            className="h-8 min-w-[150px]"
+                            value={order.target ?? ''}
+                            readOnly
+                        />
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="icon"
+                            className="size-8 shrink-0"
+                            aria-label={`Salin target pesanan ${order.id}`}
+                            onClick={() => copyTarget(order.target)}
+                        >
+                            <Copy className="size-3.5" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'quantity',
+            accessorKey: 'quantity',
+            headerName: 'JUMLAH',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="JUMLAH" />,
+            cell: ({ row }) => formatInteger(row.original.quantity),
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'HARGA',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="HARGA" />,
+            cell: ({ row }) => formatRupiah(row.original.price),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'STATUS',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="STATUS" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <StatusBadge status={order.status} quantity={order.quantity} remains={order.remains} />
+                );
+            },
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'TANGGAL',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="TANGGAL" />,
+            cell: ({ row }) => <span className="whitespace-nowrap">{displayValue(row.original.created_at)}</span>,
+        },
+        {
+            id: 'actions',
+            headerName: 'AKSI',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="AKSI" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <OrderActions
+                        order={order}
+                        actionLoading={actionLoading}
+                        onRefill={confirmRefill}
+                        onCancel={confirmCancel}
+                    />
+                );
+            },
+        },
+        {
+            id: 'detail',
+            headerName: 'DETAIL',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="DETAIL" />,
+            cell: ({ row }) => (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openDetail(row.original.id)}
+                >
+                    Detail
+                </Button>
+            ),
+        },
+    ];
+
     return (
         <UserLayout>
             <Head title="Riwayat Pesanan" />
@@ -683,135 +816,17 @@ export default function OrderHistory({ orders, filters }) {
                             </Button>
                         </form>
 
-                        <TableLoadingOverlay loading={loading}>
-                            <div className="overflow-x-auto">
-                                <Table className="min-w-[1040px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                type="checkbox"
-                                                id="select-all"
-                                                aria-label="Pilih semua pesanan"
-                                                className="size-4 accent-primary"
-                                                checked={allSelected}
-                                                onChange={toggleAll}
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead className="w-[15%]">LAYANAN</TableHead>
-                                        <TableHead>TARGET</TableHead>
-                                        <TableHead>JUMLAH</TableHead>
-                                        <TableHead>HARGA</TableHead>
-                                        <TableHead>STATUS</TableHead>
-                                        <TableHead>TANGGAL</TableHead>
-                                        <TableHead>AKSI</TableHead>
-                                        <TableHead>DETAIL</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={10} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada riwayat order.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((order) => (
-                                            <TableRow key={order.id}>
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        value={order.id}
-                                                        aria-label={`Pilih pesanan ${order.id}`}
-                                                        className="size-4 accent-primary"
-                                                        checked={selectedSet.has(order.id)}
-                                                        onChange={() => toggleRow(order.id)}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-mono text-sm">{order.id}</span>
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="icon"
-                                                            className="size-7"
-                                                            aria-label={`Salin ID pesanan ${order.id}`}
-                                                            onClick={() => copyRowId(order.id)}
-                                                        >
-                                                            <Copy className="size-3.5" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="max-w-[220px] truncate">
-                                                    {order.service_id ? `${order.service_id} - ` : ''}
-                                                    {displayValue(order.service)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        <Input
-                                                            type="text"
-                                                            id={`target-${order.id}`}
-                                                            className="h-8 min-w-[150px]"
-                                                            value={order.target ?? ''}
-                                                            readOnly
-                                                        />
-                                                        <Button
-                                                            type="button"
-                                                            variant="secondary"
-                                                            size="icon"
-                                                            className="size-8 shrink-0"
-                                                            aria-label={`Salin target pesanan ${order.id}`}
-                                                            onClick={() => copyTarget(order.target)}
-                                                        >
-                                                            <Copy className="size-3.5" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell>{formatInteger(order.quantity)}</TableCell>
-                                                <TableCell>{formatRupiah(order.price)}</TableCell>
-                                                <TableCell>
-                                                    <StatusBadge
-                                                        status={order.status}
-                                                        quantity={order.quantity}
-                                                        remains={order.remains}
-                                                    />
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {displayValue(order.created_at)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <OrderActions
-                                                        order={order}
-                                                        actionLoading={actionLoading}
-                                                        onRefill={confirmRefill}
-                                                        onCancel={confirmCancel}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() => openDetail(order.id)}
-                                                    >
-                                                        Detail
-                                                    </Button>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            </div>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>{links.length > 0 && <PaginationLinks links={links} />}</div>
-                            <span className="text-sm text-muted-foreground">
-                                Total data: {formatInteger(orders?.total ?? rows.length)}
-                            </span>
-                        </div>
+                        <DataTable
+                            columns={columns}
+                            tableData={orders}
+                            isLoading={loading}
+                            emptyText="Belum ada riwayat order."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            showFilterCard={false}
+                            card={false}
+                        />
                     </CardContent>
                 </Card>
             </div>

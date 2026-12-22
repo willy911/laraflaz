@@ -1,9 +1,10 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Filter, ListChecks, Loader2, RotateCcw, Search, ShoppingCart, Tags } from 'lucide-react';
-import { Fragment, useRef, useState } from 'react';
-import TableLoadingOverlay from '../../components/table-loading-overlay.jsx';
+import { useRef, useState } from 'react';
+import { DataTable } from '../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../components/ui/button.jsx';
+import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import { Input } from '../../components/ui/input.jsx';
 import { Label } from '../../components/ui/label.jsx';
@@ -14,21 +15,12 @@ import {
     SelectTrigger,
     SelectValue,
 } from '../../components/ui/select.jsx';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '../../components/ui/table.jsx';
 import useLiveFilterForm from '../../hooks/useLiveFilterForm.js';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import {
     ALL_SELECT_VALUE,
-    cleanPageLabel,
     formatInteger,
     fromSelectValue,
     toSelectValue,
@@ -36,53 +28,17 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 200;
 
-function PaginationLinks({ links }) {
-    return (
-        <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination daftar layanan">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Link
-                        key={`${index}-${link.label}`}
-                        href={link.url}
-                        preserveState
-                        preserveScroll
-                        aria-current={link.active ? 'page' : undefined}
-                        className={cn(
-                            buttonVariants({ variant: link.active ? 'default' : 'outline', size: 'sm' }),
-                            'min-w-8',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </Link>
-                ) : (
-                    <span
-                        key={`${index}-${link.label}`}
-                        aria-disabled="true"
-                        className={cn(
-                            buttonVariants({ variant: 'ghost', size: 'sm' }),
-                            'pointer-events-none min-w-8 opacity-50',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </span>
-                ),
-            )}
-        </nav>
-    );
-}
-
 /**
  * Katalog layanan publik — presentasi Tailwind + shadcn (pola wuzzuser
- * service/index): Card filter, Card tabel dengan header per kategori, dan
- * pagination Laravel. Pencarian/ kategori memakai `useLiveFilterForm`
- * (debounce, `preserveUrl: true`) sehingga URL browser tidak berubah.
+ * service/index): Card filter, Card tabel dengan DataTable, dan
+ * pagination server Laravel. Pencarian/ kategori memakai `useLiveFilterForm`
+ * (debounce, `preserveUrl: true`) sehingga URL browser tidak berubah dan
+ * filter external dipertahankan di luar DataTable.
  */
 export default function Services({ services, categories = [], filters = {} }) {
     const { auth } = usePage().props;
     const isUser = Boolean(auth?.user);
     const Layout = isUser ? UserLayout : GuestLayout;
-    const items = services?.data ?? [];
-    const links = services?.links ?? [];
     const [category, setCategory] = useState(filters?.category ? String(filters.category) : '');
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
@@ -105,6 +61,90 @@ export default function Services({ services, categories = [], filters = {} }) {
 
         submitNow();
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="text-muted-foreground">{row.original.id}</span>,
+            width: '64px',
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Layanan" />,
+            cell: ({ row }) => {
+                const service = row.original;
+
+                return (
+                    <div className="flex flex-wrap items-center gap-2 whitespace-normal">
+                        <span className="font-medium">{service.name}</span>
+                        {service.is_refill && (
+                            <Badge variant="secondary" className="gap-1">
+                                <RotateCcw className="size-3" aria-hidden="true" />
+                                Refill
+                            </Badge>
+                        )}
+                    </div>
+                );
+            },
+            width: '25%',
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'Harga',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">Rp {formatInteger(row.original.price)}</span>
+            ),
+        },
+        {
+            id: 'min',
+            accessorKey: 'min',
+            headerName: 'Min',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Min" />,
+            cell: ({ row }) => formatInteger(row.original.min),
+        },
+        {
+            id: 'max',
+            accessorKey: 'max',
+            headerName: 'Maks',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Maks" />,
+            cell: ({ row }) => formatInteger(row.original.max),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-right">Aksi</div>,
+            cell: ({ row }) => {
+                const service = row.original;
+
+                return (
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                        <Button asChild size="sm">
+                            <Link href={`/order?id=${service.id}`}>
+                                <ShoppingCart />
+                                Pesan
+                            </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                            <Link href={`/services/${service.id}`}>
+                                <ListChecks />
+                                Detail
+                            </Link>
+                        </Button>
+                    </div>
+                );
+            },
+            width: '190px',
+        },
+    ];
 
     return (
         <Layout>
@@ -203,99 +243,20 @@ export default function Services({ services, categories = [], filters = {} }) {
                             Daftar Layanan
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <TableLoadingOverlay loading={loading}>
-                            {items.length === 0 ? (
-                                <p className="py-8 text-center text-sm text-muted-foreground">
-                                    Layanan tidak ditemukan.
-                                </p>
-                            ) : (
-                                <>
-                                    <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead className="w-16">ID</TableHead>
-                                            <TableHead className="w-1/4">Layanan</TableHead>
-                                            <TableHead>Harga</TableHead>
-                                            <TableHead>Min</TableHead>
-                                            <TableHead>Maks</TableHead>
-                                            <TableHead className="text-right">Aksi</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {items.map((service, index) => {
-                                            const categoryName = service.category?.name ?? '-';
-                                            const previousCategory =
-                                                index > 0 ? (items[index - 1].category?.name ?? '-') : null;
-
-                                            return (
-                                                <Fragment key={service.id}>
-                                                    {categoryName !== previousCategory && (
-                                                        <TableRow className="hover:bg-transparent">
-                                                            <TableCell
-                                                                colSpan={6}
-                                                                className="bg-primary/10 py-2 text-center font-semibold"
-                                                            >
-                                                                {categoryName}
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    )}
-                                                    <TableRow>
-                                                        <TableCell className="text-muted-foreground">
-                                                            {service.id}
-                                                        </TableCell>
-                                                        <TableCell className="whitespace-normal">
-                                                            <div className="flex flex-wrap items-center gap-2">
-                                                                <span className="font-medium">{service.name}</span>
-                                                                {service.is_refill && (
-                                                                    <Badge variant="secondary" className="gap-1">
-                                                                        <RotateCcw className="size-3" aria-hidden="true" />
-                                                                        Refill
-                                                                    </Badge>
-                                                                )}
-                                                            </div>
-                                                        </TableCell>
-                                                        <TableCell className="whitespace-nowrap">
-                                                            Rp {formatInteger(service.price)}
-                                                        </TableCell>
-                                                        <TableCell>{formatInteger(service.min)}</TableCell>
-                                                        <TableCell>{formatInteger(service.max)}</TableCell>
-                                                        <TableCell className="text-right">
-                                                            <div className="flex flex-wrap justify-end gap-1.5">
-                                                                <Button asChild size="sm">
-                                                                    <Link href={`/order?id=${service.id}`}>
-                                                                        <ShoppingCart />
-                                                                        Pesan
-                                                                    </Link>
-                                                                </Button>
-                                                                <Button asChild size="sm" variant="outline">
-                                                                    <Link href={`/services/${service.id}`}>
-                                                                        <ListChecks />
-                                                                        Detail
-                                                                    </Link>
-                                                                </Button>
-                                                            </div>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                </Fragment>
-                                            );
-                                        })}
-                                    </TableBody>
-                                </Table>
-
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                    {links.length > 0 && <PaginationLinks links={links} />}
-                                    {typeof services?.total === 'number' && (
-                                        <p className="text-sm text-muted-foreground">
-                                            Menampilkan {formatInteger(services.from ?? 0)} sampai{' '}
-                                            {formatInteger(services.to ?? 0)} dari {formatInteger(services.total)}{' '}
-                                            data.
-                                        </p>
-                                    )}
-                                </div>
-                                </>
-                            )}
-                        </TableLoadingOverlay>
+                    <CardContent>
+                        <DataTable
+                            title={null}
+                            columns={columns}
+                            tableData={services}
+                            isLoading={loading}
+                            card={false}
+                            storageKey="table_guest_services"
+                            emptyText="Layanan tidak ditemukan."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            getRowId={(row, index) => String(row?.id ?? index)}
+                        />
                     </CardContent>
                 </Card>
             </div>

@@ -1,15 +1,18 @@
 import { Head, Link } from '@inertiajs/react';
 import axios from 'axios';
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import CategoryCombobox from '../../../components/fetch-service/CategoryCombobox.jsx';
 import ProviderCombobox, { providerDefaults } from '../../../components/fetch-service/ProviderCombobox.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import {
     Dialog,
     DialogContent,
@@ -19,8 +22,6 @@ import {
     DialogTitle,
 } from '../../../components/ui/dialog.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import { cn } from '../../../lib/utils.js';
 
 const PAGE_SIZE_OPTIONS = [50, 100, 200, 500];
@@ -132,8 +133,6 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
     const [services, setServices] = useState([]);
     const [servicesLoading, setServicesLoading] = useState(false);
     const [selectedIds, setSelectedIds] = useState(() => new Set());
-    const [page, setPage] = useState(1);
-    const [pageSize, setPageSize] = useState(50);
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [dialogMode, setDialogMode] = useState('bulk');
@@ -148,20 +147,25 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
         [providers, providerId],
     );
 
-    const totalPages = Math.max(1, Math.ceil(services.length / pageSize));
-    const currentPage = Math.min(page, totalPages);
+    const validServiceKeys = useMemo(
+        () => new Set(services.map(serviceKey).filter(Boolean)),
+        [services],
+    );
 
-    const paginatedServices = useMemo(() => {
-        const start = (currentPage - 1) * pageSize;
-        return services.slice(start, start + pageSize);
-    }, [services, currentPage, pageSize]);
+    const rowSelection = useMemo(
+        () =>
+            Object.fromEntries(
+                Array.from(selectedIds)
+                    .filter((key) => validServiceKeys.has(key))
+                    .map((key) => [String(key), true]),
+            ),
+        [selectedIds, validServiceKeys],
+    );
 
-    const allOnPageSelected =
-        paginatedServices.length > 0 && paginatedServices.every((item) => selectedIds.has(serviceKey(item)));
-    const someOnPageSelected = paginatedServices.some((item) => selectedIds.has(serviceKey(item)));
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {}).filter((key) => selection[key] && validServiceKeys.has(key));
 
-    const handlePageChange = (nextPage) => {
-        setPage(Math.min(Math.max(1, nextPage), totalPages));
+        setSelectedIds(new Set(nextIds));
     };
 
     const loadCategories = async (apiId) => {
@@ -189,7 +193,6 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
         setApiCategories([]);
         setServices([]);
         setSelectedIds(new Set());
-        setPage(1);
         setResult(null);
 
         if (nextId) {
@@ -201,7 +204,6 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
         setCategory(nextCategory);
         setServices([]);
         setSelectedIds(new Set());
-        setPage(1);
         setResult(null);
     };
 
@@ -214,7 +216,6 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
         setServicesLoading(true);
         setServices([]);
         setSelectedIds(new Set());
-        setPage(1);
         setResult(null);
 
         try {
@@ -238,34 +239,6 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
         } finally {
             setServicesLoading(false);
         }
-    };
-
-    const toggleSelect = (key) => {
-        if (!key) return;
-
-        setSelectedIds((previous) => {
-            const next = new Set(previous);
-            if (next.has(key)) {
-                next.delete(key);
-            } else {
-                next.add(key);
-            }
-            return next;
-        });
-    };
-
-    const toggleSelectAllOnPage = () => {
-        const pageKeys = paginatedServices.map(serviceKey).filter(Boolean);
-
-        setSelectedIds((previous) => {
-            const next = new Set(previous);
-            if (allOnPageSelected) {
-                pageKeys.forEach((key) => next.delete(key));
-            } else {
-                pageKeys.forEach((key) => next.add(key));
-            }
-            return next;
-        });
     };
 
     const clearSelection = () => {
@@ -370,6 +343,99 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
           ? '(provider tidak mengirim kategori)'
           : 'Pilih provider terlebih dahulu.';
 
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={services.length === 0}
+                    aria-label="Pilih semua layanan di halaman ini"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    aria-label={`Pilih layanan ${displayValue(row.original.name)}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'service_id',
+            accessorFn: (row) => serviceKey(row),
+            headerName: 'ID Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Layanan" />,
+            cell: ({ row }) => <span className="font-mono text-xs">{displayValue(serviceKey(row.original))}</span>,
+            width: '100px',
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[320px] truncate" title={displayValue(row.original.name)}>
+                    {displayValue(row.original.name)}
+                </span>
+            ),
+        },
+        {
+            id: 'price',
+            accessorFn: (row) => servicePrice(row),
+            headerName: 'Harga',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga" />,
+            cell: ({ row }) => formatPrice(servicePrice(row.original)),
+            width: '140px',
+        },
+        {
+            id: 'min',
+            accessorKey: 'min',
+            headerName: 'Min',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Min" />,
+            cell: ({ row }) => displayValue(row.original.min),
+            width: '80px',
+        },
+        {
+            id: 'max',
+            accessorKey: 'max',
+            headerName: 'Max',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Max" />,
+            cell: ({ row }) => displayValue(row.original.max),
+            width: '80px',
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-[13px]">Aksi</div>,
+            cell: ({ row }) => (
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => openSingleDialog(row.original)}
+                    disabled={importing}
+                >
+                    + Tambah
+                </Button>
+            ),
+            width: '110px',
+        },
+    ];
+
     return (
         <AdminLayout title="Fetch Layanan Single" breadcrumbs={[{ label: 'Fetch Single', href: '/admin/fetch-service/single' }]}>
             <Head title="Fetch Layanan Single" />
@@ -454,59 +520,6 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
                                 <div className="text-muted-foreground p-8 text-center">Belum ada data layanan.</div>
                             ) : (
                                 <div className="flex h-full flex-col">
-                                    <div className="bg-muted/30 flex flex-wrap items-center justify-between gap-2 border-y p-2 text-sm">
-                                        <div className="flex items-center gap-2 px-2">
-                                            <span className="text-muted-foreground">Baris per halaman:</span>
-                                            <Select
-                                                value={String(pageSize)}
-                                                onValueChange={(value) => {
-                                                    setPageSize(Number(value));
-                                                    setPage(1);
-                                                }}
-                                            >
-                                                <SelectTrigger size="sm" className="bg-background w-[80px]">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {PAGE_SIZE_OPTIONS.map((size) => (
-                                                        <SelectItem key={size} value={String(size)}>
-                                                            {size}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="flex items-center gap-4 px-2">
-                                            <span className="text-muted-foreground">
-                                                Halaman {currentPage} dari {totalPages}
-                                            </span>
-                                            <div className="flex gap-1">
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="h-8"
-                                                    disabled={currentPage <= 1}
-                                                    onClick={() => handlePageChange(currentPage - 1)}
-                                                >
-                                                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                                                    Sebelumnya
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="h-8"
-                                                    disabled={currentPage >= totalPages}
-                                                    onClick={() => handlePageChange(currentPage + 1)}
-                                                >
-                                                    Berikutnya
-                                                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </div>
-
                                     {selectedIds.size > 0 && (
                                         <div className="bg-primary/5 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-sm">
                                             <span className="text-muted-foreground">{selectedIds.size} layanan dipilih</span>
@@ -536,72 +549,20 @@ export default function FetchServiceSingle({ providers = [], categories = [] }) 
                                         </div>
                                     )}
 
-                                    <div className="max-h-[65vh] overflow-auto">
-                                        <Table>
-                                            <TableHeader className="bg-accent/50 sticky top-0 z-10">
-                                                <TableRow>
-                                                    <TableHead className="w-10">
-                                                        <input
-                                                            type="checkbox"
-                                                            aria-label="Pilih semua layanan di halaman ini"
-                                                            checked={allOnPageSelected}
-                                                            ref={(element) => {
-                                                                if (element) {
-                                                                    element.indeterminate = someOnPageSelected && !allOnPageSelected;
-                                                                }
-                                                            }}
-                                                            onChange={toggleSelectAllOnPage}
-                                                            className="size-4 rounded border-input accent-primary"
-                                                            disabled={paginatedServices.length === 0}
-                                                        />
-                                                    </TableHead>
-                                                    <TableHead className="w-[100px]">ID Layanan</TableHead>
-                                                    <TableHead>Nama</TableHead>
-                                                    <TableHead className="w-[140px]">Harga</TableHead>
-                                                    <TableHead className="w-[80px]">Min</TableHead>
-                                                    <TableHead className="w-[80px]">Max</TableHead>
-                                                    <TableHead className="w-[110px]">Aksi</TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {paginatedServices.map((service, index) => {
-                                                    const key = serviceKey(service);
-                                                    const isSelected = selectedIds.has(key);
-                                                    return (
-                                                        <TableRow key={`${key}-${index}`} className={cn(isSelected && 'bg-primary/5')}>
-                                                            <TableCell>
-                                                                <input
-                                                                    type="checkbox"
-                                                                    aria-label={`Pilih layanan ${displayValue(service.name)}`}
-                                                                    checked={isSelected}
-                                                                    onChange={() => toggleSelect(key)}
-                                                                    className="size-4 rounded border-input accent-primary"
-                                                                />
-                                                            </TableCell>
-                                                            <TableCell className="font-mono text-xs">{displayValue(key)}</TableCell>
-                                                            <TableCell className="max-w-[320px] truncate" title={displayValue(service.name)}>
-                                                                {displayValue(service.name)}
-                                                            </TableCell>
-                                                            <TableCell>{formatPrice(servicePrice(service))}</TableCell>
-                                                            <TableCell>{displayValue(service.min)}</TableCell>
-                                                            <TableCell>{displayValue(service.max)}</TableCell>
-                                                            <TableCell>
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    className="h-7 text-xs"
-                                                                    onClick={() => openSingleDialog(service)}
-                                                                    disabled={importing}
-                                                                >
-                                                                    + Tambah
-                                                                </Button>
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    );
-                                                })}
-                                            </TableBody>
-                                        </Table>
+                                    <div className="p-3">
+                                        <DataTable
+                                            columns={columns}
+                                            data={services}
+                                            card={false}
+                                            storageKey="table_fetch_service_single_services"
+                                            emptyText="Belum ada data layanan."
+                                            showFilterToggle={false}
+                                            defaultPageSize={50}
+                                            pageSizeOptions={PAGE_SIZE_OPTIONS}
+                                            rowSelection={rowSelection}
+                                            onRowSelectionChange={handleRowSelectionChange}
+                                            getRowId={(row, index) => serviceKey(row) || `__row-${index}`}
+                                        />
                                     </div>
                                 </div>
                             )}

@@ -1,11 +1,12 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { AlertCircle, ArrowLeft, CheckCircle2, FilePenLine, Info, Loader2, RotateCcw, Save, XCircle } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 
 // Select native bergaya shadcn: nilai status tetap terkirim lewat form
 // Inertia yang dikelola useForm.
@@ -73,6 +74,136 @@ export default function OrderMassEdit({ orders = [], statuses = [] }) {
         reset();
         clearErrors();
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID Pesanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Pesanan" />,
+            cell: ({ row }) => {
+                const order = row.original;
+                const id = order.id;
+                const editable = order?.editable === true;
+
+                return (
+                    <div className={`min-w-[200px] ${editable ? '' : 'opacity-60'}`}>
+                        <div className="flex items-center gap-2">
+                            {editable ? (
+                                <CheckCircle2
+                                    className="h-4 w-4 shrink-0 text-green-600 dark:text-green-500"
+                                    aria-hidden="true"
+                                />
+                            ) : (
+                                <XCircle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+                            )}
+                            <span className="sr-only">{editable ? 'Bisa diubah' : 'Tidak bisa diubah'}</span>
+                            <div className="min-w-0 flex-1">
+                                <Input
+                                    type="text"
+                                    value={id}
+                                    readOnly
+                                    disabled={!editable}
+                                    aria-label={`ID pesanan ${id}`}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                );
+            },
+            width: '220px',
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => {
+                const order = row.original;
+                const id = order.id;
+                const editable = order?.editable === true;
+                const statusError = errorText(errors, `status.${id}`);
+
+                return (
+                    <div className={`min-w-[200px] whitespace-normal ${editable ? '' : 'opacity-60'}`}>
+                        <select
+                            className={SELECT_CLASS}
+                            value={editable ? (data.status?.[id] ?? '') : (order.status ?? '')}
+                            onChange={(event) => updateField('status', id, event.target.value)}
+                            disabled={!editable}
+                            aria-label={`Status pesanan ${id}`}
+                            aria-invalid={statusError ? true : undefined}
+                        >
+                            <option value="">Pilih...</option>
+                            {statusOptions.map((status) => (
+                                <option key={status} value={status}>
+                                    {status}
+                                </option>
+                            ))}
+                        </select>
+                        {statusError && <p className="mt-1 text-xs text-destructive">{statusError}</p>}
+                    </div>
+                );
+            },
+            width: '220px',
+        },
+        {
+            id: 'start_count',
+            accessorKey: 'start_count',
+            headerName: 'Jumlah Awal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah Awal" />,
+            cell: ({ row }) => {
+                const order = row.original;
+                const id = order.id;
+                const editable = order?.editable === true;
+                const startCountError = errorText(errors, `start_count.${id}`);
+
+                return (
+                    <div className={`min-w-[160px] whitespace-normal ${editable ? '' : 'opacity-60'}`}>
+                        <Input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={editable ? (data.start_count?.[id] ?? '') : toCountValue(order, 'start_count')}
+                            onChange={(event) => updateField('start_count', id, event.target.value)}
+                            disabled={!editable}
+                            aria-label={`Jumlah awal pesanan ${id}`}
+                        />
+                        {startCountError && <p className="mt-1 text-xs text-destructive">{startCountError}</p>}
+                    </div>
+                );
+            },
+            width: '180px',
+        },
+        {
+            id: 'remains',
+            accessorKey: 'remains',
+            headerName: 'Jumlah Akhir',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah Akhir" />,
+            cell: ({ row }) => {
+                const order = row.original;
+                const id = order.id;
+                const editable = order?.editable === true;
+                const remainsError = errorText(errors, `remains.${id}`);
+
+                return (
+                    <div className={`min-w-[160px] whitespace-normal ${editable ? '' : 'opacity-60'}`}>
+                        <Input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={editable ? (data.remains?.[id] ?? '') : toCountValue(order, 'remains')}
+                            onChange={(event) => updateField('remains', id, event.target.value)}
+                            disabled={!editable}
+                            aria-label={`Jumlah akhir pesanan ${id}`}
+                        />
+                        {remainsError && <p className="mt-1 text-xs text-destructive">{remainsError}</p>}
+                    </div>
+                );
+            },
+            width: '180px',
+        },
+    ];
 
     return (
         <AdminLayout
@@ -157,108 +288,20 @@ export default function OrderMassEdit({ orders = [], statuses = [] }) {
                         )}
 
                         <form onSubmit={submit} className="space-y-4">
-                            <Table className="min-w-[760px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID Pesanan</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead>Jumlah Awal</TableHead>
-                                        <TableHead>Jumlah Akhir</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {orderList.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
-                                                Tidak ada pesanan yang dipilih.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        orderList.map((order) => {
-                                            const id = order.id;
-                                            const editable = order?.editable === true;
-                                            const statusError = errorText(errors, `status.${id}`);
-                                            const startCountError = errorText(errors, `start_count.${id}`);
-                                            const remainsError = errorText(errors, `remains.${id}`);
-
-                                            return (
-                                                <TableRow key={id} className={editable ? 'align-top' : 'align-top opacity-60'}>
-                                                    <TableCell className="min-w-[200px]">
-                                                        <div className="flex items-center gap-2">
-                                                            {editable ? (
-                                                                <CheckCircle2
-                                                                    className="h-4 w-4 shrink-0 text-green-600 dark:text-green-500"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            ) : (
-                                                                <XCircle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
-                                                            )}
-                                                            <span className="sr-only">{editable ? 'Bisa diubah' : 'Tidak bisa diubah'}</span>
-                                                            <div className="min-w-0 flex-1">
-                                                                <Input
-                                                                    type="text"
-                                                                    value={id}
-                                                                    readOnly
-                                                                    disabled={!editable}
-                                                                    aria-label={`ID pesanan ${id}`}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                    </TableCell>
-                                                    <TableCell className="min-w-[200px] whitespace-normal">
-                                                        <select
-                                                            className={SELECT_CLASS}
-                                                            value={editable ? (data.status?.[id] ?? '') : (order.status ?? '')}
-                                                            onChange={(event) => updateField('status', id, event.target.value)}
-                                                            disabled={!editable}
-                                                            aria-label={`Status pesanan ${id}`}
-                                                            aria-invalid={statusError ? true : undefined}
-                                                        >
-                                                            <option value="">Pilih...</option>
-                                                            {statusOptions.map((status) => (
-                                                                <option key={status} value={status}>
-                                                                    {status}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                        {statusError && <p className="mt-1 text-xs text-destructive">{statusError}</p>}
-                                                    </TableCell>
-                                                    <TableCell className="min-w-[160px] whitespace-normal">
-                                                        <Input
-                                                            type="number"
-                                                            min="0"
-                                                            step="1"
-                                                            value={
-                                                                editable
-                                                                    ? (data.start_count?.[id] ?? '')
-                                                                    : toCountValue(order, 'start_count')
-                                                            }
-                                                            onChange={(event) => updateField('start_count', id, event.target.value)}
-                                                            disabled={!editable}
-                                                            aria-label={`Jumlah awal pesanan ${id}`}
-                                                        />
-                                                        {startCountError && (
-                                                            <p className="mt-1 text-xs text-destructive">{startCountError}</p>
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell className="min-w-[160px] whitespace-normal">
-                                                        <Input
-                                                            type="number"
-                                                            min="0"
-                                                            step="1"
-                                                            value={editable ? (data.remains?.[id] ?? '') : toCountValue(order, 'remains')}
-                                                            onChange={(event) => updateField('remains', id, event.target.value)}
-                                                            disabled={!editable}
-                                                            aria-label={`Jumlah akhir pesanan ${id}`}
-                                                        />
-                                                        {remainsError && <p className="mt-1 text-xs text-destructive">{remainsError}</p>}
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })
-                                    )}
-                                </TableBody>
-                            </Table>
+                            <DataTable
+                                columns={columns}
+                                data={orderList}
+                                card={false}
+                                showToolbar={false}
+                                showFilterCard={false}
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                storageKey={null}
+                                defaultPageSize={Math.max(orderList.length, 10)}
+                                emptyText="Tidak ada pesanan yang dipilih."
+                            />
 
                             <div className="flex flex-wrap items-center gap-2">
                                 <Button type="button" variant="outline" onClick={handleReset} disabled={processing}>

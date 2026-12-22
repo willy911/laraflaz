@@ -15,18 +15,11 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '../../components/datatable/data-table.jsx';
 import { Alert, AlertDescription } from '../../components/ui/alert.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import { Input } from '../../components/ui/input.jsx';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '../../components/ui/table.jsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs.jsx';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
@@ -495,6 +488,37 @@ const TAB_ICONS = {
     deposit_status: CheckCircle2,
 };
 
+const PARAMETER_COLUMNS = [
+    {
+        id: 'name',
+        accessorKey: 'name',
+        headerName: 'Parameter',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => (
+            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Parameter
+            </span>
+        ),
+        cell: ({ row }) => (
+            <span className="whitespace-nowrap font-mono text-xs">{row.original.name}</span>
+        ),
+    },
+    {
+        id: 'description',
+        accessorKey: 'description',
+        headerName: 'Deskripsi',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => (
+            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Deskripsi
+            </span>
+        ),
+        cell: ({ row }) => <div className="whitespace-normal">{row.original.description}</div>,
+    },
+];
+
 /**
  * Isi satu tab endpoint — porting tab-pane CI (`api/documentation.php`
  * & `documentationv2.php`): "URL Permintaan", tabel Parameter, catatan, lalu
@@ -502,6 +526,7 @@ const TAB_ICONS = {
  */
 function EndpointSection({ endpoint, basePath }) {
     const path = endpoint.path ?? basePath;
+    const parameterRows = endpoint.params.map(([name, description]) => ({ name, description }));
 
     return (
         <div className="space-y-4 pt-2">
@@ -512,26 +537,22 @@ function EndpointSection({ endpoint, basePath }) {
 
             <div className="space-y-2">
                 <h2 className="text-sm font-semibold">Parameter</h2>
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Parameter
-                            </TableHead>
-                            <TableHead className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Deskripsi
-                            </TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {endpoint.params.map(([name, description]) => (
-                            <TableRow key={name}>
-                                <TableCell className="whitespace-nowrap font-mono text-xs">{name}</TableCell>
-                                <TableCell className="whitespace-normal">{description}</TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
+                <DataTable
+                    title={null}
+                    columns={PARAMETER_COLUMNS}
+                    data={parameterRows}
+                    card={false}
+                    storageKey={null}
+                    emptyText="-"
+                    defaultPageSize={100}
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    showColumnVisibility={false}
+                    showFilterCard={false}
+                    showToolbar={false}
+                    getRowId={(row, index) => row?.name ?? String(index)}
+                />
             </div>
 
             {endpoint.notes && (
@@ -629,6 +650,99 @@ export default function ApiDocumentation({ version, secretKey, apiKey, apiUrl, a
         const endpoints = useV2 ? ENDPOINTS_V2 : ENDPOINTS_V1;
         const resolvedApiUrl = useV2 ? resolvedV2Url : resolvedV1Url;
 
+        const infoRows = [
+            { key: 'method', label: 'Metode HTTP', value: 'POST' },
+            {
+                key: 'api-url',
+                label: 'API URL',
+                value: <span className="break-all font-mono text-xs">{resolvedApiUrl}</span>,
+            },
+            ...(!useV2
+                ? [
+                      {
+                          key: 'secret-key',
+                          label: 'Secret Key',
+                          value: secretKey ? (
+                              <div className="flex flex-col gap-2 sm:flex-row">
+                                  <Input value={secretKey} readOnly className="font-mono text-xs" />
+                                  <Button
+                                      variant="secondary"
+                                      onClick={() => handleCopy(secretKey)}
+                                      aria-label="Salin secret key"
+                                  >
+                                      <Copy />
+                                      Salin
+                                  </Button>
+                              </div>
+                          ) : (
+                              <span className="text-muted-foreground">
+                                  Masuk untuk melihat secret key Anda.
+                              </span>
+                          ),
+                      },
+                  ]
+                : []),
+            {
+                key: 'api-key',
+                label: 'API Key',
+                value: currentApiKey ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                            id={`api-key-${currentApiKey}`}
+                            value={currentApiKey}
+                            readOnly
+                            className="font-mono text-xs"
+                        />
+                        <div className="flex gap-2">
+                            <Button
+                                variant="secondary"
+                                onClick={() => handleCopy(currentApiKey)}
+                                aria-label="Salin API key"
+                            >
+                                <Copy />
+                                Salin
+                            </Button>
+                            <Button onClick={handleRegenerate} disabled={busy}>
+                                <RefreshCw />
+                                {busy ? 'Memproses…' : 'Buat Ulang'}
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <span className="text-muted-foreground">
+                        Masuk untuk melihat API key Anda.
+                    </span>
+                ),
+            },
+            { key: 'format', label: 'Format Respon', value: 'JSON' },
+        ];
+
+        const infoColumns = [
+            {
+                id: 'label',
+                accessorKey: 'label',
+                headerName: '',
+                enableSorting: false,
+                enableHiding: false,
+                header: () => null,
+                width: '192px',
+                cell: ({ row }) => (
+                    <div className="-m-2 bg-muted/50 p-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        {row.original.label}
+                    </div>
+                ),
+            },
+            {
+                id: 'value',
+                accessorKey: 'value',
+                headerName: '',
+                enableSorting: false,
+                enableHiding: false,
+                header: () => null,
+                cell: ({ row }) => <div className="whitespace-normal">{row.original.value}</div>,
+            },
+        ];
+
         return (
             <>
                 <Card className="shadow-sm">
@@ -639,92 +753,22 @@ export default function ApiDocumentation({ version, secretKey, apiKey, apiUrl, a
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <Table>
-                            <TableBody>
-                                <TableRow>
-                                    <TableHead className="w-48 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                        Metode HTTP
-                                    </TableHead>
-                                    <TableCell>POST</TableCell>
-                                </TableRow>
-                                <TableRow>
-                                    <TableHead className="w-48 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                        API URL
-                                    </TableHead>
-                                    <TableCell className="break-all font-mono text-xs">{resolvedApiUrl}</TableCell>
-                                </TableRow>
-                                {!useV2 && (
-                                    <TableRow>
-                                        <TableHead className="w-48 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                            Secret Key
-                                        </TableHead>
-                                        <TableCell className="whitespace-normal">
-                                            {secretKey ? (
-                                                <div className="flex flex-col gap-2 sm:flex-row">
-                                                    <Input value={secretKey} readOnly className="font-mono text-xs" />
-                                                    <Button
-                                                        variant="secondary"
-                                                        onClick={() => handleCopy(secretKey)}
-                                                        aria-label="Salin secret key"
-                                                    >
-                                                        <Copy />
-                                                        Salin
-                                                    </Button>
-                                                </div>
-                                            ) : (
-                                                <span className="text-muted-foreground">
-                                                    Masuk untuk melihat secret key Anda.
-                                                </span>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                )}
-                                <TableRow>
-                                    <TableHead className="w-48 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                        API Key
-                                    </TableHead>
-                                    <TableCell className="whitespace-normal">
-                                        {currentApiKey ? (
-                                            <div className="flex flex-col gap-2 sm:flex-row">
-                                                <Input
-                                                    id={`api-key-${currentApiKey}`}
-                                                    value={currentApiKey}
-                                                    readOnly
-                                                    className="font-mono text-xs"
-                                                />
-                                                <div className="flex gap-2">
-                                                    <Button
-                                                        variant="secondary"
-                                                        onClick={() => handleCopy(currentApiKey)}
-                                                        aria-label="Salin API key"
-                                                    >
-                                                        <Copy />
-                                                        Salin
-                                                    </Button>
-                                                    <Button
-                                                        onClick={handleRegenerate}
-                                                        disabled={busy}
-                                                    >
-                                                        <RefreshCw />
-                                                        {busy ? 'Memproses…' : 'Buat Ulang'}
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <span className="text-muted-foreground">
-                                                Masuk untuk melihat API key Anda.
-                                            </span>
-                                        )}
-                                    </TableCell>
-                                </TableRow>
-                                <TableRow>
-                                    <TableHead className="w-48 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                        Format Respon
-                                    </TableHead>
-                                    <TableCell>JSON</TableCell>
-                                </TableRow>
-                            </TableBody>
-                        </Table>
+                        <DataTable
+                            title={null}
+                            columns={infoColumns}
+                            data={infoRows}
+                            card={false}
+                            storageKey={null}
+                            emptyText="-"
+                            defaultPageSize={100}
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            showColumnVisibility={false}
+                            showFilterCard={false}
+                            showToolbar={false}
+                            getRowId={(row, index) => row?.key ?? String(index)}
+                        />
 
                         {message && (
                             <Alert role="status">

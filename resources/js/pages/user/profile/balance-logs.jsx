@@ -1,15 +1,16 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight, Filter, RotateCcw, Wallet } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import { Filter, RotateCcw, Wallet } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatInteger, formatRupiah } from '../../../lib/utils.js';
+import { formatRupiah } from '../../../lib/utils.js';
 
 /**
  * Mutasi Saldo — riwayat pemakaian saldo di halaman terpisah dari
@@ -67,15 +68,14 @@ function cleanParams(values) {
     return params;
 }
 
+function rowToneClass(type) {
+    const isPlus = String(type ?? '').toLowerCase() === 'plus';
+
+    return isPlus ? 'bg-emerald-50 dark:bg-emerald-950/30' : 'bg-red-50 dark:bg-red-950/30';
+}
+
 export default function BalanceLogs({ logs, filters, rowsOptions, categories }) {
-    const items = Array.isArray(logs) ? logs : (logs?.data ?? []);
-    const links = Array.isArray(logs) ? [] : (logs?.links ?? []);
-    const hasPagination = links.length > 2;
-    const prevLink = links.find((link) => link.label?.includes('Previous') || link.label?.includes('Sebelumnya'));
-    const nextLink = links.find((link) => link.label?.includes('Next') || link.label?.includes('Berikutnya'));
-    const totalData = Array.isArray(logs) ? items.length : (logs?.total ?? items.length);
-    const fromData = Array.isArray(logs) ? (items.length > 0 ? 1 : 0) : (logs?.from ?? (items.length > 0 ? 1 : 0));
-    const toData = Array.isArray(logs) ? items.length : (logs?.to ?? items.length);
+    const isArrayData = Array.isArray(logs);
 
     const rowOptions = Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
     const categoryOptions = categories && typeof categories === 'object' && !Array.isArray(categories)
@@ -115,6 +115,88 @@ export default function BalanceLogs({ logs, filters, rowsOptions, categories }) 
         setSearch('');
         visit({});
     };
+
+    const columns = [
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={`-m-2 block p-2 whitespace-nowrap ${rowToneClass(log.type)}`}>
+                        {formatDate(log.created_at)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={`-m-2 block p-2 font-bold ${rowToneClass(log.type)}`}>
+                        {String(log.type ?? '').toUpperCase() || '-'}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'category',
+            accessorKey: 'category',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={`-m-2 block p-2 ${rowToneClass(log.type)}`}>
+                        {String(log.category ?? '').toUpperCase() || '-'}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => {
+                const log = row.original;
+                const isPlus = String(log.type ?? '').toLowerCase() === 'plus';
+
+                return (
+                    <span className={`-m-2 block p-2 whitespace-nowrap ${rowToneClass(log.type)}`}>
+                        {isPlus ? '+' : '-'} {formatRupiah(log.amount)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'description',
+            accessorKey: 'description',
+            headerName: 'Deskripsi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Deskripsi" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span
+                        className={`-m-2 block max-w-[320px] truncate p-2 ${rowToneClass(log.type)}`}
+                        title={log.description ?? ''}
+                    >
+                        {log.description || '-'}
+                    </span>
+                );
+            },
+        },
+    ];
 
     return (
         <UserLayout>
@@ -229,112 +311,17 @@ export default function BalanceLogs({ logs, filters, rowsOptions, categories }) 
                             Riwayat Mutasi Saldo
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="overflow-x-auto">
-                            <Table className="min-w-[860px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead scope="col">Tanggal/Waktu</TableHead>
-                                        <TableHead scope="col">Tipe</TableHead>
-                                        <TableHead scope="col">Kategori</TableHead>
-                                        <TableHead scope="col">Jumlah</TableHead>
-                                        <TableHead scope="col">Deskripsi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {items.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada riwayat mutasi saldo.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        items.map((log) => {
-                                            const isPlus = String(log.type ?? '').toLowerCase() === 'plus';
-
-                                            return (
-                                                <TableRow
-                                                    key={log.id}
-                                                    className={
-                                                        isPlus
-                                                            ? 'bg-emerald-50 dark:bg-emerald-950/30'
-                                                            : 'bg-red-50 dark:bg-red-950/30'
-                                                    }
-                                                >
-                                                    <TableCell className="whitespace-nowrap">
-                                                        {formatDate(log.created_at)}
-                                                    </TableCell>
-                                                    <TableCell className="font-bold">
-                                                        {String(log.type ?? '').toUpperCase() || '-'}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        {String(log.category ?? '').toUpperCase() || '-'}
-                                                    </TableCell>
-                                                    <TableCell className="whitespace-nowrap">
-                                                        {isPlus ? '+' : '-'} {formatRupiah(log.amount)}
-                                                    </TableCell>
-                                                    <TableCell className="max-w-[320px] truncate" title={log.description ?? ''}>
-                                                        {log.description || '-'}
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                {hasPagination && (
-                                    <div className="flex items-center gap-2">
-                                        {prevLink?.url ? (
-                                            <Link
-                                                href={prevLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                aria-disabled="true"
-                                                className={cn(
-                                                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                                                    'pointer-events-none opacity-50',
-                                                )}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </span>
-                                        )}
-                                        {nextLink?.url ? (
-                                            <Link
-                                                href={nextLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                aria-disabled="true"
-                                                className={cn(
-                                                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                                                    'pointer-events-none opacity-50',
-                                                )}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                            <span className="text-sm text-muted-foreground">
-                                Menampilkan {formatInteger(fromData)} sampai {formatInteger(toData)} dari {formatInteger(totalData)} data.
-                            </span>
-                        </div>
+                    <CardContent>
+                        <DataTable
+                            columns={columns}
+                            {...(isArrayData ? { data: logs } : { tableData: logs })}
+                            card={false}
+                            emptyText="Belum ada riwayat mutasi saldo."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            storageKey="table_user_balance_logs"
+                        />
                     </CardContent>
                 </Card>
             </div>

@@ -2,13 +2,13 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Image as ImageIcon, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -42,42 +42,10 @@ function imageSrc(image) {
     return image.startsWith('assets/') ? `/${image}` : `/storage/${image}`;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination banner">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function BannersIndex({ banners, filters = {} }) {
     const page = usePage();
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/banner').split('?')[0];
-    const rows = banners?.data ?? [];
-    const links = banners?.links ?? [];
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -95,6 +63,103 @@ export default function BannersIndex({ banners, filters = {} }) {
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+        },
+        {
+            id: 'image',
+            accessorKey: 'image',
+            headerName: 'Gambar',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Gambar" />,
+            cell: ({ row }) => {
+                const banner = row.original;
+
+                return imageSrc(banner.image) ? (
+                    <img
+                        src={imageSrc(banner.image)}
+                        alt={`Banner ${banner.id}`}
+                        className="h-16 w-auto max-w-[400px] rounded-md border object-cover"
+                        loading="lazy"
+                    />
+                ) : (
+                    <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <ImageIcon className="size-4" aria-hidden="true" />-
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'url',
+            accessorKey: 'url',
+            headerName: 'URL',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="URL" />,
+            cell: ({ row }) => {
+                const banner = row.original;
+
+                return (
+                    <div className="max-w-[360px]">
+                        {banner.url ? (
+                            <a
+                                href={banner.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 break-all text-primary underline-offset-4 hover:underline"
+                            >
+                                {banner.url}
+                                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+                            </a>
+                        ) : (
+                            '-'
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Dibuat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Dibuat" />,
+            cell: ({ row }) => displayValue(row.original.created_at),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const banner = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${banner.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(banner)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="Banner" breadcrumbs={[{ label: 'Banner', href: basePath }]}>
@@ -146,102 +211,17 @@ export default function BannersIndex({ banners, filters = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Banner</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Gambar</TableHead>
-                                        <TableHead>URL</TableHead>
-                                        <TableHead>Dibuat</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="5" className="h-24 text-center text-muted-foreground">
-                                                Belum ada banner.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((banner) => (
-                                            <TableRow key={banner.id}>
-                                                <TableCell>{displayValue(banner.id)}</TableCell>
-                                                <TableCell>
-                                                    {imageSrc(banner.image) ? (
-                                                        <img
-                                                            src={imageSrc(banner.image)}
-                                                            alt={`Banner ${banner.id}`}
-                                                            className="h-16 w-auto max-w-[400px] rounded-md border object-cover"
-                                                            loading="lazy"
-                                                        />
-                                                    ) : (
-                                                        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                                                            <ImageIcon className="size-4" aria-hidden="true" />
-                                                            -
-                                                        </span>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="max-w-[360px]">
-                                                    {banner.url ? (
-                                                        <a
-                                                            href={banner.url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                            className="inline-flex items-center gap-1 break-all text-primary underline-offset-4 hover:underline"
-                                                        >
-                                                            {banner.url}
-                                                            <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
-                                                        </a>
-                                                    ) : (
-                                                        '-'
-                                                    )}
-                                                </TableCell>
-                                                <TableCell>{displayValue(banner.created_at)}</TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`${basePath}/${banner.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(banner)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {banners?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {banners.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar Banner"
+                    columns={columns}
+                    tableData={banners}
+                    isLoading={loading}
+                    emptyText="Belum ada banner."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_banners_index"
+                />
             </div>
         </AdminLayout>
     );

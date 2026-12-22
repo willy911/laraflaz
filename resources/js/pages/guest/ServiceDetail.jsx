@@ -1,16 +1,17 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowLeft, Server, ShoppingCart, Tag } from 'lucide-react';
+import { DataTable } from '../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
-import { Table, TableBody, TableCell, TableHead, TableRow } from '../../components/ui/table.jsx';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import { formatInteger, toPlainText, ucwords } from './_shared.js';
 
 /**
- * Detail layanan katalog — pola Card + Table shadcn wuzzuser (label
+ * Detail layanan katalog — pola Card + DataTable shadcn wuzzuser (label
  * kolom kiri seperti tabel detail order/create wuzzuser). Props
  * controller hanya mengirim id/category/name/description/price/min/
  * max/type, jadi baris CI Refill/Cancel/Waktu Rata-rata/Status/
@@ -24,7 +25,72 @@ export default function ServiceDetail({ service }) {
     const current = service ?? {};
     const description = toPlainText(current.description);
     const priceLabel = Number(current.min) === 1 && Number(current.max) === 1 ? 'Harga/1' : 'Harga/1K';
-    const headCellClass = 'w-40 bg-muted/50 font-medium';
+
+    const rows = [
+        {
+            key: 'id',
+            label: 'ID',
+            value: <span className="text-muted-foreground">{current.id}</span>,
+        },
+        {
+            key: 'kategori',
+            label: 'Kategori',
+            value: <span className="whitespace-normal">{current.category || '-'}</span>,
+        },
+        {
+            key: 'nama',
+            label: 'Nama',
+            value: <span className="whitespace-normal font-medium">{current.name}</span>,
+        },
+        ...(description !== ''
+            ? [
+                  {
+                      key: 'deskripsi',
+                      label: 'Deskripsi',
+                      value: <span className="whitespace-pre-line">{description}</span>,
+                  },
+              ]
+            : []),
+        {
+            key: 'harga',
+            label: priceLabel,
+            value: <span className="font-semibold text-primary">Rp {formatInteger(current.price)}</span>,
+        },
+        {
+            key: 'min-maks',
+            label: 'Min / Maks',
+            value: `${formatInteger(current.min)} / ${formatInteger(current.max)}`,
+        },
+        ...(current.type
+            ? [
+                  {
+                      key: 'type',
+                      label: 'Type',
+                      value: ucwords(current.type),
+                  },
+              ]
+            : []),
+    ];
+
+    const columns = [
+        {
+            id: 'label',
+            headerName: 'Keterangan',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Keterangan" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.label}</span>,
+            width: '160px',
+        },
+        {
+            id: 'value',
+            headerName: 'Nilai',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nilai" />,
+            cell: ({ row }) => row.original.value,
+        },
+    ];
 
     return (
         <Layout>
@@ -54,48 +120,20 @@ export default function ServiceDetail({ service }) {
                         )}
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <Table>
-                            <TableBody>
-                                <TableRow>
-                                    <TableHead className={headCellClass}>ID</TableHead>
-                                    <TableCell className="text-muted-foreground">{current.id}</TableCell>
-                                </TableRow>
-                                <TableRow>
-                                    <TableHead className={headCellClass}>Kategori</TableHead>
-                                    <TableCell className="whitespace-normal">{current.category || '-'}</TableCell>
-                                </TableRow>
-                                <TableRow>
-                                    <TableHead className={headCellClass}>Nama</TableHead>
-                                    <TableCell className="whitespace-normal font-medium">{current.name}</TableCell>
-                                </TableRow>
-                                {description !== '' && (
-                                    <TableRow>
-                                        <TableHead className={headCellClass}>Deskripsi</TableHead>
-                                        <TableCell className="whitespace-normal">
-                                            <span className="whitespace-pre-line">{description}</span>
-                                        </TableCell>
-                                    </TableRow>
-                                )}
-                                <TableRow>
-                                    <TableHead className={headCellClass}>{priceLabel}</TableHead>
-                                    <TableCell className="font-semibold text-primary">
-                                        Rp {formatInteger(current.price)}
-                                    </TableCell>
-                                </TableRow>
-                                <TableRow>
-                                    <TableHead className={headCellClass}>Min / Maks</TableHead>
-                                    <TableCell>
-                                        {formatInteger(current.min)} / {formatInteger(current.max)}
-                                    </TableCell>
-                                </TableRow>
-                                {current.type && (
-                                    <TableRow>
-                                        <TableHead className={headCellClass}>Type</TableHead>
-                                        <TableCell>{ucwords(current.type)}</TableCell>
-                                    </TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
+                        <DataTable
+                            title={null}
+                            columns={columns}
+                            data={rows}
+                            card={false}
+                            storageKey="table_guest_service_detail"
+                            emptyText="-"
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            showColumnVisibility={false}
+                            showToolbar={false}
+                            getRowId={(row, index) => row?.key ?? String(index)}
+                        />
 
                         <div className="flex justify-end">
                             <Button asChild>

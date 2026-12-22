@@ -1,13 +1,13 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { Search } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -41,36 +41,6 @@ function dateOf(row) {
     return row.tanggal ?? row.tangga ?? row.created_at ?? null;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Paginasi lokasi pengguna">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveState preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function LocationsIndex({ locations, filters = {} }) {
     const page = usePage();
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
@@ -78,7 +48,46 @@ export default function LocationsIndex({ locations, filters = {} }) {
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
-    const rows = locations?.data ?? [];
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+            width: '70px',
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" />,
+            cell: ({ row }) => displayValue(row.original.username),
+        },
+        {
+            id: 'latitude',
+            accessorFn: (row) => latitudeOf(row),
+            headerName: 'Latitude',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Latitude" />,
+            cell: ({ row }) => <span className="tabular-nums">{displayValue(latitudeOf(row.original))}</span>,
+        },
+        {
+            id: 'longitude',
+            accessorFn: (row) => longitudeOf(row),
+            headerName: 'Longitude',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Longitude" />,
+            cell: ({ row }) => <span className="tabular-nums">{displayValue(longitudeOf(row.original))}</span>,
+        },
+        {
+            id: 'tanggal',
+            accessorFn: (row) => dateOf(row),
+            headerName: 'Tanggal & Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal & Waktu" />,
+            cell: ({ row }) => (
+                <span className="text-muted-foreground">{displayValue(dateOf(row.original))}</span>
+            ),
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -129,45 +138,17 @@ export default function LocationsIndex({ locations, filters = {} }) {
                         <CardTitle>Daftar Lokasi</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[720px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Username</TableHead>
-                                        <TableHead>Latitude</TableHead>
-                                        <TableHead>Longitude</TableHead>
-                                        <TableHead>Tanggal &amp; Waktu</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="5" className="h-24 text-center text-muted-foreground">
-                                                Belum ada data lokasi.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((row) => (
-                                            <TableRow key={row.id}>
-                                                <TableCell className="font-medium">{row.id}</TableCell>
-                                                <TableCell>{displayValue(row.username)}</TableCell>
-                                                <TableCell className="tabular-nums">{displayValue(latitudeOf(row))}</TableCell>
-                                                <TableCell className="tabular-nums">{displayValue(longitudeOf(row))}</TableCell>
-                                                <TableCell className="text-muted-foreground">{displayValue(dateOf(row))}</TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={locations?.links} />
-                                {locations?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {locations.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            tableData={locations}
+                            isLoading={loading}
+                            emptyText="Belum ada data lokasi."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_locations_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

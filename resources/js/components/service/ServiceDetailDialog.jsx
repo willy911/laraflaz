@@ -1,6 +1,8 @@
 import { BarChart3, History, Timer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatDurationRecent, formatInteger, toPlainText } from '../../pages/guest/_shared.js';
+import { DataTable } from '../datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../datatable/data-table-column-header.jsx';
 import { Badge } from '../ui/badge.jsx';
 import { Button } from '../ui/button.jsx';
 import {
@@ -11,10 +13,8 @@ import {
     DialogHeader,
     DialogTitle,
 } from '../ui/dialog.jsx';
-import { Table, TableBody, TableCell, TableHead, TableRow } from '../ui/table.jsx';
 
 const DETAIL_ERROR = 'Gagal memuat detail layanan.';
-const DETAIL_HEAD_CELL = 'w-40 bg-muted/50 font-medium';
 
 const STATUS_ROWS = [
     { key: 'pending', label: 'Pending', variant: 'amber' },
@@ -110,6 +110,84 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
     const recentSuccess = Array.isArray(detail.recent_success) ? detail.recent_success.slice(0, 3) : [];
     const averageTime = detail.average_time ?? detail.time ?? '';
 
+    const rows = [
+        {
+            key: 'id',
+            label: 'ID',
+            value: detail.id ?? service?.id,
+        },
+        {
+            key: 'service',
+            label: 'Service',
+            value: <span className="whitespace-normal">{detail.name ?? service?.name}</span>,
+        },
+        {
+            key: 'kategori',
+            label: 'Kategori',
+            value: <span className="whitespace-normal">{detailCategory}</span>,
+        },
+        {
+            key: 'min-maks',
+            label: 'Min / Maks',
+            value: (
+                <>
+                    {detail.min != null ? formatInteger(detail.min) : '-'} /{' '}
+                    {detail.max != null ? formatInteger(detail.max) : '-'}
+                </>
+            ),
+        },
+        {
+            key: 'catatan',
+            label: 'Catatan',
+            value: <span className="whitespace-pre-line">{fallbackDescription || '-'}</span>,
+        },
+        {
+            key: 'harga',
+            label: 'Harga',
+            value: (
+                <>
+                    <Badge variant="blue">Rp {detail.price ?? '-'}</Badge>
+                    <span className="ml-1 text-muted-foreground">/ 1K</span>
+                </>
+            ),
+        },
+        {
+            key: 'tipe',
+            label: 'Tipe',
+            value: detail.type || '-',
+        },
+        {
+            key: 'refill',
+            label: 'Refill',
+            value: <Badge variant={detail.is_refill ? 'green' : 'secondary'}>{fallbackRefill}</Badge>,
+        },
+        {
+            key: 'cancel',
+            label: 'Cancel',
+            value: <Badge variant={detail.is_cancel ? 'green' : 'secondary'}>{fallbackCancel}</Badge>,
+        },
+    ];
+
+    const columns = [
+        {
+            id: 'label',
+            headerName: 'Keterangan',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Keterangan" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.label}</span>,
+            width: '160px',
+        },
+        {
+            id: 'value',
+            headerName: 'Nilai',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nilai" />,
+            cell: ({ row }) => row.original.value,
+        },
+    ];
+
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-2xl">
@@ -134,64 +212,22 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
                         <p className="py-6 text-center text-muted-foreground">{detailError}</p>
                     ) : detailMsg ? (
                         <>
-                            <Table>
-                                <TableBody>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>ID</TableHead>
-                                        <TableCell>{detailMsg.id ?? service?.id}</TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Service</TableHead>
-                                        <TableCell className="whitespace-normal">
-                                            {detailMsg.name ?? service?.name}
-                                        </TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Kategori</TableHead>
-                                        <TableCell className="whitespace-normal">{detailCategory}</TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Min / Maks</TableHead>
-                                        <TableCell>
-                                            {detailMsg.min != null ? formatInteger(detailMsg.min) : '-'} /{' '}
-                                            {detailMsg.max != null ? formatInteger(detailMsg.max) : '-'}
-                                        </TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Catatan</TableHead>
-                                        <TableCell className="whitespace-pre-line">
-                                            {fallbackDescription || '-'}
-                                        </TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Harga</TableHead>
-                                        <TableCell>
-                                            <Badge variant="blue">Rp {detailMsg.price ?? '-'}</Badge>
-                                            <span className="ml-1 text-muted-foreground">/ 1K</span>
-                                        </TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Tipe</TableHead>
-                                        <TableCell>{detailMsg.type || '-'}</TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Refill</TableHead>
-                                        <TableCell>
-                                            <Badge variant={detailMsg.is_refill ? 'green' : 'secondary'}>
-                                                {fallbackRefill}
-                                            </Badge>
-                                        </TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableHead className={DETAIL_HEAD_CELL}>Cancel</TableHead>
-                                        <TableCell>
-                                            <Badge variant={detailMsg.is_cancel ? 'green' : 'secondary'}>
-                                                {fallbackCancel}
-                                            </Badge>
-                                        </TableCell>
-                                    </TableRow>
-                                </TableBody>
-                            </Table>
+                            <DataTable
+                                title={null}
+                                columns={columns}
+                                data={rows}
+                                card={false}
+                                showToolbar={false}
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showFilterCard={false}
+                                defaultPageSize={100}
+                                storageKey={null}
+                                emptyText="-"
+                                getRowId={(row, index) => String(row?.key ?? index)}
+                            />
 
                             <section className="space-y-2 rounded-md border p-3">
                                 <h3 className="flex items-center gap-2 text-sm font-semibold">

@@ -2,13 +2,13 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, KeyRound, Pencil, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table.jsx';
 
 function flashMessage(value) {
     if (typeof value === 'string') {
@@ -50,24 +50,48 @@ function yesNo(value) {
     return Number(value) === 1 ? 'Ya' : 'Tidak';
 }
 
+const detailColumns = [
+    {
+        id: 'label',
+        accessorKey: 'label',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        width: '50%',
+        cell: ({ row }) => (
+            <div className="bg-muted/50 font-bold whitespace-normal text-foreground uppercase">
+                {row.original.label}
+            </div>
+        ),
+    },
+    {
+        id: 'value',
+        accessorKey: 'value',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => <div className="whitespace-pre-wrap">{row.original.value}</div>,
+    },
+];
+
 export function UserDetailContent({ user, totalOrder = {}, apiKeySet = false, inDialog = false }) {
     const confirm = useConfirm();
     const basePath = `/admin/user/${user?.id}`;
 
     const rows = [
-        ['ID', displayValue(user?.id)],
-        ['USERNAME', displayValue(user?.username)],
-        ['EMAIL', displayValue(user?.email)],
-        ['NAMA LENGKAP', displayValue(user?.full_name)],
-        ['SALDO', formatRupiah(user?.balance)],
-        ['TOTAL PEMESANAN', `${formatRupiah(totalOrder.rupiah)} (${formatNumber(totalOrder.total)})`],
-        ['LEVEL', displayValue(user?.level)],
-        ['STATUS', Number(user?.status) === 1 ? 'Aktif' : 'Nonaktif'],
-        ['API KEY', apiKeySet ? 'Sudah dibuat (tidak ditampilkan)' : 'Belum dibuat'],
-        ['VERIFIKASI', yesNo(user?.is_verif)],
-        ['WHATSAPP', displayValue(user?.whatsapp_number)],
-        ['TANGGAL DIBUAT', displayValue(user?.created_at)],
-        ['TANGGAL DIPERBARUI', displayValue(user?.updated_at)],
+        { label: 'ID', value: displayValue(user?.id) },
+        { label: 'USERNAME', value: displayValue(user?.username) },
+        { label: 'EMAIL', value: displayValue(user?.email) },
+        { label: 'NAMA LENGKAP', value: displayValue(user?.full_name) },
+        { label: 'SALDO', value: formatRupiah(user?.balance) },
+        { label: 'TOTAL PEMESANAN', value: `${formatRupiah(totalOrder.rupiah)} (${formatNumber(totalOrder.total)})` },
+        { label: 'LEVEL', value: displayValue(user?.level) },
+        { label: 'STATUS', value: Number(user?.status) === 1 ? 'Aktif' : 'Nonaktif' },
+        { label: 'API KEY', value: apiKeySet ? 'Sudah dibuat (tidak ditampilkan)' : 'Belum dibuat' },
+        { label: 'VERIFIKASI', value: yesNo(user?.is_verif) },
+        { label: 'WHATSAPP', value: displayValue(user?.whatsapp_number) },
+        { label: 'TANGGAL DIBUAT', value: displayValue(user?.created_at) },
+        { label: 'TANGGAL DIPERBARUI', value: displayValue(user?.updated_at) },
     ];
 
     const toggleStatus = () => {
@@ -136,18 +160,19 @@ export function UserDetailContent({ user, totalOrder = {}, apiKeySet = false, in
                 </div>
             </CardHeader>
             <CardContent>
-                <Table>
-                    <TableBody>
-                        {rows.map(([label, value]) => (
-                            <TableRow key={label}>
-                                <TableCell className="w-1/2 bg-muted/50 font-bold whitespace-normal text-foreground uppercase">
-                                    {label}
-                                </TableCell>
-                                <TableCell className="whitespace-pre-wrap">{value}</TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
+                <DataTable
+                    columns={detailColumns}
+                    data={rows}
+                    getRowId={(row, index) => String(row.id ?? index)}
+                    card={false}
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    showColumnVisibility={false}
+                    showToolbar={false}
+                    defaultPageSize={100}
+                    storageKey={null}
+                />
 
                 <Separator className="my-5" />
 

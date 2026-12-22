@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import { Check, Info, KeyRound, Loader2, Mail, Plus, RotateCcw, Trash2, Wifi } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -10,14 +11,6 @@ import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import RichTextEditor from '../../../components/ui/rich-text-editor.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '../../../components/ui/table.jsx';
 import { Textarea } from '../../../components/ui/textarea.jsx';
 
 const SELECT_CLASS =
@@ -842,6 +835,180 @@ export default function SettingsIndex({ tabs = {} }) {
     function renderLandingPage() {
         const widgetIcons = currentValues.landing_widget_icon ?? [];
         const faqQuestions = currentValues.landing_faq_question ?? [];
+        const widgetRows = widgetIcons.map((_, index) => ({ index }));
+        const faqRows = faqQuestions.map((_, index) => ({ index }));
+
+        const widgetColumns = [
+            {
+                id: 'landing_widget_icon',
+                header: () => itemMap.landing_widget_icon?.label ?? 'Icon (Font Awesome)',
+                enableSorting: false,
+                enableHiding: false,
+                width: '176px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="min-w-44">
+                            <Input
+                                value={currentValues.landing_widget_icon?.[index] ?? ''}
+                                placeholder={itemMap.landing_widget_icon?.placeholder ?? 'Example: fa fa-star'}
+                                onChange={(event) =>
+                                    updateLandingCell('landing_widget_icon', index, event.target.value)
+                                }
+                                aria-label={`Icon widget ${index + 1}`}
+                                autoComplete="off"
+                            />
+                        </div>
+                    );
+                },
+            },
+            {
+                id: 'landing_widget_header',
+                header: () => itemMap.landing_widget_header?.label ?? 'Header',
+                enableSorting: false,
+                enableHiding: false,
+                width: '176px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="min-w-44">
+                            <Input
+                                value={currentValues.landing_widget_header?.[index] ?? ''}
+                                onChange={(event) =>
+                                    updateLandingCell('landing_widget_header', index, event.target.value)
+                                }
+                                aria-label={`Header widget ${index + 1}`}
+                                autoComplete="off"
+                            />
+                        </div>
+                    );
+                },
+            },
+            {
+                id: 'landing_widget_body',
+                header: () => itemMap.landing_widget_body?.label ?? 'Body',
+                enableSorting: false,
+                enableHiding: false,
+                width: '256px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="min-w-64 whitespace-normal">
+                            <Textarea
+                                rows={4}
+                                value={currentValues.landing_widget_body?.[index] ?? ''}
+                                onChange={(event) =>
+                                    updateLandingCell('landing_widget_body', index, event.target.value)
+                                }
+                                aria-label={`Body widget ${index + 1}`}
+                            />
+                        </div>
+                    );
+                },
+            },
+            {
+                id: 'actions',
+                header: () => <div className="text-right">Aksi</div>,
+                enableSorting: false,
+                enableHiding: false,
+                width: '64px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="text-right">
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="icon"
+                                onClick={() => removeLandingRow(WIDGET_KEYS, index)}
+                                disabled={widgetIcons.length <= 1}
+                                aria-label={`Hapus widget ${index + 1}`}
+                            >
+                                <Trash2 aria-hidden="true" />
+                            </Button>
+                        </div>
+                    );
+                },
+            },
+        ];
+
+        const faqColumns = [
+            {
+                id: 'landing_faq_question',
+                header: () => itemMap.landing_faq_question?.label ?? 'Pertanyaan',
+                enableSorting: false,
+                enableHiding: false,
+                width: '192px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="min-w-48">
+                            <Input
+                                value={currentValues.landing_faq_question?.[index] ?? ''}
+                                onChange={(event) =>
+                                    updateLandingCell('landing_faq_question', index, event.target.value)
+                                }
+                                aria-label={`Pertanyaan FAQ ${index + 1}`}
+                                autoComplete="off"
+                            />
+                        </div>
+                    );
+                },
+            },
+            {
+                id: 'landing_faq_answer',
+                header: () => itemMap.landing_faq_answer?.label ?? 'Jawaban',
+                enableSorting: false,
+                enableHiding: false,
+                width: '256px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="min-w-64 whitespace-normal">
+                            <Textarea
+                                rows={4}
+                                value={currentValues.landing_faq_answer?.[index] ?? ''}
+                                onChange={(event) =>
+                                    updateLandingCell('landing_faq_answer', index, event.target.value)
+                                }
+                                aria-label={`Jawaban FAQ ${index + 1}`}
+                            />
+                        </div>
+                    );
+                },
+            },
+            {
+                id: 'actions',
+                header: () => <div className="text-right">Aksi</div>,
+                enableSorting: false,
+                enableHiding: false,
+                width: '64px',
+                cell: ({ row }) => {
+                    const index = row.original.index;
+
+                    return (
+                        <div className="text-right">
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="icon"
+                                onClick={() => removeLandingRow(FAQ_KEYS, index)}
+                                disabled={faqQuestions.length <= 1}
+                                aria-label={`Hapus FAQ ${index + 1}`}
+                            >
+                                <Trash2 aria-hidden="true" />
+                            </Button>
+                        </div>
+                    );
+                },
+            },
+        ];
 
         return (
             <div className="grid gap-5">
@@ -858,67 +1025,19 @@ export default function SettingsIndex({ tabs = {} }) {
 
                 <div className="grid gap-2">
                     <Label>Widget</Label>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>{itemMap.landing_widget_icon?.label ?? 'Icon (Font Awesome)'}</TableHead>
-                                <TableHead>{itemMap.landing_widget_header?.label ?? 'Header'}</TableHead>
-                                <TableHead>{itemMap.landing_widget_body?.label ?? 'Body'}</TableHead>
-                                <TableHead className="w-12 text-right">Aksi</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {widgetIcons.map((_, index) => (
-                                <TableRow key={`widget-${index}`}>
-                                    <TableCell className="min-w-44 align-top">
-                                        <Input
-                                            value={currentValues.landing_widget_icon?.[index] ?? ''}
-                                            placeholder={
-                                                itemMap.landing_widget_icon?.placeholder ?? 'Example: fa fa-star'
-                                            }
-                                            onChange={(event) =>
-                                                updateLandingCell('landing_widget_icon', index, event.target.value)
-                                            }
-                                            aria-label={`Icon widget ${index + 1}`}
-                                            autoComplete="off"
-                                        />
-                                    </TableCell>
-                                    <TableCell className="min-w-44 align-top">
-                                        <Input
-                                            value={currentValues.landing_widget_header?.[index] ?? ''}
-                                            onChange={(event) =>
-                                                updateLandingCell('landing_widget_header', index, event.target.value)
-                                            }
-                                            aria-label={`Header widget ${index + 1}`}
-                                            autoComplete="off"
-                                        />
-                                    </TableCell>
-                                    <TableCell className="min-w-64 align-top whitespace-normal">
-                                        <Textarea
-                                            rows={4}
-                                            value={currentValues.landing_widget_body?.[index] ?? ''}
-                                            onChange={(event) =>
-                                                updateLandingCell('landing_widget_body', index, event.target.value)
-                                            }
-                                            aria-label={`Body widget ${index + 1}`}
-                                        />
-                                    </TableCell>
-                                    <TableCell className="align-top text-right">
-                                        <Button
-                                            type="button"
-                                            variant="destructive"
-                                            size="icon"
-                                            onClick={() => removeLandingRow(WIDGET_KEYS, index)}
-                                            disabled={widgetIcons.length <= 1}
-                                            aria-label={`Hapus widget ${index + 1}`}
-                                        >
-                                            <Trash2 aria-hidden="true" />
-                                        </Button>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
+                    <DataTable
+                        columns={widgetColumns}
+                        data={widgetRows}
+                        getRowId={(row, index) => `widget-${row?.index ?? index}`}
+                        card={false}
+                        showToolbar={false}
+                        showSearch={false}
+                        showFilterToggle={false}
+                        showRowsPerPage={false}
+                        showColumnVisibility={false}
+                        showFilterCard={false}
+                        storageKey="table_admin_settings_landing_widgets"
+                    />
 
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
@@ -940,53 +1059,19 @@ export default function SettingsIndex({ tabs = {} }) {
 
                 <div className="grid gap-2">
                     <Label>Pertanyaan Umum</Label>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>{itemMap.landing_faq_question?.label ?? 'Pertanyaan'}</TableHead>
-                                <TableHead>{itemMap.landing_faq_answer?.label ?? 'Jawaban'}</TableHead>
-                                <TableHead className="w-12 text-right">Aksi</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {faqQuestions.map((_, index) => (
-                                <TableRow key={`faq-${index}`}>
-                                    <TableCell className="min-w-48 align-top">
-                                        <Input
-                                            value={currentValues.landing_faq_question?.[index] ?? ''}
-                                            onChange={(event) =>
-                                                updateLandingCell('landing_faq_question', index, event.target.value)
-                                            }
-                                            aria-label={`Pertanyaan FAQ ${index + 1}`}
-                                            autoComplete="off"
-                                        />
-                                    </TableCell>
-                                    <TableCell className="min-w-64 align-top whitespace-normal">
-                                        <Textarea
-                                            rows={4}
-                                            value={currentValues.landing_faq_answer?.[index] ?? ''}
-                                            onChange={(event) =>
-                                                updateLandingCell('landing_faq_answer', index, event.target.value)
-                                            }
-                                            aria-label={`Jawaban FAQ ${index + 1}`}
-                                        />
-                                    </TableCell>
-                                    <TableCell className="align-top text-right">
-                                        <Button
-                                            type="button"
-                                            variant="destructive"
-                                            size="icon"
-                                            onClick={() => removeLandingRow(FAQ_KEYS, index)}
-                                            disabled={faqQuestions.length <= 1}
-                                            aria-label={`Hapus FAQ ${index + 1}`}
-                                        >
-                                            <Trash2 aria-hidden="true" />
-                                        </Button>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
+                    <DataTable
+                        columns={faqColumns}
+                        data={faqRows}
+                        getRowId={(row, index) => `faq-${row?.index ?? index}`}
+                        card={false}
+                        showToolbar={false}
+                        showSearch={false}
+                        showFilterToggle={false}
+                        showRowsPerPage={false}
+                        showColumnVisibility={false}
+                        showFilterCard={false}
+                        storageKey="table_admin_settings_landing_faq"
+                    />
 
                     <div className="flex flex-wrap items-center gap-2">
                         <Button

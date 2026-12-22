@@ -1,18 +1,20 @@
 import { Head, Link } from '@inertiajs/react';
 import axios from 'axios';
 import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import CategoryCombobox from '../../../components/fetch-service/CategoryCombobox.jsx';
 import ProviderCombobox, { providerDefaults } from '../../../components/fetch-service/ProviderCombobox.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 
 const NEW_CATEGORY_LABEL = '— Buat Kategori Baru —';
 
@@ -181,6 +183,46 @@ export default function FetchServiceGetServices({ providers = [], categories = [
             return mapping ? !!mapping.import : true;
         });
 
+    const categoryRowSelection = useMemo(
+        () =>
+            Object.fromEntries(
+                providerCategories
+                    .map((category, index) => {
+                        const name = String(category?.name ?? '');
+                        const key = name || `cat-${index}`;
+                        const mapping = mappings[name];
+                        const checked = mapping ? !!mapping.import : true;
+
+                        return [key, checked];
+                    })
+                    .filter(([, checked]) => checked),
+            ),
+        [providerCategories, mappings],
+    );
+
+    const flatServiceRows = useMemo(() => {
+        const rows = [];
+
+        groupedServices.forEach((group, groupIndex) => {
+            rows.push({
+                __rowType: 'group',
+                __rowId: `group-${groupIndex}-${group.name}`,
+                groupName: group.name,
+            });
+
+            group.items.forEach(({ service, apiCategory }, index) => {
+                rows.push({
+                    __rowType: 'service',
+                    __rowId: `srv-${groupIndex}-${apiCategory}-${service.service_id ?? index}-${index}`,
+                    service,
+                    apiCategory,
+                });
+            });
+        });
+
+        return rows;
+    }, [groupedServices]);
+
     const handleProviderChange = (nextId, provider) => {
         setProviderId(nextId);
         setSelectedProvider(provider ?? null);
@@ -290,6 +332,27 @@ export default function FetchServiceGetServices({ providers = [], categories = [
         });
     };
 
+    const handleCategorySelectionChange = (selection) => {
+        setMappings((previous) => {
+            const next = { ...previous };
+
+            providerCategories.forEach((category) => {
+                const name = String(category?.name ?? '');
+                if (!name) return;
+
+                const current = previous[name] || {
+                    import: true,
+                    service_category_id: '',
+                    new_category_name: name,
+                };
+
+                next[name] = { ...current, import: Boolean(selection?.[name]) };
+            });
+
+            return next;
+        });
+    };
+
     const processToStep3 = () => {
         if (selectedCategoryNames.length < 1) {
             toast.error('Gagal!', { description: 'Pilih minimal 1 kategori.' });
@@ -387,6 +450,218 @@ export default function FetchServiceGetServices({ providers = [], categories = [
             setImporting(false);
         }
     };
+
+    const categoryColumns = [
+        {
+            id: 'select',
+            header: () => (
+                <Checkbox
+                    checked={allImportChecked}
+                    onCheckedChange={() => toggleAllImport()}
+                    disabled={importing || providerCategories.length === 0}
+                    aria-label="Pilih semua kategori"
+                />
+            ),
+            cell: ({ row }) => {
+                const name = String(row.original?.name ?? '');
+
+                return (
+                    <Checkbox
+                        checked={row.getIsSelected()}
+                        onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                        disabled={importing}
+                        aria-label={`Import kategori ${name}`}
+                    />
+                );
+            },
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'name',
+            accessorFn: (row) => String(row?.name ?? ''),
+            headerName: 'Kategori API',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori API" />,
+            cell: ({ row }) => {
+                const category = row.original;
+                const name = String(category?.name ?? '');
+                const count = category?.count;
+
+                return (
+                    <div>
+                        <div className="text-sm font-medium text-foreground">{displayValue(name)}</div>
+                        {count !== undefined && count !== null && (
+                            <div className="text-xs text-muted-foreground">{displayValue(count)} layanan</div>
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'target',
+            headerName: 'Kategori Tujuan (Lokal)',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-[13px]">Kategori Tujuan (Lokal)</div>,
+            cell: ({ row }) => {
+                const name = String(row.original?.name ?? '');
+                const mapping = getMapping(name);
+
+                return (
+                    <div className="grid min-w-72 gap-2">
+                        <CategoryCombobox
+                            options={categories}
+                            value={mapping.service_category_id}
+                            onChange={(nextValue) =>
+                                updateMapping(name, {
+                                    service_category_id: nextValue,
+                                })
+                            }
+                            allowAllLabel={NEW_CATEGORY_LABEL}
+                            placeholder="Pilih kategori lokal..."
+                            emptyText="Kategori lokal tidak ditemukan."
+                            disabled={importing || !mapping.import}
+                        />
+                        {!mapping.service_category_id && (
+                            <Input
+                                value={mapping.new_category_name}
+                                onChange={(event) =>
+                                    updateMapping(name, {
+                                        new_category_name: event.target.value,
+                                    })
+                                }
+                                placeholder="Nama kategori baru..."
+                                aria-label={`Nama kategori baru untuk ${name}`}
+                                disabled={importing || !mapping.import}
+                            />
+                        )}
+                    </div>
+                );
+            },
+        },
+    ];
+
+    const groupRowCellClass = '-m-2 border-y border-green-200 bg-green-50 px-2 py-2 text-xs';
+
+    const serviceColumns = [
+        {
+            id: 'service',
+            headerName: 'Layanan',
+            enableSorting: false,
+            header: () => <div className="text-[13px]">Layanan</div>,
+            cell: ({ row }) => {
+                const entry = row.original;
+
+                if (entry.__rowType === 'group') {
+                    return (
+                        <div className={`${groupRowCellClass} font-bold uppercase text-green-800`}>
+                            Kategori Lokal: {entry.groupName}
+                        </div>
+                    );
+                }
+
+                const service = entry.service;
+
+                return (
+                    <div className="whitespace-normal py-1">
+                        <div className="text-sm font-bold">{displayValue(service.name)}</div>
+                        <div
+                            className="line-clamp-3 text-xs text-muted-foreground"
+                            title={displayValue(service.description)}
+                        >
+                            {displayValue(service.description)}
+                        </div>
+                        <div className="mt-1 font-mono text-[10px] text-muted-foreground">
+                            ID: {displayValue(service.service_id)}
+                        </div>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'api_category',
+            headerName: 'Kategori API',
+            enableSorting: false,
+            header: () => <div className="text-[13px]">Kategori API</div>,
+            width: '140px',
+            cell: ({ row }) => {
+                if (row.original.__rowType === 'group') {
+                    return <div className={groupRowCellClass}>&nbsp;</div>;
+                }
+
+                return (
+                    <div className="whitespace-normal py-1 text-xs">
+                        {displayValue(row.original.apiCategory)}
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'min_max',
+            headerName: 'Min / Max',
+            enableSorting: false,
+            header: () => <div className="text-[13px]">Min / Max</div>,
+            width: '100px',
+            cell: ({ row }) => {
+                if (row.original.__rowType === 'group') {
+                    return <div className={groupRowCellClass}>&nbsp;</div>;
+                }
+
+                const service = row.original.service;
+
+                return (
+                    <div className="py-1 text-xs">
+                        {displayValue(service.min)} / {displayValue(service.max)}
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'price',
+            headerName: 'Harga',
+            enableSorting: false,
+            header: () => <div className="text-[13px]">Harga</div>,
+            width: '200px',
+            cell: ({ row }) => {
+                if (row.original.__rowType === 'group') {
+                    return <div className={groupRowCellClass}>&nbsp;</div>;
+                }
+
+                const service = row.original.service;
+
+                return (
+                    <div className="whitespace-normal py-1">
+                        <div className="text-sm font-semibold">{formatPrice(service.price)}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                            Base: {formatPrice(service.base_price)} • Profit: {formatPrice(service.profit_amount)}
+                        </div>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'options',
+            headerName: 'Opsi',
+            enableSorting: false,
+            header: () => <div className="text-[13px]">Opsi</div>,
+            width: '120px',
+            cell: ({ row }) => {
+                if (row.original.__rowType === 'group') {
+                    return <div className={groupRowCellClass}>&nbsp;</div>;
+                }
+
+                const service = row.original.service;
+
+                return (
+                    <div className="flex flex-col items-start gap-1 py-1">
+                        <Badge variant={isTrueFlag(service.is_refill) ? 'green' : 'outline'}>Refill</Badge>
+                        <Badge variant={isTrueFlag(service.is_cancel) ? 'green' : 'outline'}>Cancel</Badge>
+                    </div>
+                );
+            },
+        },
+    ];
 
     return (
         <AdminLayout
@@ -516,106 +791,17 @@ export default function FetchServiceGetServices({ providers = [], categories = [
                                     </AlertDescription>
                                 </Alert>
 
-                                <div className="overflow-hidden rounded-md border">
-                                    <div className="max-h-[60vh] overflow-auto">
-                                        <Table>
-                                            <TableHeader className="sticky top-0 z-10 bg-muted">
-                                                <TableRow>
-                                                    <TableHead className="w-10 text-center">
-                                                        <input
-                                                            type="checkbox"
-                                                            aria-label="Pilih semua kategori"
-                                                            checked={allImportChecked}
-                                                            onChange={toggleAllImport}
-                                                            disabled={importing || providerCategories.length === 0}
-                                                            className="h-4 w-4 rounded border-input accent-primary"
-                                                        />
-                                                    </TableHead>
-                                                    <TableHead>Kategori API</TableHead>
-                                                    <TableHead>Kategori Tujuan (Lokal)</TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {providerCategories.length === 0 ? (
-                                                    <TableRow>
-                                                        <TableCell
-                                                            colSpan={3}
-                                                            className="py-4 text-center text-muted-foreground"
-                                                        >
-                                                            Tidak ada kategori layanan dari provider.
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ) : (
-                                                    providerCategories.map((category, index) => {
-                                                        const name = String(category?.name ?? '');
-                                                        const mapping = getMapping(name);
-                                                        const count = category?.count;
-
-                                                        return (
-                                                            <TableRow key={`${name}-${index}`}>
-                                                                <TableCell className="text-center">
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        aria-label={`Import kategori ${name}`}
-                                                                        checked={!!mapping.import}
-                                                                        onChange={(event) =>
-                                                                            updateMapping(name, {
-                                                                                import: event.target.checked,
-                                                                            })
-                                                                        }
-                                                                        disabled={importing}
-                                                                        className="h-4 w-4 rounded border-input accent-primary"
-                                                                    />
-                                                                </TableCell>
-                                                                <TableCell className="whitespace-normal">
-                                                                    <div className="text-sm font-medium text-foreground">
-                                                                        {displayValue(name)}
-                                                                    </div>
-                                                                    {count !== undefined && count !== null && (
-                                                                        <div className="text-xs text-muted-foreground">
-                                                                            {displayValue(count)} layanan
-                                                                        </div>
-                                                                    )}
-                                                                </TableCell>
-                                                                <TableCell className="min-w-72">
-                                                                    <div className="grid gap-2">
-                                                                        <CategoryCombobox
-                                                                            options={categories}
-                                                                            value={mapping.service_category_id}
-                                                                            onChange={(nextValue) =>
-                                                                                updateMapping(name, {
-                                                                                    service_category_id: nextValue,
-                                                                                })
-                                                                            }
-                                                                            allowAllLabel={NEW_CATEGORY_LABEL}
-                                                                            placeholder="Pilih kategori lokal..."
-                                                                            emptyText="Kategori lokal tidak ditemukan."
-                                                                            disabled={importing || !mapping.import}
-                                                                        />
-                                                                        {!mapping.service_category_id && (
-                                                                            <Input
-                                                                                value={mapping.new_category_name}
-                                                                                onChange={(event) =>
-                                                                                    updateMapping(name, {
-                                                                                        new_category_name:
-                                                                                            event.target.value,
-                                                                                    })
-                                                                                }
-                                                                                placeholder="Nama kategori baru..."
-                                                                                aria-label={`Nama kategori baru untuk ${name}`}
-                                                                                disabled={importing || !mapping.import}
-                                                                            />
-                                                                        )}
-                                                                    </div>
-                                                                </TableCell>
-                                                            </TableRow>
-                                                        );
-                                                    })
-                                                )}
-                                            </TableBody>
-                                        </Table>
-                                    </div>
-                                </div>
+                                <DataTable
+                                    columns={categoryColumns}
+                                    data={providerCategories}
+                                    card={false}
+                                    storageKey="table_fetch_service_get_services_categories"
+                                    emptyText="Tidak ada kategori layanan dari provider."
+                                    showFilterToggle={false}
+                                    rowSelection={categoryRowSelection}
+                                    onRowSelectionChange={handleCategorySelectionChange}
+                                    getRowId={(row, index) => String(row?.name ?? '') || `cat-${index}`}
+                                />
 
                                 <div className="flex justify-end gap-2">
                                     <Button variant="outline" onClick={() => setStep(1)}>
@@ -639,102 +825,19 @@ export default function FetchServiceGetServices({ providers = [], categories = [
                                 </span>
                             </CardHeader>
                             <CardContent className="p-0">
-                                <div className="max-h-[75vh] overflow-auto">
-                                    <Table>
-                                        <TableHeader className="sticky top-0 z-10 bg-muted">
-                                            <TableRow>
-                                                <TableHead>Layanan</TableHead>
-                                                <TableHead className="w-[140px]">Kategori API</TableHead>
-                                                <TableHead className="w-[100px]">Min / Max</TableHead>
-                                                <TableHead className="w-[200px]">Harga</TableHead>
-                                                <TableHead className="w-[120px]">Opsi</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {groupedServices.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell
-                                                        colSpan={5}
-                                                        className="py-4 text-center text-muted-foreground"
-                                                    >
-                                                        Belum ada layanan dari kategori yang dipilih.
-                                                    </TableCell>
-                                                </TableRow>
-                                            ) : (
-                                                groupedServices.map((group) => (
-                                                    <Fragment key={`group-${group.name}`}>
-                                                        <TableRow className="bg-green-50 hover:bg-green-50">
-                                                            <TableCell
-                                                                colSpan={5}
-                                                                className="border-y border-green-200 py-2 text-xs font-bold text-green-800 uppercase"
-                                                            >
-                                                                Kategori Lokal: {group.name}
-                                                            </TableCell>
-                                                        </TableRow>
-                                                        {group.items.map(({ service, apiCategory }, index) => (
-                                                            <TableRow
-                                                                key={`srv-${apiCategory}-${service.service_id ?? index}`}
-                                                                className="hover:bg-accent/30"
-                                                            >
-                                                                <TableCell className="whitespace-normal py-3 align-top">
-                                                                    <div className="text-sm font-bold">
-                                                                        {displayValue(service.name)}
-                                                                    </div>
-                                                                    <div
-                                                                        className="line-clamp-3 text-xs text-muted-foreground"
-                                                                        title={displayValue(service.description)}
-                                                                    >
-                                                                        {displayValue(service.description)}
-                                                                    </div>
-                                                                    <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-                                                                        ID: {displayValue(service.service_id)}
-                                                                    </div>
-                                                                </TableCell>
-                                                                <TableCell className="whitespace-normal py-3 align-top text-xs">
-                                                                    {displayValue(apiCategory)}
-                                                                </TableCell>
-                                                                <TableCell className="py-3 align-top text-xs">
-                                                                    {displayValue(service.min)} /{' '}
-                                                                    {displayValue(service.max)}
-                                                                </TableCell>
-                                                                <TableCell className="whitespace-normal py-3 align-top">
-                                                                    <div className="text-sm font-semibold">
-                                                                        {formatPrice(service.price)}
-                                                                    </div>
-                                                                    <div className="mt-1 text-xs text-muted-foreground">
-                                                                        Base: {formatPrice(service.base_price)} • Profit:{' '}
-                                                                        {formatPrice(service.profit_amount)}
-                                                                    </div>
-                                                                </TableCell>
-                                                                <TableCell className="py-3 align-top">
-                                                                    <div className="flex flex-col items-start gap-1">
-                                                                        <Badge
-                                                                            variant={
-                                                                                isTrueFlag(service.is_refill)
-                                                                                    ? 'green'
-                                                                                    : 'outline'
-                                                                            }
-                                                                        >
-                                                                            Refill
-                                                                        </Badge>
-                                                                        <Badge
-                                                                            variant={
-                                                                                isTrueFlag(service.is_cancel)
-                                                                                    ? 'green'
-                                                                                    : 'outline'
-                                                                            }
-                                                                        >
-                                                                            Cancel
-                                                                        </Badge>
-                                                                    </div>
-                                                                </TableCell>
-                                                            </TableRow>
-                                                        ))}
-                                                    </Fragment>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
+                                <div className="max-h-[75vh] overflow-auto p-3">
+                                    <DataTable
+                                        columns={serviceColumns}
+                                        data={flatServiceRows}
+                                        card={false}
+                                        storageKey="table_fetch_service_get_services_preview"
+                                        emptyText="Belum ada layanan dari kategori yang dipilih."
+                                        showToolbar={false}
+                                        showFilterCard={false}
+                                        getRowId={(row, index) => row?.__rowId ?? String(index)}
+                                        defaultPageSize={1000}
+                                        pageSizeOptions={[25, 50, 100, 250, 500, 1000]}
+                                    />
                                 </div>
                                 <div className="flex justify-end gap-2 border-t bg-muted/20 p-4">
                                     <Button variant="outline" onClick={() => setStep(2)}>

@@ -3,6 +3,8 @@ import { Head, Link, router } from '@inertiajs/react';
 import { Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -10,8 +12,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatInteger } from '../../../lib/utils.js';
 import { RefillDetailContent } from './Show.jsx';
@@ -22,12 +22,6 @@ function displayValue(value) {
     }
 
     return value;
-}
-
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
 }
 
 // Warna status refill (controller Refill CI).
@@ -47,37 +41,11 @@ function StatusBadge({ status }) {
     );
 }
 
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination refill">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export default function RefillIndex({ refills, filters = {}, statuses = [], filter_statuses = [] }) {
     const confirm = useConfirm();
-    const rows = refills?.data ?? [];
-    const links = refills?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const [detailOpen, setDetailOpen] = useState(false);
@@ -136,6 +104,117 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
             setDetailLoading(false);
         }
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID Refill',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Refill" />,
+            cell: ({ row }) => <span className="whitespace-nowrap font-medium">{row.original.id}</span>,
+            width: '90px',
+        },
+        {
+            id: 'order_id',
+            accessorKey: 'order_id',
+            headerName: 'ID Order',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Order" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{displayValue(row.original.order_id)}</span>
+            ),
+        },
+        {
+            id: 'api_name',
+            accessorKey: 'api_name',
+            headerName: 'Provider',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Provider" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{displayValue(row.original.api_name)}</span>
+            ),
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => {
+                const refill = row.original;
+
+                return (
+                    <span className="whitespace-nowrap text-muted-foreground">
+                        {refill.username ?? refill.user_name ?? (refill.user_id ? `#${refill.user_id}` : '-')}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'service',
+            accessorKey: 'service',
+            headerName: 'Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Layanan" />,
+            cell: ({ row }) => <span className="text-muted-foreground">{displayValue(row.original.service)}</span>,
+        },
+        {
+            id: 'target',
+            accessorKey: 'target',
+            headerName: 'Target',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Target" />,
+            cell: ({ row }) => (
+                <span className="block max-w-xs break-all text-muted-foreground">
+                    {displayValue(row.original.target)}
+                </span>
+            ),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
+            cell: ({ row }) => (
+                <div className="whitespace-nowrap text-center">
+                    <StatusBadge status={row.original.status} />
+                </div>
+            ),
+            width: '120px',
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div>Aksi</div>,
+            cell: ({ row }) => {
+                const refill = row.original;
+
+                return (
+                    <div className="flex items-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openDetail(refill.id)}
+                            title="Detail"
+                            aria-label="Detail"
+                        >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                            Detail
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDelete(refill)}
+                            title="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Hapus
+                        </Button>
+                    </div>
+                );
+            },
+            width: '200px',
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -255,79 +334,17 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
                         <CardTitle>Refill</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[960px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID Refill</TableHead>
-                                        <TableHead>ID Order</TableHead>
-                                        <TableHead>Provider</TableHead>
-                                        <TableHead>Pengguna</TableHead>
-                                        <TableHead>Layanan</TableHead>
-                                        <TableHead>Target</TableHead>
-                                        <TableHead className="text-center">Status</TableHead>
-                                        <TableHead>Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="8" className="h-24 text-center text-muted-foreground">
-                                                Belum ada refill.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((refill) => (
-                                            <TableRow key={refill.id} className="align-top">
-                                                <TableCell className="whitespace-nowrap font-medium">{refill.id}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{displayValue(refill.order_id)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{displayValue(refill.api_name)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {refill.username ?? refill.user_name ?? (refill.user_id ? `#${refill.user_id}` : '-')}
-                                                </TableCell>
-                                                <TableCell className="text-muted-foreground">{displayValue(refill.service)}</TableCell>
-                                                <TableCell className="max-w-xs break-all text-muted-foreground">{displayValue(refill.target)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-center">
-                                                    <StatusBadge status={refill.status} />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={() => openDetail(refill.id)}
-                                                            title="Detail"
-                                                            aria-label="Detail"
-                                                        >
-                                                            <Eye className="h-4 w-4" aria-hidden="true" />
-                                                            Detail
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="sm"
-                                                            onClick={() => handleDelete(refill)}
-                                                            title="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                            Hapus
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {refills?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatInteger(refills.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            tableData={refills}
+                            isLoading={loading}
+                            emptyText="Belum ada refill."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_admin_refills_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

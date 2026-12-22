@@ -2,13 +2,13 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -31,36 +31,6 @@ function maskedCell(filled) {
     return filled ? '••••••••' : '-';
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Paginasi SMS gateway">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveState preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function SmsGatewaysIndex({ smsGateways, filters = {}, secretColumns = [] }) {
     const page = usePage();
     const confirm = useConfirm();
@@ -68,8 +38,6 @@ export default function SmsGatewaysIndex({ smsGateways, filters = {}, secretColu
     const errorMessage = flashMessage(firstError);
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
-
-    const rows = smsGateways?.data ?? [];
 
     function destroy(item) {
         confirm({
@@ -82,6 +50,98 @@ export default function SmsGatewaysIndex({ smsGateways, filters = {}, secretColu
             },
         });
     }
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'target',
+            accessorKey: 'target',
+            headerName: 'Target',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Target" />,
+            cell: ({ row }) => displayValue(row.original.target),
+        },
+        {
+            id: 'msg',
+            accessorKey: 'msg',
+            headerName: 'Pesan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pesan" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[360px] whitespace-normal text-muted-foreground">
+                    {displayValue(row.original.msg)}
+                </span>
+            ),
+        },
+        ...secretColumns.map((secretColumn, index) => ({
+            id: `secret_${index}`,
+            accessorKey: `${secretColumn}_filled`,
+            headerName: secretColumn,
+            header: ({ column }) => <DataTableColumnHeader column={column} title={secretColumn} />,
+            cell: ({ row }) => (
+                <span className="font-mono text-muted-foreground">
+                    {maskedCell(row.original[`${secretColumn}_filled`])}
+                </span>
+            ),
+        })),
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Dibuat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Dibuat" />,
+            cell: ({ row }) => (
+                <span className="text-muted-foreground">{displayValue(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'updated_at',
+            accessorKey: 'updated_at',
+            headerName: 'Diperbarui',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Diperbarui" />,
+            cell: ({ row }) => (
+                <span className="text-muted-foreground">{displayValue(row.original.updated_at)}</span>
+            ),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link
+                                href={`/admin/sms-gateways/${item.id}/edit`}
+                                title="Edit"
+                                aria-label="Edit"
+                            >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(item)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -135,89 +195,17 @@ export default function SmsGatewaysIndex({ smsGateways, filters = {}, secretColu
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar SMS Gateway</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[900px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Target</TableHead>
-                                        <TableHead>Pesan</TableHead>
-                                        {secretColumns.map((column) => (
-                                            <TableHead key={column}>{column}</TableHead>
-                                        ))}
-                                        <TableHead>Dibuat</TableHead>
-                                        <TableHead>Diperbarui</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell
-                                                colSpan={6 + secretColumns.length}
-                                                className="h-24 text-center text-muted-foreground"
-                                            >
-                                                Belum ada SMS gateway.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((item) => (
-                                            <TableRow key={item.id}>
-                                                <TableCell className="font-medium">{item.id}</TableCell>
-                                                <TableCell>{displayValue(item.target)}</TableCell>
-                                                <TableCell className="max-w-[360px] whitespace-normal text-muted-foreground">
-                                                    {displayValue(item.msg)}
-                                                </TableCell>
-                                                {secretColumns.map((column) => (
-                                                    <TableCell key={column} className="font-mono text-muted-foreground">
-                                                        {maskedCell(item[`${column}_filled`])}
-                                                    </TableCell>
-                                                ))}
-                                                <TableCell className="text-muted-foreground">{displayValue(item.created_at)}</TableCell>
-                                                <TableCell className="text-muted-foreground">{displayValue(item.updated_at)}</TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`/admin/sms-gateways/${item.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(item)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={smsGateways?.links} />
-                                {smsGateways?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {smsGateways.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar SMS Gateway"
+                    columns={columns}
+                    tableData={smsGateways}
+                    isLoading={loading}
+                    emptyText="Belum ada SMS gateway."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_sms_gateways_index"
+                />
             </div>
         </AdminLayout>
     );

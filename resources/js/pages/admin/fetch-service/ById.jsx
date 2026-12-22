@@ -4,6 +4,8 @@ import { ArrowLeft, Loader2, Search } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import CategoryCombobox from '../../../components/fetch-service/CategoryCombobox.jsx';
 import ProviderCombobox, { normalizeCurrency, normalizeProfitType } from '../../../components/fetch-service/ProviderCombobox.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
@@ -11,7 +13,6 @@ import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import { Textarea } from '../../../components/ui/textarea.jsx';
 
 function csrfToken() {
@@ -199,6 +200,90 @@ export default function FetchServiceById({ providers = [], categories = [] }) {
         }
     };
 
+    const columns = [
+        {
+            id: 'service_id',
+            accessorKey: 'service_id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.service_id),
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="whitespace-normal font-medium text-foreground">
+                    {displayValue(row.original.name)}
+                </span>
+            ),
+        },
+        {
+            id: 'category',
+            accessorKey: 'category',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) => displayValue(row.original.category),
+        },
+        {
+            id: 'description',
+            accessorKey: 'description',
+            headerName: 'Deskripsi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Deskripsi" />,
+            cell: ({ row }) => (
+                <span
+                    className="block max-w-72 truncate whitespace-normal"
+                    title={displayValue(row.original.description)}
+                >
+                    {displayValue(row.original.description)}
+                </span>
+            ),
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'Harga',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga" />,
+            cell: ({ row }) => formatPrice(row.original.price),
+        },
+        {
+            id: 'min',
+            accessorKey: 'min',
+            headerName: 'Min',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Min" />,
+            cell: ({ row }) => displayValue(row.original.min),
+        },
+        {
+            id: 'max',
+            accessorKey: 'max',
+            headerName: 'Max',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Max" />,
+            cell: ({ row }) => displayValue(row.original.max),
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => displayValue(row.original.type),
+        },
+        {
+            id: 'is_refill',
+            accessorKey: 'is_refill',
+            headerName: 'Refill',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Refill" />,
+            cell: ({ row }) => flagBadge(row.original.is_refill),
+        },
+        {
+            id: 'is_cancel',
+            accessorKey: 'is_cancel',
+            headerName: 'Cancel',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Cancel" />,
+            cell: ({ row }) => flagBadge(row.original.is_cancel),
+        },
+    ];
+
     return (
         <AdminLayout title="Fetch Layanan By ID" breadcrumbs={[{ label: 'Fetch By ID', href: '/admin/fetch-service/by-id' }]}>
             <Head title="Fetch Layanan By ID" />
@@ -331,47 +416,15 @@ export default function FetchServiceById({ providers = [], categories = [] }) {
                                 <CardTitle className="text-base">Hasil Layanan ({services.length})</CardTitle>
                             </CardHeader>
                             <CardContent>
-                                <div className="overflow-x-auto">
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>ID</TableHead>
-                                                <TableHead>Nama</TableHead>
-                                                <TableHead>Kategori</TableHead>
-                                                <TableHead>Deskripsi</TableHead>
-                                                <TableHead>Harga</TableHead>
-                                                <TableHead>Min</TableHead>
-                                                <TableHead>Max</TableHead>
-                                                <TableHead>Tipe</TableHead>
-                                                <TableHead>Refill</TableHead>
-                                                <TableHead>Cancel</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {services.map((service, index) => (
-                                                <TableRow key={`${service.service_id ?? 'row'}-${index}`}>
-                                                    <TableCell>{displayValue(service.service_id)}</TableCell>
-                                                    <TableCell className="whitespace-normal font-medium text-foreground">
-                                                        {displayValue(service.name)}
-                                                    </TableCell>
-                                                    <TableCell>{displayValue(service.category)}</TableCell>
-                                                    <TableCell
-                                                        className="max-w-72 truncate whitespace-normal"
-                                                        title={displayValue(service.description)}
-                                                    >
-                                                        {displayValue(service.description)}
-                                                    </TableCell>
-                                                    <TableCell>{formatPrice(service.price)}</TableCell>
-                                                    <TableCell>{displayValue(service.min)}</TableCell>
-                                                    <TableCell>{displayValue(service.max)}</TableCell>
-                                                    <TableCell>{displayValue(service.type)}</TableCell>
-                                                    <TableCell>{flagBadge(service.is_refill)}</TableCell>
-                                                    <TableCell>{flagBadge(service.is_cancel)}</TableCell>
-                                                </TableRow>
-                                            ))}
-                                        </TableBody>
-                                    </Table>
-                                </div>
+                                <DataTable
+                                    columns={columns}
+                                    data={services}
+                                    card={false}
+                                    storageKey="table_fetch_service_by_id"
+                                    emptyText="Belum ada layanan."
+                                    showFilterToggle={false}
+                                    getRowId={(row, index) => `${row?.service_id ?? 'row'}-${index}`}
+                                />
                             </CardContent>
                         </Card>
                     </div>

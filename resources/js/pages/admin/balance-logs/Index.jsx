@@ -1,13 +1,13 @@
 import { Head, Link } from '@inertiajs/react';
 import { Filter, RotateCcw } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 
@@ -19,47 +19,121 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
 function TypeBadge({ type }) {
     return <Badge variant={type === 'plus' ? 'green' : 'red'}>{displayValue(type)}</Badge>;
-}
-
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination log saldo">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
 }
 
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export default function BalanceLogIndex({ logs, filters = {}, types = [] }) {
-    const rows = logs?.data ?? [];
-    const links = logs?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ action: '/admin/balance-log' });
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="whitespace-nowrap font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">
+                    {row.original.username ?? (row.original.user_id ? `#${row.original.user_id}` : '-')}
+                </span>
+            ),
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">
+                    <TypeBadge type={row.original.type} />
+                </span>
+            ),
+        },
+        {
+            id: 'category',
+            accessorKey: 'category',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground uppercase">
+                    {displayValue(row.original.category)}
+                </span>
+            ),
+        },
+        {
+            id: 'beginning_balance',
+            accessorKey: 'beginning_balance',
+            headerName: 'Saldo Awal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo Awal" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">
+                    {formatRupiah(row.original.beginning_balance)}
+                </span>
+            ),
+        },
+        {
+            id: 'last_balance',
+            accessorKey: 'last_balance',
+            headerName: 'Saldo Akhir',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo Akhir" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">
+                    {formatRupiah(row.original.last_balance)}
+                </span>
+            ),
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span
+                        className={`whitespace-nowrap font-medium ${
+                            log.type === 'plus' ? 'text-emerald-600' : 'text-red-600'
+                        }`}
+                    >
+                        {log.type === 'plus' ? '+' : '-'} {formatRupiah(log.amount)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'description',
+            accessorKey: 'description',
+            headerName: 'Deskripsi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Deskripsi" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[320px] whitespace-normal text-muted-foreground">
+                    {displayValue(row.original.description)}
+                </span>
+            ),
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">
+                    {formatDateTime(row.original.created_at)}
+                </span>
+            ),
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -138,78 +212,17 @@ export default function BalanceLogIndex({ logs, filters = {}, types = [] }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Log Penggunaan Saldo</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                        <Table className="min-w-[980px]">
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>ID</TableHead>
-                                    <TableHead>Pengguna</TableHead>
-                                    <TableHead>Tipe</TableHead>
-                                    <TableHead>Kategori</TableHead>
-                                    <TableHead>Saldo Awal</TableHead>
-                                    <TableHead>Saldo Akhir</TableHead>
-                                    <TableHead>Jumlah</TableHead>
-                                    <TableHead>Deskripsi</TableHead>
-                                    <TableHead>Tanggal/Waktu</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {rows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan="9" className="h-24 text-center text-muted-foreground">
-                                            Belum ada log saldo.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    rows.map((log) => (
-                                        <TableRow key={log.id} className="align-top">
-                                            <TableCell className="whitespace-nowrap font-medium">{log.id}</TableCell>
-                                            <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                {log.username ?? (log.user_id ? `#${log.user_id}` : '-')}
-                                            </TableCell>
-                                            <TableCell className="whitespace-nowrap">
-                                                <TypeBadge type={log.type} />
-                                            </TableCell>
-                                            <TableCell className="whitespace-nowrap text-muted-foreground uppercase">
-                                                {displayValue(log.category)}
-                                            </TableCell>
-                                            <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                {formatRupiah(log.beginning_balance)}
-                                            </TableCell>
-                                            <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                {formatRupiah(log.last_balance)}
-                                            </TableCell>
-                                            <TableCell
-                                                className={`whitespace-nowrap font-medium ${
-                                                    log.type === 'plus' ? 'text-emerald-600' : 'text-red-600'
-                                                }`}
-                                            >
-                                                {log.type === 'plus' ? '+' : '-'} {formatRupiah(log.amount)}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground">{displayValue(log.description)}</TableCell>
-                                            <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                {formatDateTime(log.created_at)}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                            <Pagination links={links} />
-                            {logs?.total !== undefined && (
-                                <span className="text-sm text-muted-foreground">Total data: {formatInteger(logs.total)}</span>
-                            )}
-                        </div>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Log Penggunaan Saldo"
+                    columns={columns}
+                    tableData={logs}
+                    isLoading={loading}
+                    emptyText="Belum ada log saldo."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_balance_logs_index"
+                />
             </div>
         </AdminLayout>
     );

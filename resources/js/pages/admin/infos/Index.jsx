@@ -2,14 +2,14 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 // Warna badge kategori mengikuti `Lib::status_info()` CI.
@@ -51,42 +51,10 @@ function excerpt(value, length = 80) {
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination informasi">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function InfosIndex({ infos, filters = {}, options = {} }) {
     const page = usePage();
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/info').split('?')[0];
-    const rows = infos?.data ?? [];
-    const links = infos?.links ?? [];
     const categories = options.categories ?? ['info', 'service', 'maintenance', 'update'];
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
@@ -105,6 +73,82 @@ export default function InfosIndex({ infos, filters = {}, options = {} }) {
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'category',
+            accessorKey: 'category',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) =>
+                row.original.category ? (
+                    <Badge variant={categoryVariant(row.original.category)}>
+                        {String(row.original.category).toUpperCase()}
+                    </Badge>
+                ) : (
+                    '-'
+                ),
+        },
+        {
+            id: 'content',
+            accessorKey: 'content',
+            headerName: 'Konten',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Konten" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[420px] text-muted-foreground">{excerpt(row.original.content)}</span>
+            ),
+        },
+        {
+            id: 'is_popup',
+            accessorKey: 'is_popup',
+            headerName: 'Pop Up',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pop Up" />,
+            cell: ({ row }) => (
+                <Badge variant={row.original.is_popup ? 'green' : 'outline'}>
+                    {row.original.is_popup ? 'Ya' : 'Tidak'}
+                </Badge>
+            ),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const info = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${info.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(info)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="Informasi" breadcrumbs={[{ label: 'Informasi', href: basePath }]}>
@@ -177,81 +221,17 @@ export default function InfosIndex({ infos, filters = {}, options = {} }) {
                         <CardTitle>Daftar Informasi</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Kategori</TableHead>
-                                        <TableHead>Konten</TableHead>
-                                        <TableHead>Pop Up</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="5" className="h-24 text-center text-muted-foreground">
-                                                Belum ada informasi.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((info) => (
-                                            <TableRow key={info.id}>
-                                                <TableCell>{displayValue(info.id)}</TableCell>
-                                                <TableCell>
-                                                    {info.category ? (
-                                                        <Badge variant={categoryVariant(info.category)}>
-                                                            {String(info.category).toUpperCase()}
-                                                        </Badge>
-                                                    ) : (
-                                                        '-'
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="max-w-[420px] text-muted-foreground">
-                                                    {excerpt(info.content)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant={info.is_popup ? 'green' : 'outline'}>
-                                                        {info.is_popup ? 'Ya' : 'Tidak'}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`${basePath}/${info.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(info)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {infos?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {infos.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            tableData={infos}
+                            isLoading={loading}
+                            emptyText="Belum ada informasi."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_infos_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

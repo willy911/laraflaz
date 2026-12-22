@@ -2,14 +2,14 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -38,12 +38,6 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
 function levelBadgeVariant(level) {
     return String(level ?? '').toLowerCase() === 'owner' ? 'indigo' : 'secondary';
 }
@@ -51,35 +45,9 @@ function levelBadgeVariant(level) {
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination admin">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function AdminsIndex({ admins, filters = {}, queries = {} }) {
     const page = usePage();
     const basePath = (page.url ?? '/admin/admin').split('?')[0];
-    const rows = admins?.data ?? [];
-    const links = admins?.links ?? [];
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -98,6 +66,78 @@ export default function AdminsIndex({ admins, filters = {}, queries = {} }) {
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">{displayValue(row.original.username)}</span>
+            ),
+        },
+        {
+            id: 'full_name',
+            accessorKey: 'full_name',
+            headerName: 'Nama Lengkap',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama Lengkap" />,
+            cell: ({ row }) => displayValue(row.original.full_name),
+        },
+        {
+            id: 'level',
+            accessorKey: 'level',
+            headerName: 'Hak Akses',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Hak Akses" />,
+            cell: ({ row }) => {
+                const admin = row.original;
+
+                return (
+                    <Badge variant={levelBadgeVariant(admin.level)}>
+                        {String(displayValue(admin.level)).toUpperCase()}
+                    </Badge>
+                );
+            },
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const admin = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${admin.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(admin)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="Akun Admin" breadcrumbs={[{ label: 'Admin', href: basePath }]}>
@@ -163,74 +203,17 @@ export default function AdminsIndex({ admins, filters = {}, queries = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Admin</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Username</TableHead>
-                                        <TableHead>Nama Lengkap</TableHead>
-                                        <TableHead>Hak Akses</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="5" className="h-24 text-center text-muted-foreground">
-                                                Belum ada akun admin.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((admin) => (
-                                            <TableRow key={admin.id}>
-                                                <TableCell>{displayValue(admin.id)}</TableCell>
-                                                <TableCell className="font-medium text-foreground">{displayValue(admin.username)}</TableCell>
-                                                <TableCell>{displayValue(admin.full_name)}</TableCell>
-                                                <TableCell>
-                                                    <Badge variant={levelBadgeVariant(admin.level)}>
-                                                        {String(displayValue(admin.level)).toUpperCase()}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link href={`${basePath}/${admin.id}/edit`} title="Edit" aria-label="Edit">
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(admin)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {admins?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatNumber(admins.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar Admin"
+                    columns={columns}
+                    tableData={admins}
+                    isLoading={loading}
+                    emptyText="Belum ada akun admin."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_admins_index"
+                />
             </div>
         </AdminLayout>
     );

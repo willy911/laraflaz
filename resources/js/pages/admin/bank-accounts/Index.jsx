@@ -2,17 +2,23 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 const SECRET_COLUMNS = ['pin', 'otp', 'token', 'access_token'];
+const SECRET_COLUMN_LABELS = {
+    pin: 'PIN',
+    otp: 'OTP',
+    token: 'Token',
+    access_token: 'Access Token',
+};
 
 function flashMessage(value) {
     if (typeof value === 'string') {
@@ -34,53 +40,6 @@ function maskedCell(filled) {
     return filled ? '••••••••' : '-';
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Paginasi akun bank">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveState preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
-function AccountRow({ account }) {
-    return (
-        <TableRow>
-            <TableCell className="font-medium">{account.id}</TableCell>
-            <TableCell>{displayValue(account.type)}</TableCell>
-            <TableCell>{displayValue(account.name)}</TableCell>
-            <TableCell>{displayValue(account.payment_gateway)}</TableCell>
-            <TableCell>{displayValue(account.username)}</TableCell>
-            {SECRET_COLUMNS.map((column) => (
-                <TableCell key={column} className="font-mono text-muted-foreground">
-                    {maskedCell(account[`${column}_filled`])}
-                </TableCell>
-            ))}
-        </TableRow>
-    );
-}
-
 export default function BankAccountsIndex({
     accounts,
     borneoGateway = {},
@@ -98,7 +57,6 @@ export default function BankAccountsIndex({
     const borneoForm = useForm({ borneo_gateway_token: '' });
     const cekForm = useForm({ cekmutasi_token: '' });
 
-    const rows = accounts?.data ?? [];
     const borneoProviders = borneoGateway.providers ?? [];
     const cekProviders = cekMutasi.providers ?? [];
 
@@ -127,6 +85,93 @@ export default function BankAccountsIndex({
     function providerAction(path) {
         router.post(path, {}, { preserveScroll: true });
     }
+
+    const accountColumns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+            width: '70px',
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => displayValue(row.original.type),
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => displayValue(row.original.name),
+        },
+        {
+            id: 'payment_gateway',
+            accessorKey: 'payment_gateway',
+            headerName: 'Gateway',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Gateway" />,
+            cell: ({ row }) => displayValue(row.original.payment_gateway),
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" />,
+            cell: ({ row }) => displayValue(row.original.username),
+        },
+        ...SECRET_COLUMNS.map((secretKey) => ({
+            id: secretKey,
+            accessorFn: (row) => maskedCell(row[`${secretKey}_filled`]),
+            headerName: SECRET_COLUMN_LABELS[secretKey],
+            header: ({ column }) => <DataTableColumnHeader column={column} title={SECRET_COLUMN_LABELS[secretKey]} />,
+            cell: ({ row }) => (
+                <span className="font-mono text-muted-foreground">{maskedCell(row.original[`${secretKey}_filled`])}</span>
+            ),
+        })),
+    ];
+
+    const columns = [
+        ...accountColumns,
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const account = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link
+                                href={`/admin/bank-accounts/${account.id}/edit`}
+                                title="Edit"
+                                aria-label="Edit"
+                            >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(account)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -186,78 +231,17 @@ export default function BankAccountsIndex({
                         <CardTitle>Daftar Akun Bank</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[980px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Tipe</TableHead>
-                                        <TableHead>Nama</TableHead>
-                                        <TableHead>Gateway</TableHead>
-                                        <TableHead>Username</TableHead>
-                                        <TableHead>PIN</TableHead>
-                                        <TableHead>OTP</TableHead>
-                                        <TableHead>Token</TableHead>
-                                        <TableHead>Access Token</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="10" className="h-24 text-center text-muted-foreground">
-                                                Belum ada akun bank.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((account) => (
-                                            <TableRow key={account.id}>
-                                                <TableCell className="font-medium">{account.id}</TableCell>
-                                                <TableCell>{displayValue(account.type)}</TableCell>
-                                                <TableCell>{displayValue(account.name)}</TableCell>
-                                                <TableCell>{displayValue(account.payment_gateway)}</TableCell>
-                                                <TableCell>{displayValue(account.username)}</TableCell>
-                                                {SECRET_COLUMNS.map((column) => (
-                                                    <TableCell key={column} className="font-mono text-muted-foreground">
-                                                        {maskedCell(account[`${column}_filled`])}
-                                                    </TableCell>
-                                                ))}
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`/admin/bank-accounts/${account.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(account)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={accounts?.links} />
-                                {accounts?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {accounts.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            tableData={accounts}
+                            isLoading={loading}
+                            card={false}
+                            storageKey="table_admin_bank_accounts_index"
+                            emptyText="Belum ada akun bank."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                        />
                     </CardContent>
                 </Card>
 
@@ -305,13 +289,18 @@ export default function BankAccountsIndex({
                         </form>
 
                         {(borneoGateway.accounts ?? []).length > 0 && (
-                            <Table className="min-w-[760px]">
-                                <TableBody>
-                                    {borneoGateway.accounts.map((account) => (
-                                        <AccountRow key={account.id} account={account} />
-                                    ))}
-                                </TableBody>
-                            </Table>
+                            <DataTable
+                                columns={accountColumns}
+                                data={borneoGateway.accounts ?? []}
+                                card={false}
+                                storageKey="table_admin_bank_accounts_borneo_gateway"
+                                emptyText="Belum ada akun bank."
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showToolbar={false}
+                            />
                         )}
                     </CardContent>
                 </Card>
@@ -360,13 +349,18 @@ export default function BankAccountsIndex({
                         </form>
 
                         {(cekMutasi.accounts ?? []).length > 0 && (
-                            <Table className="min-w-[760px]">
-                                <TableBody>
-                                    {cekMutasi.accounts.map((account) => (
-                                        <AccountRow key={account.id} account={account} />
-                                    ))}
-                                </TableBody>
-                            </Table>
+                            <DataTable
+                                columns={accountColumns}
+                                data={cekMutasi.accounts ?? []}
+                                card={false}
+                                storageKey="table_admin_bank_accounts_cek_mutasi"
+                                emptyText="Belum ada akun bank."
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showToolbar={false}
+                            />
                         )}
                     </CardContent>
                 </Card>

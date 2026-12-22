@@ -4,16 +4,17 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import CategoryCombobox from '../../../components/fetch-service/CategoryCombobox.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import ServiceForm from './ServiceForm.jsx';
@@ -53,12 +54,6 @@ function displayValue(value) {
     }
 
     return value;
-}
-
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
 }
 
 const SELECT_CLASS =
@@ -113,30 +108,6 @@ function hasRowsInQuery(url) {
     return new URLSearchParams(query).has('rows');
 }
 
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination layanan">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function ServicesIndex({
     services,
     filters = {},
@@ -151,7 +122,6 @@ export default function ServicesIndex({
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service').split('?')[0];
     const rows = services?.data ?? [];
-    const links = services?.links ?? [];
     const resolvedRowsOptions =
         Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
     const filtersRows = String(filters.rows ?? '').trim() || DEFAULT_ROWS;
@@ -189,23 +159,13 @@ export default function ServicesIndex({
 
     const [selectedIds, setSelectedIds] = useState([]);
     const [bulkLoading, setBulkLoading] = useState(null);
-    const selectAllRef = useRef(null);
 
-    const rowIds = rows.map((service) => Number(service.id));
     const selectedSet = new Set(selectedIds);
-    const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedSet.has(id));
-    const someSelected = rowIds.some((id) => selectedSet.has(id));
 
     // Pilihan hanya berlaku untuk data halaman yang sedang tampil.
     useEffect(() => {
         setSelectedIds([]);
     }, [services]);
-
-    useEffect(() => {
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = someSelected && !allSelected;
-        }
-    }, [someSelected, allSelected]);
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -468,20 +428,6 @@ export default function ServicesIndex({
         });
     };
 
-    const toggleRowSelection = (id, checked) => {
-        setSelectedIds((previous) => {
-            if (checked) {
-                return previous.includes(id) ? previous : [...previous, id];
-            }
-
-            return previous.filter((selected) => selected !== id);
-        });
-    };
-
-    const toggleSelectAll = (checked) => {
-        setSelectedIds(checked ? [...rowIds] : []);
-    };
-
     const copyText = async (text, successMessage, emptyMessage) => {
         if (!text) {
             toast.info(emptyMessage);
@@ -569,6 +515,177 @@ export default function ServicesIndex({
             },
         });
     };
+
+    const rowSelection = Object.fromEntries(selectedIds.map((id) => [String(id), true]));
+
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
+
+        setSelectedIds(nextIds);
+    };
+
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0}
+                    aria-label="Pilih semua layanan di halaman ini"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    aria-label={`Pilih layanan ${row.original.name}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+        },
+        {
+            id: 'api_service_id',
+            accessorKey: 'api_service_id',
+            headerName: 'API Layanan ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="API Layanan ID" />,
+            cell: ({ row }) => displayValue(row.original.api_service_id),
+        },
+        {
+            id: 'service_category_name',
+            accessorKey: 'service_category_name',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) => displayValue(row.original.service_category_name),
+        },
+        {
+            id: 'api_name',
+            accessorKey: 'api_name',
+            headerName: 'API',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="API" />,
+            cell: ({ row }) => displayValue(row.original.api_name),
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="font-medium whitespace-normal text-foreground">
+                    {displayValue(row.original.name)}
+                </span>
+            ),
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'Harga',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga" />,
+            cell: ({ row }) => formatRupiah(row.original.price),
+        },
+        {
+            id: 'profit',
+            accessorKey: 'profit',
+            headerName: 'Keuntungan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Keuntungan" />,
+            cell: ({ row }) => formatRupiah(row.original.profit),
+        },
+        {
+            id: 'min_max',
+            headerName: 'Min – Max',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Min – Max" />,
+            cell: ({ row }) => `${formatNumber(row.original.min)} – ${formatNumber(row.original.max)}`,
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => {
+                const service = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <Switch
+                            checked={Number(service.status) === 1}
+                            onCheckedChange={() => toggleStatus(service)}
+                            aria-label={`Status ${service.name}`}
+                        />
+                        <span
+                            className={`text-xs font-medium ${
+                                Number(service.status) === 1 ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                        >
+                            {Number(service.status) === 1 ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const service = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="info"
+                            size="icon"
+                            onClick={() => openDetail(service.id)}
+                            title="Detail"
+                            aria-label="Detail"
+                        >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="warning"
+                            size="icon"
+                            onClick={() => openEdit(service.id)}
+                            title="Edit"
+                            aria-label="Edit"
+                        >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(service)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="Layanan" breadcrumbs={[{ label: 'Layanan', href: basePath }]}>
@@ -681,13 +798,21 @@ export default function ServicesIndex({
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Layanan</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {selectedIds.length > 0 && (
-                            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+                <DataTable
+                    title="Daftar Layanan"
+                    columns={columns}
+                    tableData={services}
+                    isLoading={loading}
+                    emptyText="Belum ada layanan."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_admin_services_index"
+                    rowSelection={rowSelection}
+                    onRowSelectionChange={handleRowSelectionChange}
+                    additionalButton={
+                        selectedIds.length > 0 ? (
+                            <div className="flex flex-wrap items-center justify-end gap-2">
                                 <span className="mr-1 text-sm font-medium text-foreground">
                                     {formatNumber(selectedIds.length)} layanan dipilih
                                 </span>
@@ -754,131 +879,9 @@ export default function ServicesIndex({
                                     Hapus Layanan
                                 </Button>
                             </div>
-                        )}
-
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                ref={selectAllRef}
-                                                type="checkbox"
-                                                className="size-4 rounded border-input accent-primary"
-                                                checked={allSelected}
-                                                onChange={(event) => toggleSelectAll(event.target.checked)}
-                                                aria-label="Pilih semua layanan di halaman ini"
-                                                disabled={rows.length === 0}
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>API Layanan ID</TableHead>
-                                        <TableHead>Kategori</TableHead>
-                                        <TableHead>API</TableHead>
-                                        <TableHead>Nama</TableHead>
-                                        <TableHead>Harga</TableHead>
-                                        <TableHead>Keuntungan</TableHead>
-                                        <TableHead>Min – Max</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="11" className="h-24 text-center text-muted-foreground">
-                                                Belum ada layanan.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((service) => (
-                                            <TableRow key={service.id}>
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        className="size-4 rounded border-input accent-primary"
-                                                        checked={selectedSet.has(Number(service.id))}
-                                                        onChange={(event) =>
-                                                            toggleRowSelection(Number(service.id), event.target.checked)
-                                                        }
-                                                        aria-label={`Pilih layanan ${service.name}`}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>{displayValue(service.id)}</TableCell>
-                                                <TableCell>{displayValue(service.api_service_id)}</TableCell>
-                                                <TableCell>{displayValue(service.service_category_name)}</TableCell>
-                                                <TableCell>{displayValue(service.api_name)}</TableCell>
-                                                <TableCell className="font-medium whitespace-normal text-foreground">{displayValue(service.name)}</TableCell>
-                                                <TableCell>{formatRupiah(service.price)}</TableCell>
-                                                <TableCell>{formatRupiah(service.profit)}</TableCell>
-                                                <TableCell>
-                                                    {formatNumber(service.min)} – {formatNumber(service.max)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        <Switch
-                                                            checked={Number(service.status) === 1}
-                                                            onCheckedChange={() => toggleStatus(service)}
-                                                            aria-label={`Status ${service.name}`}
-                                                        />
-                                                        <span
-                                                            className={`text-xs font-medium ${
-                                                                Number(service.status) === 1 ? 'text-emerald-600' : 'text-red-600'
-                                                            }`}
-                                                        >
-                                                            {Number(service.status) === 1 ? 'Aktif' : 'Nonaktif'}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button
-                                                            type="button"
-                                                            variant="info"
-                                                            size="icon"
-                                                            onClick={() => openDetail(service.id)}
-                                                            title="Detail"
-                                                            aria-label="Detail"
-                                                        >
-                                                            <Eye className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="warning"
-                                                            size="icon"
-                                                            onClick={() => openEdit(service.id)}
-                                                            title="Edit"
-                                                            aria-label="Edit"
-                                                        >
-                                                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(service)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {services?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatNumber(services.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                        ) : null
+                    }
+                />
             </div>
 
             <Dialog

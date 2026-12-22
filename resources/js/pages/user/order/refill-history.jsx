@@ -1,11 +1,14 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { Copy, Eye, Filter, History, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import {
     Dialog,
     DialogContent,
@@ -17,12 +20,10 @@ import {
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatInteger } from '../../../lib/utils.js';
-import { ALL_SELECT_VALUE, cleanPageLabel } from '../../guest/_shared.js';
+import { cn } from '../../../lib/utils.js';
+import { ALL_SELECT_VALUE } from '../../guest/_shared.js';
 import { OrderDetailContent } from './detail.jsx';
 
 /**
@@ -74,45 +75,12 @@ function StatusBadge({ status }) {
     );
 }
 
-function PaginationLinks({ links }) {
-    return (
-        <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination riwayat refill">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Link
-                        key={`${index}-${link.label}`}
-                        href={link.url}
-                        aria-current={link.active ? 'page' : undefined}
-                        className={cn(
-                            buttonVariants({ variant: link.active ? 'default' : 'outline', size: 'sm' }),
-                            'min-w-8',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </Link>
-                ) : (
-                    <span
-                        key={`${index}-${link.label}`}
-                        aria-disabled="true"
-                        className={cn(
-                            buttonVariants({ variant: 'ghost', size: 'sm' }),
-                            'pointer-events-none min-w-8 opacity-50',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </span>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function RefillHistory({ refills, filters = {}, rowsOptions = [10, 25, 50, 100], statusOptions = [] }) {
     const page = usePage();
     const pathname = (page.url ?? '').split('?')[0] || '/order/refill-history';
 
     const rows = refills?.data ?? [];
-    const links = refills?.links ?? [];
+    const rowsKey = rows.map((row) => row.id).join(',');
 
     const [status, setStatus] = useState(filters?.status ?? '');
     const [limit, setLimit] = useState(filters?.rows ? String(filters.rows) : '10');
@@ -123,6 +91,10 @@ export default function RefillHistory({ refills, filters = {}, rowsOptions = [10
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+
+    useEffect(() => {
+        setSelected((previous) => (previous.length === 0 ? previous : []));
+    }, [rowsKey]);
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({
@@ -157,17 +129,14 @@ export default function RefillHistory({ refills, filters = {}, rowsOptions = [10
         submitNow();
     };
 
-    const selectedSet = useMemo(() => new Set(selected), [selected]);
-    const allSelected = rows.length > 0 && rows.every((row) => selectedSet.has(row.id));
+    const rowSelection = Object.fromEntries(selected.map((id) => [String(id), true]));
 
-    const toggleRow = (id) => {
-        setSelected((current) =>
-            current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-        );
-    };
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
 
-    const toggleAll = () => {
-        setSelected(allSelected ? [] : rows.map((row) => row.id));
+        setSelected(nextIds);
     };
 
     const copyText = async (value) => {
@@ -275,6 +244,116 @@ export default function RefillHistory({ refills, filters = {}, rowsOptions = [10
         }
     };
 
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    id="select-all"
+                    aria-label="Pilih semua refill"
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0}
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    value={row.original.id}
+                    aria-label={`Pilih refill ${row.original.refill_id}`}
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'refill_id',
+            accessorKey: 'refill_id',
+            headerName: 'ID REFILL',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID REFILL" />,
+            cell: ({ row }) => <span className="font-mono text-sm">{displayValue(row.original.refill_id)}</span>,
+        },
+        {
+            id: 'order_id',
+            accessorKey: 'order_id',
+            headerName: 'ID PESANAN',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID PESANAN" />,
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return item.order_id ? (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="font-mono"
+                        title="Detail"
+                        aria-label={`Detail pesanan #${item.order_id}`}
+                        onClick={() => openDetail(item.order_id)}
+                    >
+                        <Eye className="size-4" aria-hidden="true" />
+                        #{item.order_id}
+                    </Button>
+                ) : (
+                    '-'
+                );
+            },
+        },
+        {
+            id: 'service',
+            accessorKey: 'service',
+            headerName: 'LAYANAN',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="LAYANAN" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[240px] truncate">{displayValue(row.original.service)}</span>
+            ),
+            width: '30%',
+        },
+        {
+            id: 'target',
+            accessorKey: 'target',
+            headerName: 'TARGET',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="TARGET" />,
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <Input
+                        type="text"
+                        title="Click to copy"
+                        id={`target-${item.refill_id}`}
+                        className="h-8 min-w-[150px]"
+                        value={item.target ?? ''}
+                        onClick={() => copyTarget(item.target)}
+                        readOnly
+                    />
+                );
+            },
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'STATUS',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="STATUS" />,
+            cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'TANGGAL/WAKTU',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="TANGGAL/WAKTU" />,
+            cell: ({ row }) => <span className="whitespace-nowrap">{displayValue(row.original.created_at)}</span>,
+        },
+    ];
+
     return (
         <UserLayout>
             <Head title="Riwayat Refill" />
@@ -312,104 +391,19 @@ export default function RefillHistory({ refills, filters = {}, rowsOptions = [10
                         </Button>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <TableLoadingOverlay loading={loading}>
-                            <div className="overflow-x-auto">
-                                <Table className="min-w-[820px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                type="checkbox"
-                                                id="select-all"
-                                                aria-label="Pilih semua refill"
-                                                className="size-4 accent-primary"
-                                                checked={allSelected}
-                                                onChange={toggleAll}
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID REFILL</TableHead>
-                                        <TableHead>ID PESANAN</TableHead>
-                                        <TableHead className="w-[30%]">LAYANAN</TableHead>
-                                        <TableHead>TARGET</TableHead>
-                                        <TableHead>STATUS</TableHead>
-                                        <TableHead>TANGGAL/WAKTU</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada riwayat refill.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((row) => (
-                                            <TableRow key={row.id}>
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        value={row.id}
-                                                        aria-label={`Pilih refill ${row.refill_id}`}
-                                                        className="size-4 accent-primary"
-                                                        checked={selectedSet.has(row.id)}
-                                                        onChange={() => toggleRow(row.id)}
-                                                    />
-                                                </TableCell>
-                                                <TableCell className="font-mono text-sm">
-                                                    {displayValue(row.refill_id)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {row.order_id ? (
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="font-mono"
-                                                            title="Detail"
-                                                            aria-label={`Detail pesanan #${row.order_id}`}
-                                                            onClick={() => openDetail(row.order_id)}
-                                                        >
-                                                            <Eye className="size-4" aria-hidden="true" />
-                                                            #{row.order_id}
-                                                        </Button>
-                                                    ) : (
-                                                        '-'
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="max-w-[240px] truncate">
-                                                    {displayValue(row.service)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Input
-                                                        type="text"
-                                                        title="Click to copy"
-                                                        id={`target-${row.refill_id}`}
-                                                        className="h-8 min-w-[150px]"
-                                                        value={row.target ?? ''}
-                                                        onClick={() => copyTarget(row.target)}
-                                                        readOnly
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <StatusBadge status={row.status} />
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {displayValue(row.created_at)}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            </div>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>{links.length > 0 && <PaginationLinks links={links} />}</div>
-                            <span className="text-sm text-muted-foreground">
-                                Total data: {formatInteger(refills?.total ?? rows.length)}
-                            </span>
-                        </div>
+                        <DataTable
+                            columns={columns}
+                            tableData={refills}
+                            isLoading={loading}
+                            emptyText="Belum ada riwayat refill."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_user_refill_history"
+                            rowSelection={rowSelection}
+                            onRowSelectionChange={handleRowSelectionChange}
+                        />
                     </CardContent>
                 </Card>
             </div>

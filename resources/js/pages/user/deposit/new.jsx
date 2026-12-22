@@ -1,6 +1,8 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { Info, Megaphone, Wallet } from 'lucide-react';
 
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -203,6 +205,28 @@ export default function DepositNew({ methods = [], pendingDeposit = null }) {
     const showPhone = isPulsaMethod(selectedMethod);
     const saldo = selectedMethod ? computeSaldo(selectedMethod, data.amount) : 0;
 
+    const bonusColumns = [
+        {
+            id: 'pertama',
+            headerName: 'Jumlah Deposit (Minimal)',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Jumlah Deposit (Minimal)" />
+            ),
+            cell: ({ row }) => formatRupiah(row.original.pertama),
+        },
+        {
+            id: 'bonus',
+            headerName: 'Bonus',
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Bonus" />,
+            cell: ({ row }) => `${formatBonusPercent(row.original.rate_key)}%`,
+            width: '33.333%',
+        },
+    ];
+
     const pickMethod = (method) => {
         setData('method_id', String(method.id));
         clearErrors('method_id');
@@ -333,37 +357,26 @@ export default function DepositNew({ methods = [], pendingDeposit = null }) {
                                                 )}
 
                                                 {bonusParams.length > 0 && (
-                                                    <div className="overflow-x-auto">
-                                                        <table className="w-full border-collapse text-sm">
-                                                            <tbody>
-                                                                <tr>
-                                                                    <th
-                                                                        colSpan={2}
-                                                                        className="border bg-muted/50 p-2 text-center font-semibold"
-                                                                    >
-                                                                        Bonus Deposit
-                                                                    </th>
-                                                                </tr>
-                                                                <tr>
-                                                                    <th className="border bg-muted/50 p-2 text-left font-semibold">
-                                                                        Jumlah Deposit (Minimal)
-                                                                    </th>
-                                                                    <th className="w-1/3 border bg-muted/50 p-2 text-left font-semibold">
-                                                                        Bonus
-                                                                    </th>
-                                                                </tr>
-                                                                {bonusParams.map((param, index) => (
-                                                                    <tr key={index}>
-                                                                        <td className="border p-2">
-                                                                            {formatRupiah(param.pertama)}
-                                                                        </td>
-                                                                        <td className="border p-2">
-                                                                            {formatBonusPercent(param.rate_key)}%
-                                                                        </td>
-                                                                    </tr>
-                                                                ))}
-                                                            </tbody>
-                                                        </table>
+                                                    <div className="space-y-2">
+                                                        <p className="text-sm font-semibold">Bonus Deposit</p>
+                                                        <DataTable
+                                                            title={null}
+                                                            columns={bonusColumns}
+                                                            data={bonusParams}
+                                                            card={false}
+                                                            showToolbar={false}
+                                                            showSearch={false}
+                                                            showFilterToggle={false}
+                                                            showRowsPerPage={false}
+                                                            showColumnVisibility={false}
+                                                            showFilterCard={false}
+                                                            defaultPageSize={100}
+                                                            storageKey={null}
+                                                            emptyText="-"
+                                                            getRowId={(row, index) =>
+                                                                String(row?.id ?? index)
+                                                            }
+                                                        />
                                                     </div>
                                                 )}
                                             </div>

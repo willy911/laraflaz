@@ -4,16 +4,17 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { cn } from '../../../lib/utils.js';
 
@@ -90,46 +91,6 @@ function hasRowsInQuery(url) {
     const query = rawUrl.slice(queryIndex + 1).split('#')[0];
 
     return new URLSearchParams(query).has('rows');
-}
-
-function paginationLabel(label) {
-    const raw = String(label ?? '').trim();
-
-    if (raw === 'pagination.previous') {
-        return 'Sebelumnya';
-    }
-
-    if (raw === 'pagination.next') {
-        return 'Berikutnya';
-    }
-
-    return raw
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination kategori layanan">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
 }
 
 function CategoryCreateDialog({ basePath, onOpenChange }) {
@@ -331,7 +292,6 @@ export default function ServiceCategoriesIndex({
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service-category').split('?')[0];
     const rows = categories?.data ?? [];
-    const links = categories?.links ?? [];
     const resolvedRowsOptions =
         Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
     const filtersRows = String(filters.rows ?? '').trim() || DEFAULT_ROWS;
@@ -347,20 +307,13 @@ export default function ServiceCategoriesIndex({
     const [selectedIds, setSelectedIds] = useState([]);
     const [processing, setProcessing] = useState(false);
     const [orderedRows, setOrderedRowsState] = useState(rows);
-    const [draggedId, setDraggedIdState] = useState(null);
-    const [dragOverId, setDragOverIdState] = useState(null);
     const [reorderSaving, setReorderSaving] = useState(false);
-    const selectAllRef = useRef(null);
     const rowsInputRef = useRef(null);
     const rowsHydratedRef = useRef(false);
     const previousFiltersRowsRef = useRef(filtersRows);
     const orderedRowsRef = useRef(rows);
     const savedRowsRef = useRef(rows);
     const rowsRef = useRef(rows);
-    const draggedIdRef = useRef(null);
-    const dragOverIdRef = useRef(null);
-    const dragActiveRef = useRef(false);
-    const pointerIdRef = useRef(null);
     const reorderSavingRef = useRef(false);
     const openEditFromPropRef = useRef(false);
 
@@ -368,8 +321,6 @@ export default function ServiceCategoriesIndex({
 
     const rowsKey = rows.map((row) => row.id).join(',');
     const currentUrl = page.url ?? basePath;
-    const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
-    const someSelected = selectedIds.length > 0 && !allSelected;
     const dragDisabled = processing || reorderSaving || orderedRows.length <= 1;
 
     useEffect(() => {
@@ -420,11 +371,6 @@ export default function ServiceCategoriesIndex({
         const nextRows = rowsRef.current;
 
         savedRowsRef.current = nextRows;
-
-        if (dragActiveRef.current) {
-            return;
-        }
-
         orderedRowsRef.current = nextRows;
         setOrderedRowsState(nextRows);
     }, [rowsKey, currentUrl]);
@@ -434,23 +380,6 @@ export default function ServiceCategoriesIndex({
 
         orderedRowsRef.current = resolved;
         setOrderedRowsState(resolved);
-    };
-
-    const setDraggedId = (id) => {
-        draggedIdRef.current = id;
-        setDraggedIdState(id);
-    };
-
-    const setDragOverId = (id) => {
-        dragOverIdRef.current = id;
-        setDragOverIdState(id);
-    };
-
-    const clearDragState = () => {
-        dragActiveRef.current = false;
-        pointerIdRef.current = null;
-        setDraggedId(null);
-        setDragOverId(null);
     };
 
     const applyRows = (value) => {
@@ -463,21 +392,6 @@ export default function ServiceCategoriesIndex({
         }
 
         submitNow();
-    };
-
-    const moveRow = (list, activeId, targetId) => {
-        const fromIndex = list.findIndex((row) => row.id === activeId);
-        const toIndex = list.findIndex((row) => row.id === targetId);
-
-        if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
-            return list;
-        }
-
-        const next = [...list];
-        const [moved] = next.splice(fromIndex, 1);
-        next.splice(toIndex, 0, moved);
-
-        return next;
     };
 
     const persistOrder = async (nextRows, previousRows) => {
@@ -532,156 +446,34 @@ export default function ServiceCategoriesIndex({
         }
     };
 
-    const completeReorder = (activeId, targetId) => {
-        const currentRows = orderedRowsRef.current;
-        const nextRows = activeId != null && targetId != null ? moveRow(currentRows, activeId, targetId) : currentRows;
-        const previousRows = savedRowsRef.current;
-
-        clearDragState();
-
-        if (nextRows === currentRows) {
+    const handleRowReorder = (orderedIds) => {
+        if (dragDisabled || reorderSavingRef.current) {
             return;
         }
+
+        const currentRows = orderedRowsRef.current;
+        const rowsById = new Map(currentRows.map((row) => [String(row.id), row]));
+        const nextRows = orderedIds.map((id) => rowsById.get(String(id))).filter(Boolean);
+
+        if (nextRows.length !== currentRows.length) {
+            return;
+        }
+
+        const sameAsCurrent = nextRows.every((row, index) => row.id === currentRows[index]?.id);
+
+        if (sameAsCurrent) {
+            return;
+        }
+
+        const previousRows = savedRowsRef.current;
+        setOrderedRows(nextRows);
 
         const finalIds = nextRows.map((row) => row.id);
         const initialIds = previousRows.map((row) => row.id);
 
-        if (finalIds.join(',') === initialIds.join(',')) {
-            return;
+        if (finalIds.join(',') !== initialIds.join(',')) {
+            persistOrder(nextRows, previousRows);
         }
-
-        setOrderedRows(nextRows);
-        persistOrder(nextRows, previousRows);
-    };
-
-    const handlePointerDown = (event, id) => {
-        if (dragDisabled || reorderSavingRef.current || event.button !== 0) {
-            return;
-        }
-
-        event.preventDefault();
-        event.currentTarget.focus?.();
-
-        dragActiveRef.current = true;
-        pointerIdRef.current = event.pointerId;
-        setDraggedId(id);
-        setDragOverId(null);
-
-        try {
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-        } catch {
-            // Pointer capture tidak tersedia: handler tetap menerima event selama pointer di atas handle.
-        }
-    };
-
-    const handlePointerMove = (event) => {
-        if (!dragActiveRef.current) {
-            return;
-        }
-
-        if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) {
-            return;
-        }
-
-        const rowElements = document.querySelectorAll('[data-category-row-id]');
-
-        if (rowElements.length === 0) {
-            return;
-        }
-
-        const rowsById = new Map(orderedRowsRef.current.map((row) => [String(row.id), row.id]));
-        let targetAttr = null;
-        let firstAttr = null;
-        let lastAttr = null;
-
-        rowElements.forEach((element) => {
-            const rect = element.getBoundingClientRect();
-            const attr = element.getAttribute('data-category-row-id');
-
-            if (firstAttr === null) {
-                firstAttr = attr;
-            }
-
-            lastAttr = attr;
-
-            if (event.clientY >= rect.top && event.clientY <= rect.bottom) {
-                targetAttr = attr;
-            }
-        });
-
-        if (targetAttr === null) {
-            const firstRect = rowElements[0].getBoundingClientRect();
-            const lastRect = rowElements[rowElements.length - 1].getBoundingClientRect();
-
-            if (event.clientY < firstRect.top) {
-                targetAttr = firstAttr;
-            } else if (event.clientY > lastRect.bottom) {
-                targetAttr = lastAttr;
-            } else {
-                // Pointer berada di celah antar baris: pilih baris terdekat.
-                let nearestDistance = Number.POSITIVE_INFINITY;
-
-                rowElements.forEach((element) => {
-                    const rect = element.getBoundingClientRect();
-                    const distance = Math.min(Math.abs(event.clientY - rect.top), Math.abs(event.clientY - rect.bottom));
-
-                    if (distance < nearestDistance) {
-                        nearestDistance = distance;
-                        targetAttr = element.getAttribute('data-category-row-id');
-                    }
-                });
-            }
-        }
-
-        const nextId = rowsById.has(String(targetAttr)) ? rowsById.get(String(targetAttr)) : null;
-
-        if (nextId === null) {
-            return;
-        }
-
-        // Jangan reorder array/DOM saat drag berlangsung: hanya tandai target.
-        if (dragOverIdRef.current !== nextId) {
-            setDragOverId(nextId);
-        }
-    };
-
-    const handlePointerUp = (event) => {
-        if (!dragActiveRef.current) {
-            return;
-        }
-
-        if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) {
-            return;
-        }
-
-        try {
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-        } catch {
-            // Abaikan bila capture sudah tidak aktif.
-        }
-
-        const activeId = draggedIdRef.current;
-        const targetId = dragOverIdRef.current;
-
-        completeReorder(activeId, targetId);
-    };
-
-    const handlePointerCancel = (event) => {
-        if (!dragActiveRef.current) {
-            return;
-        }
-
-        if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) {
-            return;
-        }
-
-        try {
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-        } catch {
-            // Abaikan bila capture sudah tidak aktif.
-        }
-
-        clearDragState();
     };
 
     const handleHandleKeyDown = (event, id) => {
@@ -722,12 +514,6 @@ export default function ServiceCategoriesIndex({
             persistOrder(nextRows, previousRows);
         }
     };
-
-    useEffect(() => {
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = someSelected;
-        }
-    }, [someSelected]);
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -793,18 +579,14 @@ export default function ServiceCategoriesIndex({
         });
     };
 
-    const toggleAll = (checked) => {
-        setSelectedIds(checked ? rows.map((entry) => entry.id) : []);
-    };
+    const rowSelection = Object.fromEntries(selectedIds.map((id) => [String(id), true]));
 
-    const toggleRow = (id, checked) => {
-        setSelectedIds((previous) => {
-            if (checked) {
-                return previous.includes(id) ? previous : [...previous, id];
-            }
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
 
-            return previous.filter((value) => value !== id);
-        });
+        setSelectedIds(nextIds);
     };
 
     const bulkDestroy = () => {
@@ -835,6 +617,146 @@ export default function ServiceCategoriesIndex({
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'drag',
+            header: () => <span className="sr-only">Urutan</span>,
+            cell: ({ row }) => {
+                const category = row.original;
+
+                return (
+                    <span
+                        role="button"
+                        tabIndex={dragDisabled ? -1 : 0}
+                        onKeyDown={(event) => handleHandleKeyDown(event, category.id)}
+                        title={
+                            dragDisabled
+                                ? 'Urutan kategori tidak dapat diubah saat ini'
+                                : `Seret atau tekan panah atas/bawah untuk mengubah urutan kategori ${category.name ?? category.id}`
+                        }
+                        aria-label={
+                            dragDisabled
+                                ? `Urutan kategori ${category.name ?? category.id} tidak dapat diubah saat ini`
+                                : `Ubah urutan kategori ${category.name ?? category.id} dengan seret atau tombol panah atas/bawah`
+                        }
+                        aria-disabled={dragDisabled}
+                        aria-roledescription="pegangan urutan"
+                        className={cn(
+                            'inline-flex h-8 w-8 touch-none select-none items-center justify-center rounded-md text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            dragDisabled
+                                ? 'cursor-not-allowed opacity-40'
+                                : 'drag-handle cursor-grab active:cursor-grabbing',
+                        )}
+                    >
+                        <GripVertical className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                );
+            },
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0 || processing}
+                    aria-label="Pilih semua kategori layanan"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    disabled={processing}
+                    aria-label={`Pilih kategori ${row.original.name ?? row.original.id}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            enableSorting: false,
+            width: '10%',
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">{displayValue(row.original.name)}</span>
+            ),
+            enableSorting: false,
+        },
+        {
+            id: 'slug',
+            accessorKey: 'slug',
+            headerName: 'Slug',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Slug" />,
+            cell: ({ row }) => displayValue(row.original.slug),
+            enableSorting: false,
+        },
+        {
+            id: 'services_count',
+            accessorKey: 'services_count',
+            headerName: 'Jumlah Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah Layanan" />,
+            cell: ({ row }) => <Badge variant="secondary">{formatNumber(row.original.services_count)}</Badge>,
+            enableSorting: false,
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const category = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => openEdit(category.id)}
+                            title="Edit"
+                            aria-label="Edit"
+                        >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(category)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            enableSorting: false,
+            enableHiding: false,
+            width: '20%',
+        },
+    ];
 
     return (
         <AdminLayout title="Kategori Layanan" breadcrumbs={[{ label: 'Kategori Layanan', href: basePath }]}>
@@ -937,141 +859,24 @@ export default function ServiceCategoriesIndex({
                         )}
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <span className="sr-only">Urutan</span>
-                                        </TableHead>
-                                        <TableHead className="w-10">
-                                            <input
-                                                ref={selectAllRef}
-                                                type="checkbox"
-                                                className="h-4 w-4 cursor-pointer align-middle accent-primary disabled:cursor-not-allowed"
-                                                checked={allSelected}
-                                                onChange={(event) => toggleAll(event.target.checked)}
-                                                disabled={rows.length === 0 || processing}
-                                                aria-label="Pilih semua kategori layanan"
-                                            />
-                                        </TableHead>
-                                        <TableHead className="w-[10%]">ID</TableHead>
-                                        <TableHead>Nama</TableHead>
-                                        <TableHead>Slug</TableHead>
-                                        <TableHead>Jumlah Layanan</TableHead>
-                                        <TableHead className="w-[20%] text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {orderedRows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="7" className="h-24 text-center text-muted-foreground">
-                                                Belum ada kategori layanan.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        orderedRows.map((category) => {
-                                            const isDragged = draggedId === category.id;
-                                            const isDragOver =
-                                                Boolean(draggedId) && dragOverId === category.id && draggedId !== category.id;
-
-                                            return (
-                                                <TableRow
-                                                    key={category.id}
-                                                    data-category-row-id={String(category.id)}
-                                                    data-state={selectedIds.includes(category.id) ? 'selected' : undefined}
-                                                    className={cn(
-                                                        isDragged && 'opacity-50',
-                                                        isDragOver && 'bg-primary/5 hover:bg-primary/5',
-                                                    )}
-                                                >
-                                                    <TableCell>
-                                                        <span
-                                                            role="button"
-                                                            tabIndex={dragDisabled ? -1 : 0}
-                                                            onPointerDown={(event) => handlePointerDown(event, category.id)}
-                                                            onPointerMove={handlePointerMove}
-                                                            onPointerUp={handlePointerUp}
-                                                            onPointerCancel={handlePointerCancel}
-                                                            onKeyDown={(event) => handleHandleKeyDown(event, category.id)}
-                                                            title={
-                                                                dragDisabled
-                                                                    ? 'Urutan kategori tidak dapat diubah saat ini'
-                                                                    : `Seret atau tekan panah atas/bawah untuk mengubah urutan kategori ${category.name ?? category.id}`
-                                                            }
-                                                            aria-label={
-                                                                dragDisabled
-                                                                    ? `Urutan kategori ${category.name ?? category.id} tidak dapat diubah saat ini`
-                                                                    : `Ubah urutan kategori ${category.name ?? category.id} dengan seret atau tombol panah atas/bawah`
-                                                            }
-                                                            aria-disabled={dragDisabled}
-                                                            aria-roledescription="pegangan urutan"
-                                                            className={cn(
-                                                                'inline-flex h-8 w-8 touch-none select-none items-center justify-center rounded-md text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                                dragDisabled
-                                                                    ? 'cursor-not-allowed opacity-40'
-                                                                    : 'cursor-grab active:cursor-grabbing',
-                                                            )}
-                                                        >
-                                                            <GripVertical className="h-4 w-4" aria-hidden="true" />
-                                                        </span>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <input
-                                                            type="checkbox"
-                                                            className="h-4 w-4 cursor-pointer align-middle accent-primary disabled:cursor-not-allowed"
-                                                            checked={selectedIds.includes(category.id)}
-                                                            onChange={(event) => toggleRow(category.id, event.target.checked)}
-                                                            disabled={processing}
-                                                            aria-label={`Pilih kategori ${category.name ?? category.id}`}
-                                                        />
-                                                    </TableCell>
-                                                    <TableCell>{displayValue(category.id)}</TableCell>
-                                                    <TableCell className="font-medium text-foreground">
-                                                        {displayValue(category.name)}
-                                                    </TableCell>
-                                                    <TableCell>{displayValue(category.slug)}</TableCell>
-                                                    <TableCell>
-                                                        <Badge variant="secondary">{formatNumber(category.services_count)}</Badge>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <div className="flex items-center justify-center gap-1.5">
-                                                            <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                size="icon"
-                                                                onClick={() => openEdit(category.id)}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                variant="destructive"
-                                                                size="icon"
-                                                                onClick={() => destroy(category)}
-                                                                title="Hapus"
-                                                                aria-label="Hapus"
-                                                            >
-                                                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                            </Button>
-                                                        </div>
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {categories?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatNumber(categories.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            data={orderedRows}
+                            tableData={categories}
+                            isLoading={loading}
+                            emptyText="Belum ada kategori layanan."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_service_categories_index"
+                            tableState={{ sorting: [] }}
+                            rowSelection={rowSelection}
+                            onRowSelectionChange={handleRowSelectionChange}
+                            draggableRows
+                            onRowReorder={handleRowReorder}
+                            getRowId={(row) => String(row.id)}
+                        />
                     </CardContent>
                 </Card>
             </div>

@@ -3,6 +3,8 @@ import { Copy, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -16,7 +18,6 @@ import {
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
 import { formatRupiah } from '../../../lib/utils.js';
 
@@ -137,6 +138,39 @@ export default function DepositInvoice({ deposit, redirect_url: redirectUrlProp,
         }
     };
 
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => formatRupiah(row.original.amount),
+        },
+        {
+            id: 'balance',
+            accessorKey: 'balance',
+            headerName: 'Saldo Didapat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo Didapat" />,
+            cell: ({ row }) => formatRupiah(row.original.balance),
+        },
+        {
+            id: 'total',
+            accessorFn: (row) => row.amount,
+            headerName: 'Total',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Total" className="w-full justify-end" />
+            ),
+            cell: ({ row }) => <span className="block text-right">{formatRupiah(row.original.amount)}</span>,
+        },
+    ];
+
     return (
         <UserLayout>
             <Head title={`Invoice Deposit #${deposit.id}`} />
@@ -237,26 +271,18 @@ export default function DepositInvoice({ deposit, redirect_url: redirectUrlProp,
                             </div>
                         </div>
 
-                        <div className="overflow-x-auto">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Jumlah</TableHead>
-                                        <TableHead>Saldo Didapat</TableHead>
-                                        <TableHead className="text-right">Total</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    <TableRow>
-                                        <TableCell className="font-medium">{deposit.id}</TableCell>
-                                        <TableCell>{formatRupiah(deposit.amount)}</TableCell>
-                                        <TableCell>{formatRupiah(deposit.balance)}</TableCell>
-                                        <TableCell className="text-right">{formatRupiah(deposit.amount)}</TableCell>
-                                    </TableRow>
-                                </TableBody>
-                            </Table>
-                        </div>
+                        <DataTable
+                            columns={columns}
+                            data={[deposit]}
+                            card={false}
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            showColumnVisibility={false}
+                            showToolbar={false}
+                            storageKey="table_user_deposit_invoice"
+                            getRowId={(row) => String(row.id)}
+                        />
 
                         <div className="flex flex-col gap-4 border-t pt-4 sm:flex-row sm:items-start sm:justify-between">
                             <div className="space-y-1">

@@ -3,8 +3,6 @@ import {
     BadgeCheck,
     Bell,
     ChevronDown,
-    ChevronLeft,
-    ChevronRight,
     Clock,
     Info,
     Lock,
@@ -14,12 +12,13 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatInteger } from '../../../lib/utils.js';
+import { cn } from '../../../lib/utils.js';
 
 /**
  * Daftar tiket user — pola UI wuzzuser `pages/user/ticket/index.jsx`:
@@ -29,13 +28,11 @@ import { cn, formatInteger } from '../../../lib/utils.js';
  *
  * Hanya PRESENTASI yang berubah. Props/handler dipertahankan persis:
  * props { tickets } (array atau paginator {data, links, total, from, to}),
- * tautan /ticket/create dan /ticket/{id}, pagination Sebelumnya/Berikutnya
- * dari links paginator, kartu Informasi (toggle state lokal), serta teks
- * "Menampilkan … sampai … dari … data.".
+ * tautan /ticket/create dan /ticket/{id}, kartu Informasi (toggle state
+ * lokal), serta teks "Menampilkan … sampai … dari … data." dari DataTable.
  *
- * Deviasi dari wuzzuser: DataTable server-side wuzzuser (fetch/filter/
- * sorting) tidak dipakai karena TicketController Laravel tidak membaca
- * query tersebut; tabel statis dari props existing dipakai sebagai ganti.
+ * DataTable memakai data props existing (array client-side atau paginator
+ * Laravel) karena TicketController Laravel tidak membaca query server-side.
  * Mapping warna status existing dipertahankan (Waiting=amber,
  * User Reply=blue, Responded=green, Closed=red) sebagai varian Badge.
  */
@@ -91,15 +88,97 @@ const STATUS_ICONS = {
 
 export default function TicketIndex({ tickets }) {
     const [infoOpen, setInfoOpen] = useState(false);
+    const isArrayData = Array.isArray(tickets);
 
-    const items = Array.isArray(tickets) ? tickets : (tickets?.data ?? []);
-    const links = Array.isArray(tickets) ? [] : (tickets?.links ?? []);
-    const hasPagination = links.length > 2;
-    const prevLink = links.find((link) => link.label?.includes('Previous') || link.label?.includes('Sebelumnya'));
-    const nextLink = links.find((link) => link.label?.includes('Next') || link.label?.includes('Berikutnya'));
-    const totalData = tickets?.total ?? items.length;
-    const fromData = tickets?.from ?? (items.length > 0 ? 1 : 0);
-    const toData = tickets?.to ?? items.length;
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-bold">{row.original.id}</span>,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tgl. Dibuat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tgl. Dibuat" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatDate(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'updated_at',
+            accessorKey: 'updated_at',
+            headerName: 'Tgl. Pembaruan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tgl. Pembaruan" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatDate(row.original.updated_at)}</span>
+            ),
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => typeLabel(row.original.type),
+        },
+        {
+            id: 'subject',
+            accessorKey: 'subject',
+            headerName: 'Subjek',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Subjek" />,
+            cell: ({ row }) => {
+                const ticket = row.original;
+
+                return (
+                    <span className="flex items-center gap-2 whitespace-normal">
+                        {Number(ticket.is_read_user) === 0 && (
+                            <span title="Belum dibaca" className="shrink-0">
+                                <Bell className="size-4 animate-bounce text-amber-500" aria-hidden="true" />
+                            </span>
+                        )}
+                        {ticket.subject}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => {
+                const ticket = row.original;
+                const StatusIcon = STATUS_ICONS[ticket.status] ?? Clock;
+
+                return (
+                    <Badge variant={STATUS_VARIANTS[ticket.status] ?? 'secondary'} className="uppercase">
+                        <StatusIcon aria-hidden="true" />
+                        {ticket.status}
+                    </Badge>
+                );
+            },
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-right">Aksi</div>,
+            cell: ({ row }) => (
+                <div className="flex justify-end">
+                    <Button asChild size="sm" className="whitespace-nowrap">
+                        <Link href={`/ticket/${row.original.id}`}>
+                            <Reply className="size-4" aria-hidden="true" />
+                            Buka Tiket
+                        </Link>
+                    </Button>
+                </div>
+            ),
+            width: '1%',
+        },
+    ];
 
     return (
         <UserLayout>
@@ -176,126 +255,16 @@ export default function TicketIndex({ tickets }) {
                             Data Tiket
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="overflow-x-auto">
-                            <Table className="min-w-[860px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead scope="col">ID</TableHead>
-                                        <TableHead scope="col" className="whitespace-nowrap">
-                                            Tgl. Dibuat
-                                        </TableHead>
-                                        <TableHead scope="col" className="whitespace-nowrap">
-                                            Tgl. Pembaruan
-                                        </TableHead>
-                                        <TableHead scope="col">Tipe</TableHead>
-                                        <TableHead scope="col">Subjek</TableHead>
-                                        <TableHead scope="col">Status</TableHead>
-                                        <TableHead scope="col" className="w-[1%] whitespace-nowrap pr-3 text-right">
-                                            Aksi
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {items.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada tiket.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        items.map((ticket) => {
-                                            const StatusIcon = STATUS_ICONS[ticket.status] ?? Clock;
-
-                                            return (
-                                                <TableRow key={ticket.id}>
-                                                    <TableCell className="font-bold">{ticket.id}</TableCell>
-                                                    <TableCell className="whitespace-nowrap">{formatDate(ticket.created_at)}</TableCell>
-                                                    <TableCell className="whitespace-nowrap">{formatDate(ticket.updated_at)}</TableCell>
-                                                    <TableCell>{typeLabel(ticket.type)}</TableCell>
-                                                    <TableCell className="whitespace-normal">
-                                                        <span className="flex items-center gap-2">
-                                                            {Number(ticket.is_read_user) === 0 && (
-                                                                <span title="Belum dibaca" className="shrink-0">
-                                                                    <Bell className="size-4 animate-bounce text-amber-500" aria-hidden="true" />
-                                                                </span>
-                                                            )}
-                                                            {ticket.subject}
-                                                        </span>
-                                                    </TableCell>
-                                                    <TableCell className="whitespace-nowrap">
-                                                        <Badge variant={STATUS_VARIANTS[ticket.status] ?? 'secondary'} className="uppercase">
-                                                            <StatusIcon aria-hidden="true" />
-                                                            {ticket.status}
-                                                        </Badge>
-                                                    </TableCell>
-                                                    <TableCell className="w-[1%] whitespace-nowrap pr-3 text-right">
-                                                        <Button asChild size="sm" className="whitespace-nowrap">
-                                                            <Link href={`/ticket/${ticket.id}`}>
-                                                                <Reply className="size-4" aria-hidden="true" />
-                                                                Buka Tiket
-                                                            </Link>
-                                                        </Button>
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                {hasPagination && (
-                                    <div className="flex items-center gap-2">
-                                        {prevLink?.url ? (
-                                            <Link
-                                                href={prevLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                aria-disabled="true"
-                                                className={cn(
-                                                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                                                    'pointer-events-none opacity-50',
-                                                )}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </span>
-                                        )}
-                                        {nextLink?.url ? (
-                                            <Link
-                                                href={nextLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                aria-disabled="true"
-                                                className={cn(
-                                                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                                                    'pointer-events-none opacity-50',
-                                                )}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                            <span className="text-sm text-muted-foreground">
-                                Menampilkan {formatInteger(fromData)} sampai {formatInteger(toData)} dari {formatInteger(totalData)} data.
-                            </span>
-                        </div>
+                    <CardContent>
+                        <DataTable
+                            columns={columns}
+                            {...(isArrayData ? { data: tickets } : { tableData: tickets })}
+                            card={false}
+                            emptyText="Belum ada tiket."
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            storageKey="table_user_ticket_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

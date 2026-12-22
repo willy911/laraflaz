@@ -1,10 +1,11 @@
 import { Head, usePage } from '@inertiajs/react';
 import { CalendarDays, CircleDollarSign, CreditCard, ShoppingCart, Ticket, TrendingUp, Users } from 'lucide-react';
 import AdminLayout from '../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../components/ui/alert.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table.jsx';
 
 function flashMessage(value) {
     if (typeof value === 'string') {
@@ -132,121 +133,199 @@ function KpiRow({ label, item, money = false, barClass = 'bg-primary' }) {
 }
 
 function OrdersTable({ rows }) {
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'user',
+            accessorFn: (row) => row.username ?? (row.user_id ? `#${row.user_id}` : '-'),
+            headerName: 'User',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="User" />,
+            cell: ({ row }) => row.original.username ?? (row.original.user_id ? `#${row.original.user_id}` : '-'),
+        },
+        {
+            id: 'service',
+            accessorFn: (row) => row.service ?? (row.service_id ? `#${row.service_id}` : '-'),
+            headerName: 'Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Service" />,
+            cell: ({ row }) =>
+                row.original.service ?? (row.original.service_id ? `#${row.original.service_id}` : '-'),
+        },
+        {
+            id: 'quantity',
+            accessorKey: 'quantity',
+            headerName: 'Qty',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Qty" />,
+            cell: ({ row }) => formatNumber(row.original.quantity),
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'Harga',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga" />,
+            cell: ({ row }) => formatRupiah(row.original.price),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal" />,
+            cell: ({ row }) => displayValue(row.original.created_at),
+        },
+    ];
+
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>ID</TableHead>
-                    <TableHead>User</TableHead>
-                    <TableHead>Service</TableHead>
-                    <TableHead>Qty</TableHead>
-                    <TableHead>Harga</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Tanggal</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {rows.length === 0 ? (
-                    <TableRow>
-                        <TableCell colSpan="7" className="h-24 text-center text-muted-foreground">
-                            Belum ada order.
-                        </TableCell>
-                    </TableRow>
-                ) : (
-                    rows.map((order) => (
-                        <TableRow key={order.id}>
-                            <TableCell>{displayValue(order.id)}</TableCell>
-                            <TableCell>{order.username ?? (order.user_id ? `#${order.user_id}` : '-')}</TableCell>
-                            <TableCell>{order.service ?? (order.service_id ? `#${order.service_id}` : '-')}</TableCell>
-                            <TableCell>{formatNumber(order.quantity)}</TableCell>
-                            <TableCell>{formatRupiah(order.price)}</TableCell>
-                            <TableCell>
-                                <StatusBadge status={order.status} />
-                            </TableCell>
-                            <TableCell>{displayValue(order.created_at)}</TableCell>
-                        </TableRow>
-                    ))
-                )}
-            </TableBody>
-        </Table>
+        <DataTable
+            columns={columns}
+            data={rows}
+            card={false}
+            storageKey="table_admin_dashboard_recent_orders"
+            emptyText="Belum ada order."
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+        />
     );
 }
 
 function DepositsTable({ rows }) {
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'User',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="User" />,
+            cell: ({ row }) => displayValue(row.original.username),
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => formatRupiah(row.original.amount),
+        },
+        {
+            id: 'balance',
+            accessorKey: 'balance',
+            headerName: 'Saldo',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo" />,
+            cell: ({ row }) => formatRupiah(row.original.balance),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal" />,
+            cell: ({ row }) => displayValue(row.original.created_at),
+        },
+    ];
+
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>ID</TableHead>
-                    <TableHead>User</TableHead>
-                    <TableHead>Jumlah</TableHead>
-                    <TableHead>Saldo</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Tanggal</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {rows.length === 0 ? (
-                    <TableRow>
-                        <TableCell colSpan="6" className="h-24 text-center text-muted-foreground">
-                            Belum ada deposit.
-                        </TableCell>
-                    </TableRow>
-                ) : (
-                    rows.map((deposit) => (
-                        <TableRow key={deposit.id}>
-                            <TableCell>{displayValue(deposit.id)}</TableCell>
-                            <TableCell>{displayValue(deposit.username)}</TableCell>
-                            <TableCell>{formatRupiah(deposit.amount)}</TableCell>
-                            <TableCell>{formatRupiah(deposit.balance)}</TableCell>
-                            <TableCell>
-                                <StatusBadge status={deposit.status} />
-                            </TableCell>
-                            <TableCell>{displayValue(deposit.created_at)}</TableCell>
-                        </TableRow>
-                    ))
-                )}
-            </TableBody>
-        </Table>
+        <DataTable
+            columns={columns}
+            data={rows}
+            card={false}
+            storageKey="table_admin_dashboard_recent_deposits"
+            emptyText="Belum ada deposit."
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+        />
     );
 }
 
 function TicketsTable({ rows }) {
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'User',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="User" />,
+            cell: ({ row }) => displayValue(row.original.username),
+        },
+        {
+            id: 'subject',
+            accessorKey: 'subject',
+            headerName: 'Subjek',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Subjek" />,
+            cell: ({ row }) => displayValue(row.original.subject),
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => displayValue(row.original.type),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal" />,
+            cell: ({ row }) => displayValue(row.original.created_at),
+        },
+    ];
+
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>ID</TableHead>
-                    <TableHead>User</TableHead>
-                    <TableHead>Subjek</TableHead>
-                    <TableHead>Tipe</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Tanggal</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {rows.length === 0 ? (
-                    <TableRow>
-                        <TableCell colSpan="6" className="h-24 text-center text-muted-foreground">
-                            Belum ada tiket.
-                        </TableCell>
-                    </TableRow>
-                ) : (
-                    rows.map((ticket) => (
-                        <TableRow key={ticket.id}>
-                            <TableCell>{displayValue(ticket.id)}</TableCell>
-                            <TableCell>{displayValue(ticket.username)}</TableCell>
-                            <TableCell>{displayValue(ticket.subject)}</TableCell>
-                            <TableCell>{displayValue(ticket.type)}</TableCell>
-                            <TableCell>
-                                <StatusBadge status={ticket.status} />
-                            </TableCell>
-                            <TableCell>{displayValue(ticket.created_at)}</TableCell>
-                        </TableRow>
-                    ))
-                )}
-            </TableBody>
-        </Table>
+        <DataTable
+            columns={columns}
+            data={rows}
+            card={false}
+            storageKey="table_admin_dashboard_recent_tickets"
+            emptyText="Belum ada tiket."
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+        />
     );
 }
 

@@ -2,13 +2,13 @@ import { Head, Link, router } from '@inertiajs/react';
 import { Filter, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatInteger } from '../../../lib/utils.js';
 
@@ -30,12 +30,6 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
 // Path logo CI disimpan sebagai assets/upload/... (base_url($value['image']));
 // di Laravel file tersimpan di disk public sehingga URL-nya /storage/<path>.
 function logoSrc(image) {
@@ -46,36 +40,10 @@ function logoSrc(image) {
     return /^https?:\/\//.test(image) || image.startsWith('/') ? image : `/storage/${image}`;
 }
 
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination metode deposit">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export default function DepositMethodIndex({ methods, filters = {}, options = {} }) {
-    const rows = methods?.data ?? [];
-    const links = methods?.links ?? [];
     const categories = options?.categories ?? [];
     const confirm = useConfirm();
 
@@ -96,6 +64,158 @@ export default function DepositMethodIndex({ methods, filters = {}, options = {}
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="whitespace-nowrap font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'image',
+            accessorKey: 'image',
+            headerName: 'Logo',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Logo" />,
+            cell: ({ row }) => {
+                const method = row.original;
+
+                return (
+                    <span className="text-muted-foreground">
+                        {logoSrc(method.image) ? (
+                            <img
+                                src={logoSrc(method.image)}
+                                alt={displayValue(method.name)}
+                                width="80"
+                                className="max-h-10 object-contain"
+                            />
+                        ) : (
+                            '-'
+                        )}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="text-muted-foreground">{displayValue(row.original.name)}</span>
+            ),
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground uppercase">
+                    {displayValue(row.original.type)}
+                </span>
+            ),
+        },
+        {
+            id: 'category',
+            accessorKey: 'category',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground uppercase">
+                    {displayValue(row.original.category)}
+                </span>
+            ),
+        },
+        {
+            id: 'rate',
+            accessorKey: 'rate',
+            headerName: 'Rate',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Rate" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{formatRate(row.original.rate)}</span>
+            ),
+        },
+        {
+            id: 'min_deposit',
+            accessorKey: 'min_deposit',
+            headerName: 'Minimal Deposit',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Minimal Deposit" />,
+            cell: ({ row }) => {
+                const method = row.original;
+
+                return (
+                    <span className="whitespace-nowrap text-muted-foreground">
+                        {method.min_deposit === null ||
+                        method.min_deposit === undefined ||
+                        method.min_deposit === ''
+                            ? '-'
+                            : `Rp ${formatRate(method.min_deposit)}`}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Status" className="w-full justify-center" />
+            ),
+            cell: ({ row }) => {
+                const method = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-2 whitespace-nowrap">
+                        <Switch
+                            checked={Number(method.status) === 1}
+                            onCheckedChange={() => handleToggle(method)}
+                            aria-label={`Status ${method.name}`}
+                        />
+                        <span
+                            className={`text-xs font-medium ${
+                                Number(method.status) === 1 ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                        >
+                            {Number(method.status) === 1 ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-left">Aksi</div>,
+            cell: ({ row }) => {
+                const method = row.original;
+
+                return (
+                    <div className="flex items-center gap-1.5">
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/admin/deposit-method/${method.id}/edit`} title="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                                Edit
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDelete(method)}
+                            title="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Hapus
+                        </Button>
+                    </div>
+                );
+            },
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -180,109 +300,17 @@ export default function DepositMethodIndex({ methods, filters = {}, options = {}
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Metode Deposit</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[900px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Logo</TableHead>
-                                        <TableHead>Nama</TableHead>
-                                        <TableHead>Tipe</TableHead>
-                                        <TableHead>Kategori</TableHead>
-                                        <TableHead>Rate</TableHead>
-                                        <TableHead>Minimal Deposit</TableHead>
-                                        <TableHead className="text-center">Status</TableHead>
-                                        <TableHead>Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="9" className="h-24 text-center text-muted-foreground">
-                                                Belum ada metode deposit.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((method) => (
-                                            <TableRow key={method.id} className="align-top">
-                                                <TableCell className="whitespace-nowrap font-medium">{method.id}</TableCell>
-                                                <TableCell className="text-muted-foreground">
-                                                    {logoSrc(method.image) ? (
-                                                        <img
-                                                            src={logoSrc(method.image)}
-                                                            alt={displayValue(method.name)}
-                                                            width="80"
-                                                            className="max-h-10 object-contain"
-                                                        />
-                                                    ) : (
-                                                        '-'
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="text-muted-foreground">{displayValue(method.name)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground uppercase">{displayValue(method.type)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground uppercase">{displayValue(method.category)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatRate(method.rate)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {method.min_deposit === null || method.min_deposit === undefined || method.min_deposit === ''
-                                                        ? '-'
-                                                        : `Rp ${formatRate(method.min_deposit)}`}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap text-center">
-                                                    <div className="flex items-center justify-center gap-2">
-                                                        <Switch
-                                                            checked={Number(method.status) === 1}
-                                                            onCheckedChange={() => handleToggle(method)}
-                                                            aria-label={`Status ${method.name}`}
-                                                        />
-                                                        <span
-                                                            className={`text-xs font-medium ${
-                                                                Number(method.status) === 1 ? 'text-emerald-600' : 'text-red-600'
-                                                            }`}
-                                                        >
-                                                            {Number(method.status) === 1 ? 'Aktif' : 'Nonaktif'}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <Button variant="outline" size="sm" asChild>
-                                                            <Link href={`/admin/deposit-method/${method.id}/edit`} title="Edit">
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                                Edit
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="sm"
-                                                            onClick={() => handleDelete(method)}
-                                                            title="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                            Hapus
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {methods?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatInteger(methods.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Metode Deposit"
+                    columns={columns}
+                    tableData={methods}
+                    isLoading={loading}
+                    emptyText="Belum ada metode deposit."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_deposit_methods_index"
+                />
             </div>
         </AdminLayout>
     );

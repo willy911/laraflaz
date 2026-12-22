@@ -1,12 +1,12 @@
 import { Head, Link } from '@inertiajs/react';
 import { Filter, RotateCcw } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime } from '../../../lib/utils.js';
 
@@ -18,40 +18,57 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination log login pengguna">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function LoginUserLogIndex({ logs, filters = {} }) {
-    const rows = logs?.data ?? [];
-    const links = logs?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ action: '/admin/login-user-log' });
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+            width: '70px',
+        },
+        {
+            id: 'pengguna',
+            accessorFn: (log) => log.username ?? (log.user_id ? `#${log.user_id}` : '-'),
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => row.original.username ?? (row.original.user_id ? `#${row.original.user_id}` : '-'),
+        },
+        {
+            id: 'ip_address',
+            accessorKey: 'ip_address',
+            headerName: 'Alamat IP',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Alamat IP" />,
+            cell: ({ row }) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                    {displayValue(row.original.ip_address)}
+                </span>
+            ),
+        },
+        {
+            id: 'user_agent',
+            accessorKey: 'user_agent',
+            headerName: 'User Agent',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="User Agent" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[420px] whitespace-normal text-muted-foreground">
+                    {displayValue(row.original.user_agent)}
+                </span>
+            ),
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => (
+                <span className="text-muted-foreground">{formatDateTime(row.original.created_at)}</span>
+            ),
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -121,51 +138,17 @@ export default function LoginUserLogIndex({ logs, filters = {} }) {
                         <CardTitle>Daftar Log Login Pengguna</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                        <Table className="min-w-[900px]">
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>ID</TableHead>
-                                    <TableHead>Pengguna</TableHead>
-                                    <TableHead>Alamat IP</TableHead>
-                                    <TableHead>User Agent</TableHead>
-                                    <TableHead>Tanggal/Waktu</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {rows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan="5" className="h-24 text-center text-muted-foreground">
-                                            Belum ada log login pengguna.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    rows.map((log) => (
-                                        <TableRow key={log.id} className="align-top">
-                                            <TableCell className="font-medium">{log.id}</TableCell>
-                                            <TableCell>{log.username ?? (log.user_id ? `#${log.user_id}` : '-')}</TableCell>
-                                            <TableCell className="font-mono text-xs text-muted-foreground">
-                                                {displayValue(log.ip_address)}
-                                            </TableCell>
-                                            <TableCell className="max-w-[420px] whitespace-normal text-muted-foreground">
-                                                {displayValue(log.user_agent)}
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground">
-                                                {formatDateTime(log.created_at)}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                            <Pagination links={links} />
-                            {logs?.total !== undefined && (
-                                <span className="text-sm text-muted-foreground">Total data: {logs.total}</span>
-                            )}
-                        </div>
+                        <DataTable
+                            columns={columns}
+                            tableData={logs}
+                            isLoading={loading}
+                            emptyText="Belum ada log login pengguna."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_login_user_logs_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

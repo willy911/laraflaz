@@ -1,9 +1,32 @@
 import { Head } from '@inertiajs/react';
+import { DataTable } from '../components/datatable/data-table.jsx';
 
 export default function Welcome({ counts, usersCount, servicesCount, dbError, websiteConfig }) {
     const users = counts?.users ?? usersCount ?? null;
     const services = counts?.services ?? servicesCount ?? null;
     const siteTitle = websiteConfig?.title || 'Flazpedia';
+
+    const rows = [
+        { key: 'user', table: 'user', count: users ?? '—' },
+        { key: 'service', table: 'service', count: services ?? '—' },
+    ];
+
+    const columns = [
+        {
+            id: 'tabel',
+            enableSorting: false,
+            enableHiding: false,
+            header: 'Tabel',
+            cell: ({ row }) => <code>{row.original.table}</code>,
+        },
+        {
+            id: 'jumlah',
+            enableSorting: false,
+            enableHiding: false,
+            header: 'Jumlah baris',
+            cell: ({ row }) => <span className="tabular-nums">{row.original.count}</span>,
+        },
+    ];
 
     return (
         <>
@@ -24,32 +47,22 @@ export default function Welcome({ counts, usersCount, servicesCount, dbError, we
                         </p>
                     ) : (
                         <div className="mt-6 overflow-hidden rounded-lg border border-neutral-200">
-                            <table className="w-full text-left text-sm">
-                                <thead className="bg-neutral-100 text-neutral-600">
-                                    <tr>
-                                        <th className="px-4 py-3 font-medium">Tabel</th>
-                                        <th className="px-4 py-3 font-medium">Jumlah baris</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr className="border-t border-neutral-200">
-                                        <td className="px-4 py-3">
-                                            <code>user</code>
-                                        </td>
-                                        <td className="px-4 py-3 tabular-nums">
-                                            {users ?? '—'}
-                                        </td>
-                                    </tr>
-                                    <tr className="border-t border-neutral-200">
-                                        <td className="px-4 py-3">
-                                            <code>service</code>
-                                        </td>
-                                        <td className="px-4 py-3 tabular-nums">
-                                            {services ?? '—'}
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                            <DataTable
+                                title={null}
+                                columns={columns}
+                                data={rows}
+                                card={false}
+                                showToolbar={false}
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showFilterCard={false}
+                                defaultPageSize={100}
+                                storageKey={null}
+                                emptyText="-"
+                                getRowId={(row, index) => String(row?.key ?? index)}
+                            />
                         </div>
                     )}
 

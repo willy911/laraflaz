@@ -1,24 +1,22 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight, Copy, Filter, Link2, Search, Users, Wallet } from 'lucide-react';
+import { Copy, Filter, Link2, Search, Users, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar.jsx';
-import { Badge } from '../../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn } from '../../../lib/utils.js';
 
 /**
  * Referral staff — port tampilan CI `public/staff/refferal` (shell vertical):
  * kartu profil kiri (avatar, nama/kode, input link referral + tombol salin)
- * dan kartu Refferal kanan (filter tanggal/pencarian, tabel
- * Tanggal/Waktu–Username–Nama, footer Total data).
+ * dan kartu Refferal kanan (filter tanggal/pencarian, DataTable
+ * Tanggal/Waktu–Username–Nama).
  *
  * Handler/props dipertahankan persis: props { referral_code, referral_url,
  * referrals, total_data, rows_options, bonus_refferal_percent, filters },
@@ -91,10 +89,7 @@ export default function StaffReferral({
     bonus_refferal_percent = 0,
     filters = {},
 }) {
-    const items = Array.isArray(referrals) ? referrals : (referrals?.data ?? []);
-    const links = Array.isArray(referrals) ? [] : (referrals?.links ?? []);
-    const prevLink = links.find((link) => link.label?.includes('Previous') || link.label?.includes('Sebelumnya'));
-    const nextLink = links.find((link) => link.label?.includes('Next') || link.label?.includes('Berikutnya'));
+    const isArrayData = Array.isArray(referrals);
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({
@@ -119,6 +114,32 @@ export default function StaffReferral({
             toast.error('Gagal!', { description: 'Gagal menyalin ke clipboard.' });
         }
     };
+
+    const columns = [
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal / Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal / Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatDate(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" />,
+            cell: ({ row }) => <span className="font-bold">{row.original.username}</span>,
+        },
+        {
+            id: 'full_name',
+            accessorKey: 'full_name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => <span className="whitespace-normal">{row.original.full_name}</span>,
+        },
+    ];
 
     return (
         <UserLayout>
@@ -275,68 +296,17 @@ export default function StaffReferral({
                                     </div>
                                 </form>
 
-                                <TableLoadingOverlay loading={loading}>
-                                    <div className="overflow-x-auto">
-                                        <Table>
-                                            <TableHeader>
-                                                <TableRow>
-                                                    <TableHead scope="col">
-                                                        Tanggal / Waktu
-                                                    </TableHead>
-                                                    <TableHead scope="col">
-                                                        Username
-                                                    </TableHead>
-                                                    <TableHead scope="col">
-                                                        Nama
-                                                    </TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {items.length === 0 ? (
-                                                    <TableRow>
-                                                        <TableCell colSpan={3} className="py-8 text-center text-sm text-muted-foreground">
-                                                            Belum ada referral pada rentang tanggal ini.
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ) : (
-                                                    items.map((row) => (
-                                                        <TableRow key={row.id}>
-                                                            <TableCell className="whitespace-nowrap">{formatDate(row.created_at)}</TableCell>
-                                                            <TableCell className="font-bold">{row.username}</TableCell>
-                                                            <TableCell className="whitespace-normal">{row.full_name}</TableCell>
-                                                        </TableRow>
-                                                    ))
-                                                )}
-                                            </TableBody>
-                                        </Table>
-                                    </div>
-                                </TableLoadingOverlay>
-
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
-                                        {prevLink?.url && (
-                                            <Link
-                                                href={prevLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </Link>
-                                        )}
-                                        {nextLink?.url && (
-                                            <Link
-                                                href={nextLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </Link>
-                                        )}
-                                    </div>
-                                    <Badge variant="secondary" className="text-sm">
-                                        Total data: {total_data}
-                                    </Badge>
-                                </div>
+                                <DataTable
+                                    columns={columns}
+                                    {...(isArrayData ? { data: referrals } : { tableData: referrals })}
+                                    isLoading={loading}
+                                    emptyText="Belum ada referral pada rentang tanggal ini."
+                                    showSearch={false}
+                                    showFilterToggle={false}
+                                    showRowsPerPage={false}
+                                    card={false}
+                                    storageKey="table_user_staff_referral"
+                                />
                             </CardContent>
                         </Card>
                     </div>

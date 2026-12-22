@@ -3,6 +3,8 @@ import { Head, Link, router } from '@inertiajs/react';
 import { Eye, Filter, Mail, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -10,8 +12,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger } from '../../../lib/utils.js';
 import { TicketDetailContent } from './Show.jsx';
@@ -22,12 +22,6 @@ function displayValue(value) {
     }
 
     return value;
-}
-
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
 }
 
 // Mapping status_ticket (Lib.php CI) ke variant Badge token tema.
@@ -63,30 +57,6 @@ function TypeBadge({ type }) {
     );
 }
 
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination tiket">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 // Select native bergaya shadcn: form filter GET harus tetap mengirim field
 // `status`/`search`, termasuk opsi kosong "Semua status".
 const SELECT_CLASS =
@@ -94,8 +64,6 @@ const SELECT_CLASS =
 
 export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
     const confirm = useConfirm();
-    const rows = tickets?.data ?? [];
-    const links = tickets?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const [detailOpen, setDetailOpen] = useState(false);
@@ -154,6 +122,130 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
             setDetailLoading(false);
         }
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium whitespace-nowrap">{row.original.id}</span>,
+            width: '70px',
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu Dibuat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu Dibuat" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'updated_at',
+            accessorKey: 'updated_at',
+            headerName: 'Pembaharuan Terakhir',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pembaharuan Terakhir" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{formatDateTime(row.original.updated_at)}</span>
+            ),
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => {
+                const ticket = row.original;
+
+                return (
+                    <span className="whitespace-nowrap text-muted-foreground">
+                        {ticket.username ?? (ticket.user_id ? `#${ticket.user_id}` : '-')}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">
+                    <TypeBadge type={row.original.type} />
+                </span>
+            ),
+        },
+        {
+            id: 'subject',
+            accessorKey: 'subject',
+            headerName: 'Subjek',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Subjek" />,
+            cell: ({ row }) => {
+                const ticket = row.original;
+
+                return (
+                    <span className="text-muted-foreground">
+                        {Number(ticket.is_read_admin) === 0 && (
+                            <Mail className="mr-1 inline h-4 w-4 text-amber-500" aria-hidden="true" />
+                        )}
+                        {displayValue(ticket.subject)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => (
+                <div className="flex justify-center">
+                    <DataTableColumnHeader column={column} title="Status" />
+                </div>
+            ),
+            cell: ({ row }) => (
+                <div className="text-center whitespace-nowrap">
+                    <StatusBadge status={row.original.status} />
+                </div>
+            ),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div>Aksi</div>,
+            cell: ({ row }) => {
+                const ticket = row.original;
+
+                return (
+                    <div className="flex items-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openDetail(ticket.id)}
+                            title="Detail"
+                            aria-label="Detail"
+                        >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                            Detail
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDelete(ticket)}
+                            title="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Hapus
+                        </Button>
+                    </div>
+                );
+            },
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -215,86 +307,17 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                         <CardTitle>Tiket</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[920px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Tanggal/Waktu Dibuat</TableHead>
-                                        <TableHead>Pembaharuan Terakhir</TableHead>
-                                        <TableHead>Pengguna</TableHead>
-                                        <TableHead>Tipe</TableHead>
-                                        <TableHead>Subjek</TableHead>
-                                        <TableHead className="text-center">Status</TableHead>
-                                        <TableHead>Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="8" className="h-24 text-center text-muted-foreground">
-                                                Belum ada tiket.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((ticket) => (
-                                            <TableRow key={ticket.id} className="align-top">
-                                                <TableCell className="font-medium whitespace-nowrap">{ticket.id}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(ticket.created_at)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(ticket.updated_at)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {ticket.username ?? (ticket.user_id ? `#${ticket.user_id}` : '-')}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    <TypeBadge type={ticket.type} />
-                                                </TableCell>
-                                                <TableCell className="text-muted-foreground">
-                                                    {Number(ticket.is_read_admin) === 0 && (
-                                                        <Mail className="mr-1 inline h-4 w-4 text-amber-500" aria-hidden="true" />
-                                                    )}
-                                                    {displayValue(ticket.subject)}
-                                                </TableCell>
-                                                <TableCell className="text-center whitespace-nowrap">
-                                                    <StatusBadge status={ticket.status} />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={() => openDetail(ticket.id)}
-                                                            title="Detail"
-                                                            aria-label="Detail"
-                                                        >
-                                                            <Eye className="h-4 w-4" aria-hidden="true" />
-                                                            Detail
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="sm"
-                                                            onClick={() => handleDelete(ticket)}
-                                                            title="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                            Hapus
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {tickets?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatInteger(tickets.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            tableData={tickets}
+                            isLoading={loading}
+                            emptyText="Belum ada tiket."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_admin_tickets_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

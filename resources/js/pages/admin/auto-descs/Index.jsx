@@ -1,16 +1,17 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -35,62 +36,22 @@ function excerpt(value, length = 80) {
     return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination auto desc">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function AutoDescsIndex({ autoDescs, filters = {} }) {
     const page = usePage();
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/auto-desc').split('?')[0];
     const rows = autoDescs?.data ?? [];
-    const links = autoDescs?.links ?? [];
 
     const [selectedIds, setSelectedIds] = useState([]);
     const [processing, setProcessing] = useState(false);
-    const selectAllRef = useRef(null);
 
     const rowsKey = rows.map((row) => row.id).join(',');
     const currentUrl = page.url ?? basePath;
-    const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
-    const someSelected = selectedIds.length > 0 && !allSelected;
 
     useEffect(() => {
         setSelectedIds((previous) => (previous.length === 0 ? previous : []));
         setProcessing(false);
     }, [rowsKey, currentUrl]);
-
-    useEffect(() => {
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = someSelected;
-        }
-    }, [someSelected]);
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -106,20 +67,6 @@ export default function AutoDescsIndex({ autoDescs, filters = {} }) {
             onConfirm: () => {
                 router.delete(`${basePath}/${entry.id}`, { preserveScroll: true });
             },
-        });
-    };
-
-    const toggleAll = (checked) => {
-        setSelectedIds(checked ? rows.map((entry) => entry.id) : []);
-    };
-
-    const toggleRow = (id, checked) => {
-        setSelectedIds((previous) => {
-            if (checked) {
-                return previous.includes(id) ? previous : [...previous, id];
-            }
-
-            return previous.filter((value) => value !== id);
         });
     };
 
@@ -151,6 +98,105 @@ export default function AutoDescsIndex({ autoDescs, filters = {} }) {
             },
         });
     };
+
+    const rowSelection = Object.fromEntries(selectedIds.map((id) => [String(id), true]));
+
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
+
+        setSelectedIds(nextIds);
+    };
+
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0 || processing}
+                    aria-label="Pilih semua auto desc"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    disabled={processing}
+                    aria-label={`Pilih auto desc ${row.original.name ?? row.original.id}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Kata Kunci',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kata Kunci" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">{displayValue(row.original.name)}</span>
+            ),
+        },
+        {
+            id: 'description',
+            accessorKey: 'description',
+            headerName: 'Deskripsi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Deskripsi" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[420px] whitespace-normal text-muted-foreground">
+                    {excerpt(row.original.description)}
+                </span>
+            ),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const entry = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${entry.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(entry)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="Auto Desc" breadcrumbs={[{ label: 'Auto Desc', href: basePath }]}>
@@ -204,11 +250,21 @@ export default function AutoDescsIndex({ autoDescs, filters = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-                        <CardTitle>Daftar Auto Desc</CardTitle>
-                        {selectedIds.length > 0 && (
-                            <div className="flex items-center gap-2">
+                <DataTable
+                    title="Daftar Auto Desc"
+                    columns={columns}
+                    tableData={autoDescs}
+                    isLoading={loading}
+                    emptyText="Belum ada auto desc."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_auto_descs_index"
+                    rowSelection={rowSelection}
+                    onRowSelectionChange={handleRowSelectionChange}
+                    additionalButton={
+                        selectedIds.length > 0 ? (
+                            <div className="flex w-full items-center justify-end gap-2">
                                 <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
                                 <Button
                                     type="button"
@@ -221,98 +277,9 @@ export default function AutoDescsIndex({ autoDescs, filters = {} }) {
                                     {processing ? 'Menghapus…' : 'Hapus'}
                                 </Button>
                             </div>
-                        )}
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                ref={selectAllRef}
-                                                type="checkbox"
-                                                className="h-4 w-4 cursor-pointer align-middle accent-primary disabled:cursor-not-allowed"
-                                                checked={allSelected}
-                                                onChange={(event) => toggleAll(event.target.checked)}
-                                                disabled={rows.length === 0 || processing}
-                                                aria-label="Pilih semua auto desc"
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Kata Kunci</TableHead>
-                                        <TableHead>Deskripsi</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="5" className="h-24 text-center text-muted-foreground">
-                                                Belum ada auto desc.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((entry) => (
-                                            <TableRow
-                                                key={entry.id}
-                                                data-state={selectedIds.includes(entry.id) ? 'selected' : undefined}
-                                            >
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        className="h-4 w-4 cursor-pointer align-middle accent-primary disabled:cursor-not-allowed"
-                                                        checked={selectedIds.includes(entry.id)}
-                                                        onChange={(event) => toggleRow(entry.id, event.target.checked)}
-                                                        disabled={processing}
-                                                        aria-label={`Pilih auto desc ${entry.name ?? entry.id}`}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>{displayValue(entry.id)}</TableCell>
-                                                <TableCell className="font-medium text-foreground">
-                                                    {displayValue(entry.name)}
-                                                </TableCell>
-                                                <TableCell className="max-w-[420px] text-muted-foreground">
-                                                    {excerpt(entry.description)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`${basePath}/${entry.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(entry)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {autoDescs?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {autoDescs.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                        ) : null
+                    }
+                />
             </div>
         </AdminLayout>
     );

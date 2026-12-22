@@ -2,14 +2,14 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -38,41 +38,9 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination API Status Refill">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function ApiRefillStatusIndex({ items, filters = {} }) {
     const page = usePage();
     const basePath = (page.url ?? '/admin/api-refill-status').split('?')[0];
-    const rows = items?.data ?? [];
-    const links = items?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ action: basePath });
     const confirm = useConfirm();
 
@@ -90,6 +58,87 @@ export default function ApiRefillStatusIndex({ items, filters = {} }) {
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'api_name',
+            accessorKey: 'api_name',
+            headerName: 'Nama API',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama API" />,
+            cell: ({ row }) => <span className="font-medium text-foreground">{displayValue(row.original.api_name)}</span>,
+        },
+        {
+            id: 'end_point',
+            accessorKey: 'end_point',
+            headerName: 'Endpoint',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Endpoint" />,
+            cell: ({ row }) => <span className="block max-w-xs truncate">{displayValue(row.original.end_point)}</span>,
+        },
+        {
+            id: 'method',
+            accessorKey: 'method',
+            headerName: 'Method',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Method" />,
+            cell: ({ row }) => (
+                <Badge variant="outline" className="font-mono uppercase">
+                    {displayValue(row.original.method)}
+                </Badge>
+            ),
+        },
+        {
+            id: 'refill_id_key',
+            accessorKey: 'refill_id_key',
+            headerName: 'Response Refill ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Refill ID" />,
+            cell: ({ row }) => displayValue(row.original.refill_id_key),
+        },
+        {
+            id: 'params_count',
+            accessorKey: 'params_count',
+            headerName: 'Parameter',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Parameter" />,
+            cell: ({ row }) => <Badge variant="secondary">{formatNumber(row.original.params_count)}</Badge>,
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${item.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(item)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="API Status Refill" breadcrumbs={[{ label: 'API Status Refill', href: basePath }]}>
@@ -144,80 +193,17 @@ export default function ApiRefillStatusIndex({ items, filters = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Mapping API Status Refill</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>ID</TableHead>
-                                    <TableHead>Nama API</TableHead>
-                                    <TableHead>Endpoint</TableHead>
-                                    <TableHead>Method</TableHead>
-                                    <TableHead>Response Refill ID</TableHead>
-                                    <TableHead>Parameter</TableHead>
-                                    <TableHead className="text-center">Aksi</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {rows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan="7" className="h-24 text-center text-muted-foreground">
-                                            Belum ada mapping API Status Refill.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    rows.map((item) => (
-                                        <TableRow key={item.id}>
-                                            <TableCell>{displayValue(item.id)}</TableCell>
-                                            <TableCell className="font-medium text-foreground">{displayValue(item.api_name)}</TableCell>
-                                            <TableCell className="max-w-xs truncate">{displayValue(item.end_point)}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="outline" className="font-mono uppercase">
-                                                    {displayValue(item.method)}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell>{displayValue(item.refill_id_key)}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="secondary">{formatNumber(item.params_count)}</Badge>
-                                            </TableCell>
-                                            <TableCell>
-                                                <div className="flex items-center justify-center gap-1.5">
-                                                    <Button variant="outline" size="icon" asChild>
-                                                        <Link href={`${basePath}/${item.id}/edit`} title="Edit" aria-label="Edit">
-                                                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                        </Link>
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="destructive"
-                                                        size="icon"
-                                                        onClick={() => destroy(item)}
-                                                        title="Hapus"
-                                                        aria-label="Hapus"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                            </Table>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                            <Pagination links={links} />
-                            {items?.total !== undefined && (
-                                <span className="text-sm text-muted-foreground">Total data: {formatNumber(items.total)}</span>
-                            )}
-                        </div>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar Mapping API Status Refill"
+                    columns={columns}
+                    tableData={items}
+                    isLoading={loading}
+                    emptyText="Belum ada mapping API Status Refill."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_api_refill_status_index"
+                />
             </div>
         </AdminLayout>
     );

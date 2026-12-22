@@ -2,10 +2,10 @@ import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
-import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table.jsx';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 
 function displayValue(value) {
@@ -16,15 +16,32 @@ function displayValue(value) {
     return value;
 }
 
-// Baris detail: label kiri (muted), nilai kanan.
-function DetailRow({ label, children }) {
-    return (
-        <TableRow>
-            <TableCell className="w-1/2 align-top font-medium whitespace-normal text-muted-foreground uppercase">{label}</TableCell>
-            <TableCell className="align-top break-words whitespace-pre-wrap">{children}</TableCell>
-        </TableRow>
-    );
-}
+// Kolom tabel detail: label kiri (muted), nilai kanan.
+const detailColumns = [
+    {
+        id: 'label',
+        accessorKey: 'label',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        width: '50%',
+        cell: ({ row }) => (
+            <div className="align-top font-medium whitespace-normal text-muted-foreground uppercase">
+                {row.original.label}
+            </div>
+        ),
+    },
+    {
+        id: 'value',
+        accessorKey: 'value',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => (
+            <div className="align-top break-words whitespace-pre-wrap">{row.original.value}</div>
+        ),
+    },
+];
 
 // Mapping status_order (Lib.php CI) ke variant Badge token tema.
 const STATUS_BADGE_VARIANTS = {
@@ -68,6 +85,63 @@ export function OrderDetailContent({ order, inDialog = false }) {
         }
     };
 
+    const rows = [
+        { label: 'ID', value: order.id },
+        { label: 'POID', value: displayValue(order.api_order_id) },
+        {
+            label: 'Pengguna',
+            value: order.username ?? (order.user_id ? `#${order.user_id}` : '-'),
+        },
+        { label: 'Layanan', value: displayValue(order.service_name ?? order.service) },
+        {
+            label: 'Target',
+            value: (
+                <div className="flex items-start gap-1.5">
+                    <div className="break-all whitespace-pre-wrap" title={order.target ?? undefined}>
+                        {displayValue(order.target)}
+                    </div>
+                    {order.target && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-6 shrink-0"
+                            onClick={handleCopyTarget}
+                            title="Salin target"
+                            aria-label="Salin target"
+                        >
+                            <Copy className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    )}
+                </div>
+            ),
+        },
+        { label: 'Jumlah', value: formatInteger(order.quantity) },
+        { label: 'Harga', value: formatRupiah(order.price) },
+        { label: 'Keuntungan', value: formatRupiah(order.profit) },
+        {
+            label: 'Status',
+            value: <StatusBadge status={order.status} />,
+        },
+        { label: 'Sumber', value: order.is_api === 1 ? 'API' : 'WEB' },
+        { label: 'Pengembalian Dana', value: order.is_refund === 1 ? 'YA' : 'TIDAK' },
+        { label: 'Jumlah Awal', value: formatInteger(order.start_count) },
+        { label: 'Jumlah Kurang', value: formatInteger(order.remains) },
+        { label: 'Kustom Komentar', value: displayValue(order.custom_comments) },
+        { label: 'Kustom Link', value: displayValue(order.custom_link) },
+        { label: 'API', value: displayValue(order.api_name) },
+        { label: 'Log Pesan API', value: displayValue(order.api_log_order) },
+        { label: 'Log Status API', value: displayValue(order.api_log_status) },
+        { label: 'Tanggal/Waktu Dibuat', value: formatDateTime(order.created_at) },
+        { label: 'Pembaruan Terbaru', value: formatDateTime(order.updated_at) },
+        {
+            label: 'Refill / Cancel',
+            value: `Refill: ${order.is_refill === 1 ? 'YA' : 'TIDAK'} · Cancel: ${order.is_cancel === 1 ? 'YA' : 'TIDAK'}`,
+        },
+        { label: 'Next refill', value: displayValue(order.next_refill) },
+        { label: 'Next cancel', value: displayValue(order.next_cancel) },
+    ];
+
     return (
         <div className="space-y-6">
             {!inDialog && (
@@ -84,58 +158,19 @@ export function OrderDetailContent({ order, inDialog = false }) {
                     <CardTitle>Detail Order #{order.id}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <Table>
-                        <TableBody>
-                            <DetailRow label="ID">{order.id}</DetailRow>
-                            <DetailRow label="POID">{displayValue(order.api_order_id)}</DetailRow>
-                            <DetailRow label="Pengguna">
-                                {order.username ?? (order.user_id ? `#${order.user_id}` : '-')}
-                            </DetailRow>
-                            <DetailRow label="Layanan">{displayValue(order.service_name ?? order.service)}</DetailRow>
-                            <DetailRow label="Target">
-                                <div className="flex items-start gap-1.5">
-                                    <div className="break-all whitespace-pre-wrap" title={order.target ?? undefined}>
-                                        {displayValue(order.target)}
-                                    </div>
-                                    {order.target && (
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="size-6 shrink-0"
-                                            onClick={handleCopyTarget}
-                                            title="Salin target"
-                                            aria-label="Salin target"
-                                        >
-                                            <Copy className="h-4 w-4" aria-hidden="true" />
-                                        </Button>
-                                    )}
-                                </div>
-                            </DetailRow>
-                            <DetailRow label="Jumlah">{formatInteger(order.quantity)}</DetailRow>
-                            <DetailRow label="Harga">{formatRupiah(order.price)}</DetailRow>
-                            <DetailRow label="Keuntungan">{formatRupiah(order.profit)}</DetailRow>
-                            <DetailRow label="Status">
-                                <StatusBadge status={order.status} />
-                            </DetailRow>
-                            <DetailRow label="Sumber">{order.is_api === 1 ? 'API' : 'WEB'}</DetailRow>
-                            <DetailRow label="Pengembalian Dana">{order.is_refund === 1 ? 'YA' : 'TIDAK'}</DetailRow>
-                            <DetailRow label="Jumlah Awal">{formatInteger(order.start_count)}</DetailRow>
-                            <DetailRow label="Jumlah Kurang">{formatInteger(order.remains)}</DetailRow>
-                            <DetailRow label="Kustom Komentar">{displayValue(order.custom_comments)}</DetailRow>
-                            <DetailRow label="Kustom Link">{displayValue(order.custom_link)}</DetailRow>
-                            <DetailRow label="API">{displayValue(order.api_name)}</DetailRow>
-                            <DetailRow label="Log Pesan API">{displayValue(order.api_log_order)}</DetailRow>
-                            <DetailRow label="Log Status API">{displayValue(order.api_log_status)}</DetailRow>
-                            <DetailRow label="Tanggal/Waktu Dibuat">{formatDateTime(order.created_at)}</DetailRow>
-                            <DetailRow label="Pembaruan Terbaru">{formatDateTime(order.updated_at)}</DetailRow>
-                            <DetailRow label="Refill / Cancel">
-                                {`Refill: ${order.is_refill === 1 ? 'YA' : 'TIDAK'} · Cancel: ${order.is_cancel === 1 ? 'YA' : 'TIDAK'}`}
-                            </DetailRow>
-                            <DetailRow label="Next refill">{displayValue(order.next_refill)}</DetailRow>
-                            <DetailRow label="Next cancel">{displayValue(order.next_cancel)}</DetailRow>
-                        </TableBody>
-                    </Table>
+                    <DataTable
+                        columns={detailColumns}
+                        data={rows}
+                        getRowId={(row, index) => String(row.id ?? index)}
+                        card={false}
+                        showSearch={false}
+                        showFilterToggle={false}
+                        showRowsPerPage={false}
+                        showColumnVisibility={false}
+                        showToolbar={false}
+                        defaultPageSize={100}
+                        storageKey={null}
+                    />
                 </CardContent>
             </Card>
         </div>

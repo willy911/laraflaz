@@ -2,13 +2,13 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table.jsx';
 
 function flashMessage(value) {
     if (typeof value === 'string') {
@@ -36,6 +36,30 @@ function formatAmount(value) {
     return Number.isNaN(amount) ? '-' : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(amount);
 }
 
+const detailColumns = [
+    {
+        id: 'label',
+        accessorKey: 'label',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        width: '50%',
+        cell: ({ row }) => (
+            <div className="bg-muted/50 font-bold whitespace-normal text-foreground uppercase">
+                {row.original.label}
+            </div>
+        ),
+    },
+    {
+        id: 'value',
+        accessorKey: 'value',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => <div className="whitespace-pre-wrap">{row.original.value}</div>,
+    },
+];
+
 export function ProviderDetailContent({ provider, profileConfig = null, inDialog = false }) {
     const confirm = useConfirm();
 
@@ -60,21 +84,21 @@ export function ProviderDetailContent({ provider, profileConfig = null, inDialog
     }
 
     const rows = [
-        ['NAMA', displayValue(provider.name)],
-        ['API ID', displayValue(provider.api_id)],
-        ['API KEY', maskedCell(provider.api_key_filled)],
-        ['SECRET KEY', maskedCell(provider.secret_key_filled)],
-        ['MATA UANG', displayValue(provider.currency)],
-        ['KURS', displayValue(provider.kurs)],
-        ['TIPE KEUNTUNGAN', displayValue(provider.profit_type)],
-        ['KEUNTUNGAN', displayValue(provider.profit)],
-        ['SALDO', formatAmount(provider.balance)],
-        ['STATUS', provider.status === 1 ? 'Aktif' : 'Nonaktif'],
-        ['MANUAL', provider.is_manual ? 'Ya' : 'Tidak'],
-        ['AUTO UPDATE', provider.is_auto_update ? 'Ya' : 'Tidak'],
-        ['END POINT PROFIL', displayValue(profileConfig?.end_point)],
-        ['METHOD PROFIL', displayValue(profileConfig?.method)],
-        ['BALANCE KEY', displayValue(profileConfig?.balance_key)],
+        { label: 'NAMA', value: displayValue(provider.name) },
+        { label: 'API ID', value: displayValue(provider.api_id) },
+        { label: 'API KEY', value: maskedCell(provider.api_key_filled) },
+        { label: 'SECRET KEY', value: maskedCell(provider.secret_key_filled) },
+        { label: 'MATA UANG', value: displayValue(provider.currency) },
+        { label: 'KURS', value: displayValue(provider.kurs) },
+        { label: 'TIPE KEUNTUNGAN', value: displayValue(provider.profit_type) },
+        { label: 'KEUNTUNGAN', value: displayValue(provider.profit) },
+        { label: 'SALDO', value: formatAmount(provider.balance) },
+        { label: 'STATUS', value: provider.status === 1 ? 'Aktif' : 'Nonaktif' },
+        { label: 'MANUAL', value: provider.is_manual ? 'Ya' : 'Tidak' },
+        { label: 'AUTO UPDATE', value: provider.is_auto_update ? 'Ya' : 'Tidak' },
+        { label: 'END POINT PROFIL', value: displayValue(profileConfig?.end_point) },
+        { label: 'METHOD PROFIL', value: displayValue(profileConfig?.method) },
+        { label: 'BALANCE KEY', value: displayValue(profileConfig?.balance_key) },
     ];
 
     const card = (
@@ -94,18 +118,19 @@ export function ProviderDetailContent({ provider, profileConfig = null, inDialog
                 </div>
             </CardHeader>
             <CardContent>
-                <Table>
-                    <TableBody>
-                        {rows.map(([label, value]) => (
-                            <TableRow key={label}>
-                                <TableCell className="w-1/2 bg-muted/50 font-bold whitespace-normal text-foreground uppercase">
-                                    {label}
-                                </TableCell>
-                                <TableCell className="whitespace-pre-wrap">{value}</TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
+                <DataTable
+                    columns={detailColumns}
+                    data={rows}
+                    getRowId={(row, index) => String(row.id ?? index)}
+                    card={false}
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    showColumnVisibility={false}
+                    showToolbar={false}
+                    defaultPageSize={100}
+                    storageKey={null}
+                />
 
                 <Separator className="my-5" />
 

@@ -3,10 +3,13 @@ import { Copy, Filter, History, RotateCcw, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import {
     Dialog,
     DialogContent,
@@ -17,12 +20,10 @@ import {
 } from '../../../components/ui/dialog.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatInteger, formatRupiah } from '../../../lib/utils.js';
-import { cleanPageLabel, displayValue } from '../../guest/_shared.js';
+import { formatRupiah } from '../../../lib/utils.js';
+import { displayValue } from '../../guest/_shared.js';
 import { DepositDetailContent } from './detail.jsx';
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -95,42 +96,8 @@ async function copyWithToast(value) {
     }
 }
 
-function PaginationLinks({ links }) {
-    return (
-        <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination riwayat deposit">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Link
-                        key={`${index}-${link.label}`}
-                        href={link.url}
-                        aria-current={link.active ? 'page' : undefined}
-                        className={cn(
-                            buttonVariants({ variant: link.active ? 'default' : 'outline', size: 'sm' }),
-                            'min-w-8',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </Link>
-                ) : (
-                    <span
-                        key={`${index}-${link.label}`}
-                        aria-disabled="true"
-                        className={cn(
-                            buttonVariants({ variant: 'ghost', size: 'sm' }),
-                            'pointer-events-none min-w-8 opacity-50',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </span>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function DepositHistory({ deposits, filters }) {
     const rows = deposits?.data ?? [];
-    const links = deposits?.links ?? [];
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({
@@ -239,17 +206,17 @@ export default function DepositHistory({ deposits, filters }) {
         });
     };
 
-    const selectedSet = useMemo(() => new Set(selected), [selected]);
-    const allSelected = rows.length > 0 && rows.every((row) => selectedSet.has(row.id));
+    const rowSelection = useMemo(
+        () => Object.fromEntries(selected.map((id) => [String(id), true])),
+        [selected],
+    );
 
-    const toggleRow = (id) => {
-        setSelected((current) =>
-            current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-        );
-    };
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
 
-    const toggleAll = () => {
-        setSelected(allSelected ? [] : rows.map((row) => row.id));
+        setSelected(nextIds);
     };
 
     const copySelectedIds = async () => {
@@ -265,6 +232,130 @@ export default function DepositHistory({ deposits, filters }) {
     const copyRowId = async (id) => {
         await copyWithToast(id);
     };
+
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0}
+                    aria-label="Pilih semua deposit"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    aria-label={`Pilih deposit ${row.original.id}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => {
+                const deposit = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm whitespace-nowrap">{deposit.id}</span>
+                        <Button
+                            variant="secondary"
+                            size="icon"
+                            className="size-7"
+                            aria-label={`Salin ID deposit ${deposit.id}`}
+                            onClick={() => copyRowId(deposit.id)}
+                        >
+                            <Copy className="size-3.5" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'TANGGAL/WAKTU',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="TANGGAL/WAKTU" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{displayValue(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'deposit_method_name',
+            accessorKey: 'deposit_method_name',
+            headerName: 'METODE DEPOSIT',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="METODE DEPOSIT" />,
+            cell: ({ row }) => displayValue(row.original.deposit_method_name),
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'JUMLAH',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="JUMLAH" />,
+            cell: ({ row }) => formatRupiah(row.original.amount),
+        },
+        {
+            id: 'balance',
+            accessorKey: 'balance',
+            headerName: 'SALDO DIDAPAT',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="SALDO DIDAPAT" />,
+            cell: ({ row }) => formatRupiah(row.original.balance),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'STATUS',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="STATUS" />,
+            cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        },
+        {
+            id: 'actions',
+            headerName: 'AKSI',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div>AKSI</div>,
+            cell: ({ row }) => {
+                const deposit = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        {deposit.status === 'Pending' && (
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => openCancel(deposit)}
+                            >
+                                Batal
+                            </Button>
+                        )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openDetail(deposit.id)}
+                        >
+                            Detail
+                        </Button>
+                    </div>
+                );
+            },
+        },
+    ];
 
     return (
         <UserLayout>
@@ -301,111 +392,19 @@ export default function DepositHistory({ deposits, filters }) {
                         </Button>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <TableLoadingOverlay loading={loading}>
-                            <div className="overflow-x-auto">
-                                <Table className="min-w-[900px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                type="checkbox"
-                                                id="select-all"
-                                                aria-label="Pilih semua deposit"
-                                                className="size-4 accent-primary"
-                                                checked={allSelected}
-                                                onChange={toggleAll}
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead className="whitespace-nowrap">TANGGAL/WAKTU</TableHead>
-                                        <TableHead>METODE DEPOSIT</TableHead>
-                                        <TableHead>JUMLAH</TableHead>
-                                        <TableHead>SALDO DIDAPAT</TableHead>
-                                        <TableHead>STATUS</TableHead>
-                                        <TableHead>AKSI</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada riwayat deposit.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((deposit) => (
-                                            <TableRow key={deposit.id}>
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        className="size-4 accent-primary"
-                                                        value={deposit.id}
-                                                        aria-label={`Pilih deposit ${deposit.id}`}
-                                                        checked={selectedSet.has(deposit.id)}
-                                                        onChange={() => toggleRow(deposit.id)}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-mono text-sm whitespace-nowrap">
-                                                            {deposit.id}
-                                                        </span>
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="icon"
-                                                            className="size-7"
-                                                            aria-label={`Salin ID deposit ${deposit.id}`}
-                                                            onClick={() => copyRowId(deposit.id)}
-                                                        >
-                                                            <Copy className="size-3.5" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {displayValue(deposit.created_at)}
-                                                </TableCell>
-                                                <TableCell>{displayValue(deposit.deposit_method_name)}</TableCell>
-                                                <TableCell>{formatRupiah(deposit.amount)}</TableCell>
-                                                <TableCell>{formatRupiah(deposit.balance)}</TableCell>
-                                                <TableCell>
-                                                    <StatusBadge status={deposit.status} />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        {deposit.status === 'Pending' && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="destructive"
-                                                                size="sm"
-                                                                onClick={() => openCancel(deposit)}
-                                                            >
-                                                                Batal
-                                                            </Button>
-                                                        )}
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={() => openDetail(deposit.id)}
-                                                        >
-                                                            Detail
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            </div>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>{links.length > 0 && <PaginationLinks links={links} />}</div>
-                            <span className="text-sm text-muted-foreground">
-                                Total data: {formatInteger(deposits?.total ?? rows.length)}
-                            </span>
-                        </div>
+                        <DataTable
+                            columns={columns}
+                            tableData={deposits}
+                            isLoading={loading}
+                            emptyText="Belum ada riwayat deposit."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_user_deposit_history"
+                            rowSelection={rowSelection}
+                            onRowSelectionChange={handleRowSelectionChange}
+                        />
                     </CardContent>
                 </Card>
             </div>

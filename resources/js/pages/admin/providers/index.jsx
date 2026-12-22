@@ -3,6 +3,8 @@ import { Eye, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-
 import { useRef, useState } from 'react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -10,8 +12,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { ProviderFormDialog } from './form.jsx';
 import { ProviderDetailContent } from './show.jsx';
@@ -41,36 +41,6 @@ function formatAmount(value) {
     return Number.isNaN(amount) ? '-' : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(amount);
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Paginasi provider">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function ProvidersIndex({ providers, filters = {} }) {
     const confirm = useConfirm();
     const page = usePage();
@@ -90,8 +60,6 @@ export default function ProvidersIndex({ providers, filters = {} }) {
     const [detailData, setDetailData] = useState(null);
     const [detailId, setDetailId] = useState(null);
     const detailRequestRef = useRef(0);
-
-    const rows = providers?.data ?? [];
 
     function openCreateDialog() {
         setDialogTarget(null);
@@ -187,6 +155,123 @@ export default function ProvidersIndex({ providers, filters = {} }) {
         });
     }
 
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => row.original.id,
+            width: '70px',
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">{displayValue(row.original.name)}</span>
+            ),
+        },
+        {
+            id: 'currency',
+            accessorKey: 'currency',
+            headerName: 'Mata Uang',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Mata Uang" />,
+            cell: ({ row }) => displayValue(row.original.currency),
+        },
+        {
+            id: 'balance',
+            accessorKey: 'balance',
+            headerName: 'Saldo',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo" />,
+            cell: ({ row }) => formatAmount(row.original.balance),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => {
+                const provider = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <Switch
+                            checked={Number(provider.status) === 1}
+                            onCheckedChange={() => toggleStatus(provider)}
+                            aria-label={`Status ${provider.name}`}
+                        />
+                        <span
+                            className={`text-xs font-medium ${
+                                Number(provider.status) === 1 ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                        >
+                            {Number(provider.status) === 1 ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                    </div>
+                );
+            },
+            width: '170px',
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const provider = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => openDetail(provider.id)}
+                            title="Detail"
+                            aria-label="Detail"
+                        >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => openEditDialog(provider)}
+                            title="Edit"
+                            aria-label="Edit"
+                        >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => refreshProfile(provider)}
+                            title="Profil"
+                            aria-label="Ambil profil"
+                        >
+                            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(provider)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '190px',
+        },
+    ];
+
     return (
         <AdminLayout title="Provider API" breadcrumbs={[{ label: 'Provider API', href: '/admin/api-providers' }]}>
             <Head title="Provider API" />
@@ -260,105 +345,17 @@ export default function ProvidersIndex({ providers, filters = {} }) {
                         <CardTitle>Daftar Provider</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>ID</TableHead>
-                                    <TableHead>Nama</TableHead>
-                                    <TableHead>Mata Uang</TableHead>
-                                    <TableHead>Saldo</TableHead>
-                                    <TableHead>Status</TableHead>
-                                    <TableHead className="text-center">Aksi</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {rows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan="6" className="h-24 text-center text-muted-foreground">
-                                            Belum ada provider.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    rows.map((provider) => (
-                                        <TableRow key={provider.id}>
-                                            <TableCell>{provider.id}</TableCell>
-                                            <TableCell className="font-medium text-foreground">{displayValue(provider.name)}</TableCell>
-                                            <TableCell>{displayValue(provider.currency)}</TableCell>
-                                            <TableCell>{formatAmount(provider.balance)}</TableCell>
-                                            <TableCell>
-                                                <div className="flex items-center gap-2">
-                                                    <Switch
-                                                        checked={Number(provider.status) === 1}
-                                                        onCheckedChange={() => toggleStatus(provider)}
-                                                        aria-label={`Status ${provider.name}`}
-                                                    />
-                                                    <span
-                                                        className={`text-xs font-medium ${
-                                                            Number(provider.status) === 1 ? 'text-emerald-600' : 'text-red-600'
-                                                        }`}
-                                                    >
-                                                        {Number(provider.status) === 1 ? 'Aktif' : 'Nonaktif'}
-                                                    </span>
-                                                </div>
-                                            </TableCell>
-                                            <TableCell>
-                                                <div className="flex items-center justify-center gap-1.5">
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="icon"
-                                                        onClick={() => openDetail(provider.id)}
-                                                        title="Detail"
-                                                        aria-label="Detail"
-                                                    >
-                                                        <Eye className="h-4 w-4" aria-hidden="true" />
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="icon"
-                                                        onClick={() => openEditDialog(provider)}
-                                                        title="Edit"
-                                                        aria-label="Edit"
-                                                    >
-                                                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="icon"
-                                                        onClick={() => refreshProfile(provider)}
-                                                        title="Profil"
-                                                        aria-label="Ambil profil"
-                                                    >
-                                                        <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="destructive"
-                                                        size="icon"
-                                                        onClick={() => destroy(provider)}
-                                                        title="Hapus"
-                                                        aria-label="Hapus"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                            </Table>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                            <Pagination links={providers?.links} />
-                            {providers?.total !== undefined && (
-                                <span className="text-sm text-muted-foreground">Total data: {providers.total}</span>
-                            )}
-                        </div>
+                        <DataTable
+                            columns={columns}
+                            tableData={providers}
+                            isLoading={loading}
+                            emptyText="Belum ada provider."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_admin_providers_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

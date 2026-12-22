@@ -1,58 +1,70 @@
 import { Head, Link } from '@inertiajs/react';
 import { Filter, RotateCcw } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger } from '../../../lib/utils.js';
 
-function displayValue(value) {
-    if (value === null || value === undefined || value === '') {
-        return '-';
-    }
-
-    return value;
-}
-
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination referral">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function ReferralIndex({ referrals, filters = {} }) {
-    const rows = referrals?.data ?? [];
-    const links = referrals?.links ?? [];
-
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="whitespace-nowrap font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'referrer',
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => {
+                const referral = row.original;
+
+                return (
+                    <span className="whitespace-nowrap text-muted-foreground">
+                        {referral.referrer_username ??
+                            referral.refferal ??
+                            (referral.user_id ? `#${referral.user_id}` : '-')}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'referred',
+            headerName: 'Refferal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Refferal" />,
+            cell: ({ row }) => {
+                const referral = row.original;
+
+                return (
+                    <span className="whitespace-nowrap text-muted-foreground">
+                        {referral.referred_username ??
+                            referral.username ??
+                            (referral.user_refferal_id ? `#${referral.user_refferal_id}` : '-')}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal / Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal / Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">
+                    {formatDateTime(row.original.created_at)}
+                </span>
+            ),
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -108,60 +120,17 @@ export default function ReferralIndex({ referrals, filters = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Refferal</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[820px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Pengguna</TableHead>
-                                        <TableHead>Refferal</TableHead>
-                                        <TableHead>Tanggal / Waktu</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="4" className="h-24 text-center text-muted-foreground">
-                                                Belum ada referral.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((referral) => (
-                                            <TableRow key={referral.id} className="align-top">
-                                                <TableCell className="whitespace-nowrap font-medium">{referral.id}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {referral.referrer_username ??
-                                                        referral.refferal ??
-                                                        (referral.user_id ? `#${referral.user_id}` : '-')}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {referral.referred_username ??
-                                                        referral.username ??
-                                                        (referral.user_refferal_id ? `#${referral.user_refferal_id}` : '-')}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {formatDateTime(referral.created_at)}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {referrals?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatInteger(referrals.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Refferal"
+                    columns={columns}
+                    tableData={referrals}
+                    isLoading={loading}
+                    emptyText="Belum ada referral."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_referrals_index"
+                />
             </div>
         </AdminLayout>
     );

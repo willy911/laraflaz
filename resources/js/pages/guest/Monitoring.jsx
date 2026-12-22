@@ -1,8 +1,9 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Activity, AlertTriangle, Info, Loader2, Search, ShoppingCart } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { DataTable } from '../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import ServiceDetailDialog from '../../components/service/ServiceDetailDialog.jsx';
-import TableLoadingOverlay from '../../components/table-loading-overlay.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
 import { Button } from '../../components/ui/button.jsx';
@@ -24,14 +25,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '../../components/ui/select.jsx';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '../../components/ui/table.jsx';
 import useLiveFilterForm from '../../hooks/useLiveFilterForm.js';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
@@ -45,7 +38,6 @@ import {
     toSelectValue,
 } from './_shared.js';
 
-const HEAD_CELL = 'text-xs font-medium uppercase tracking-wide text-muted-foreground';
 const SEARCH_DEBOUNCE_MS = 200;
 
 /**
@@ -114,6 +106,103 @@ export default function Monitoring({
             category: '-',
         });
     };
+
+    const columns = [
+        {
+            id: 'service_name',
+            accessorKey: 'service_name',
+            headerName: 'Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Layanan" />,
+            cell: ({ row }) => {
+                const serviceName =
+                    row.original.service_name == null ? '' : String(row.original.service_name).trim();
+                const hasServiceName = serviceName !== '' && serviceName !== '-';
+
+                return (
+                    <div className="flex flex-wrap items-center gap-2 whitespace-normal">
+                        {isUser && (
+                            <Button
+                                asChild
+                                size="sm"
+                                variant="default"
+                                className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                aria-label={`Pesan layanan ${row.original.service_id}`}
+                            >
+                                <Link href={`/order?id=${row.original.service_id}`}>
+                                    <ShoppingCart />
+                                </Link>
+                            </Button>
+                        )}
+                        <Badge
+                            asChild
+                            variant="blue"
+                            className="cursor-pointer hover:brightness-110"
+                        >
+                            <button
+                                type="button"
+                                aria-label={`Lihat detail layanan ${row.original.service_id}`}
+                                onClick={() => openServiceDetail(row.original)}
+                            >
+                                {row.original.service_id ?? '-'}
+                            </button>
+                        </Badge>
+                        {hasServiceName ? (
+                            <button
+                                type="button"
+                                className="cursor-pointer text-left font-medium whitespace-normal text-primary hover:underline"
+                                aria-label={`Lihat detail layanan ${serviceName}`}
+                                onClick={() => openServiceDetail(row.original)}
+                            >
+                                {serviceName}
+                            </button>
+                        ) : (
+                            <span>{serviceName || '-'}</span>
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Waktu Mulai',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Waktu Mulai" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatTanggalIndonesia(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'duration_seconds',
+            accessorKey: 'duration_seconds',
+            headerName: 'Waktu Proses',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Waktu Proses" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatDurationCI(row.original.duration_seconds)}</span>
+            ),
+        },
+        {
+            id: 'updated_at',
+            accessorKey: 'updated_at',
+            headerName: 'Waktu Selesai',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Waktu Selesai" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatTanggalIndonesia(row.original.updated_at)}</span>
+            ),
+        },
+        {
+            id: 'quantity',
+            accessorKey: 'quantity',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => formatInteger(row.original.quantity),
+        },
+    ];
+
+    const monitoringPageSize = Math.max(
+        100,
+        rows.length,
+        ...rowsOptions.map((option) => Number(option) || 0),
+    );
 
     return (
         <Layout>
@@ -296,92 +385,22 @@ export default function Monitoring({
                             </div>
                         </form>
 
-                        <TableLoadingOverlay loading={loading}>
-                            {rows.length === 0 ? (
-                                <p className="py-8 text-center text-sm text-muted-foreground">
-                                    Belum ada pesanan sukses yang cocok.
-                                </p>
-                            ) : (
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead className={HEAD_CELL}>Layanan</TableHead>
-                                            <TableHead className={HEAD_CELL}>Waktu Mulai</TableHead>
-                                            <TableHead className={HEAD_CELL}>Waktu Proses</TableHead>
-                                            <TableHead className={HEAD_CELL}>Waktu Selesai</TableHead>
-                                            <TableHead className={HEAD_CELL}>Jumlah</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {rows.map((row, index) => {
-                                            const serviceName =
-                                                row.service_name == null
-                                                    ? ''
-                                                    : String(row.service_name).trim();
-                                            const hasServiceName =
-                                                serviceName !== '' && serviceName !== '-';
-
-                                            return (
-                                            <TableRow key={`${row.service_id}-${row.created_at}-${index}`}>
-                                                <TableCell className="whitespace-normal">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        {isUser && (
-                                                            <Button
-                                                                asChild
-                                                                size="sm"
-                                                                variant="default"
-                                                                className="bg-emerald-600 text-white hover:bg-emerald-700"
-                                                                aria-label={`Pesan layanan ${row.service_id}`}
-                                                            >
-                                                                <Link href={`/order?id=${row.service_id}`}>
-                                                                    <ShoppingCart />
-                                                                </Link>
-                                                            </Button>
-                                                        )}
-                                                        <Badge
-                                                            asChild
-                                                            variant="blue"
-                                                            className="cursor-pointer hover:brightness-110"
-                                                        >
-                                                            <button
-                                                                type="button"
-                                                                aria-label={`Lihat detail layanan ${row.service_id}`}
-                                                                onClick={() => openServiceDetail(row)}
-                                                            >
-                                                                {row.service_id ?? '-'}
-                                                            </button>
-                                                        </Badge>
-                                                        {hasServiceName ? (
-                                                            <button
-                                                                type="button"
-                                                                className="cursor-pointer text-left font-medium whitespace-normal text-primary hover:underline"
-                                                                aria-label={`Lihat detail layanan ${serviceName}`}
-                                                                onClick={() => openServiceDetail(row)}
-                                                            >
-                                                                {serviceName}
-                                                            </button>
-                                                        ) : (
-                                                            <span>{serviceName || '-'}</span>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatTanggalIndonesia(row.created_at)}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatDurationCI(row.duration_seconds)}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatTanggalIndonesia(row.updated_at)}
-                                                </TableCell>
-                                                <TableCell>{formatInteger(row.quantity)}</TableCell>
-                                            </TableRow>
-                                            );
-                                        })}
-                                    </TableBody>
-                                </Table>
-                            )}
-                        </TableLoadingOverlay>
+                        <DataTable
+                            title={null}
+                            columns={columns}
+                            data={rows}
+                            isLoading={loading}
+                            card={false}
+                            storageKey="table_guest_monitoring"
+                            emptyText="Belum ada pesanan sukses yang cocok."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            defaultPageSize={monitoringPageSize}
+                            getRowId={(row, index) =>
+                                `${row?.service_id}-${row?.created_at}-${index}`
+                            }
+                        />
                     </CardContent>
                 </Card>
             </div>

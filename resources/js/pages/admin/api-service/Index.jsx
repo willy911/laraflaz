@@ -2,14 +2,14 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -38,41 +38,9 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination API Layanan">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function ApiServiceIndex({ items, filters = {} }) {
     const page = usePage();
     const basePath = (page.url ?? '/admin/api-service').split('?')[0];
-    const rows = items?.data ?? [];
-    const links = items?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ action: basePath });
     const confirm = useConfirm();
 
@@ -90,6 +58,157 @@ export default function ApiServiceIndex({ items, filters = {} }) {
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'api_name',
+            accessorKey: 'api_name',
+            headerName: 'Nama API',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama API" />,
+            cell: ({ row }) => <span className="font-medium text-foreground">{displayValue(row.original.api_name)}</span>,
+        },
+        {
+            id: 'end_point',
+            accessorKey: 'end_point',
+            headerName: 'Endpoint',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Endpoint" />,
+            cell: ({ row }) => <span className="block max-w-xs truncate">{displayValue(row.original.end_point)}</span>,
+        },
+        {
+            id: 'method',
+            accessorKey: 'method',
+            headerName: 'Method',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Method" />,
+            cell: ({ row }) => (
+                <Badge variant="outline" className="font-mono uppercase">
+                    {displayValue(row.original.method)}
+                </Badge>
+            ),
+        },
+        {
+            id: 'data_service_key',
+            accessorKey: 'data_service_key',
+            headerName: 'Response Data Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Data Service" />,
+            cell: ({ row }) => displayValue(row.original.data_service_key),
+        },
+        {
+            id: 'service_id_key',
+            accessorKey: 'service_id_key',
+            headerName: 'Response ID Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response ID Service" />,
+            cell: ({ row }) => displayValue(row.original.service_id_key),
+        },
+        {
+            id: 'category_key',
+            accessorKey: 'category_key',
+            headerName: 'Response Category Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Category Service" />,
+            cell: ({ row }) => displayValue(row.original.category_key),
+        },
+        {
+            id: 'service_name_key',
+            accessorKey: 'service_name_key',
+            headerName: 'Response Nama Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Nama Service" />,
+            cell: ({ row }) => displayValue(row.original.service_name_key),
+        },
+        {
+            id: 'service_type_key',
+            accessorKey: 'service_type_key',
+            headerName: 'Response Type Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Type Service" />,
+            cell: ({ row }) => displayValue(row.original.service_type_key),
+        },
+        {
+            id: 'description_key',
+            accessorKey: 'description_key',
+            headerName: 'Response Description Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Description Service" />,
+            cell: ({ row }) => displayValue(row.original.description_key),
+        },
+        {
+            id: 'min_key',
+            accessorKey: 'min_key',
+            headerName: 'Response Min Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Min Service" />,
+            cell: ({ row }) => displayValue(row.original.min_key),
+        },
+        {
+            id: 'max_key',
+            accessorKey: 'max_key',
+            headerName: 'Response Max Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Max Service" />,
+            cell: ({ row }) => displayValue(row.original.max_key),
+        },
+        {
+            id: 'price_key',
+            accessorKey: 'price_key',
+            headerName: 'Response Price Service',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Price Service" />,
+            cell: ({ row }) => displayValue(row.original.price_key),
+        },
+        {
+            id: 'refill_key',
+            accessorKey: 'refill_key',
+            headerName: 'Response Refill',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Refill" />,
+            cell: ({ row }) => displayValue(row.original.refill_key),
+        },
+        {
+            id: 'cancel_key',
+            accessorKey: 'cancel_key',
+            headerName: 'Response Cancel',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Response Cancel" />,
+            cell: ({ row }) => displayValue(row.original.cancel_key),
+        },
+        {
+            id: 'params_count',
+            accessorKey: 'params_count',
+            headerName: 'Parameter',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Parameter" />,
+            cell: ({ row }) => <Badge variant="secondary">{formatNumber(row.original.params_count)}</Badge>,
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${item.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(item)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="API Layanan" breadcrumbs={[{ label: 'API Layanan', href: basePath }]}>
@@ -144,100 +263,17 @@ export default function ApiServiceIndex({ items, filters = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Mapping API Layanan</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>ID</TableHead>
-                                    <TableHead>Nama API</TableHead>
-                                    <TableHead>Endpoint</TableHead>
-                                    <TableHead>Method</TableHead>
-                                    <TableHead>Response Data Service</TableHead>
-                                    <TableHead>Response ID Service</TableHead>
-                                    <TableHead>Response Category Service</TableHead>
-                                    <TableHead>Response Nama Service</TableHead>
-                                    <TableHead>Response Type Service</TableHead>
-                                    <TableHead>Response Description Service</TableHead>
-                                    <TableHead>Response Min Service</TableHead>
-                                    <TableHead>Response Max Service</TableHead>
-                                    <TableHead>Response Price Service</TableHead>
-                                    <TableHead>Response Refill</TableHead>
-                                    <TableHead>Response Cancel</TableHead>
-                                    <TableHead>Parameter</TableHead>
-                                    <TableHead className="text-center">Aksi</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {rows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan="17" className="h-24 text-center text-muted-foreground">
-                                            Belum ada mapping API Layanan.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    rows.map((item) => (
-                                        <TableRow key={item.id}>
-                                            <TableCell>{displayValue(item.id)}</TableCell>
-                                            <TableCell className="font-medium text-foreground">{displayValue(item.api_name)}</TableCell>
-                                            <TableCell className="max-w-xs truncate">{displayValue(item.end_point)}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="outline" className="font-mono uppercase">
-                                                    {displayValue(item.method)}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell>{displayValue(item.data_service_key)}</TableCell>
-                                            <TableCell>{displayValue(item.service_id_key)}</TableCell>
-                                            <TableCell>{displayValue(item.category_key)}</TableCell>
-                                            <TableCell>{displayValue(item.service_name_key)}</TableCell>
-                                            <TableCell>{displayValue(item.service_type_key)}</TableCell>
-                                            <TableCell>{displayValue(item.description_key)}</TableCell>
-                                            <TableCell>{displayValue(item.min_key)}</TableCell>
-                                            <TableCell>{displayValue(item.max_key)}</TableCell>
-                                            <TableCell>{displayValue(item.price_key)}</TableCell>
-                                            <TableCell>{displayValue(item.refill_key)}</TableCell>
-                                            <TableCell>{displayValue(item.cancel_key)}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="secondary">{formatNumber(item.params_count)}</Badge>
-                                            </TableCell>
-                                            <TableCell>
-                                                <div className="flex items-center justify-center gap-1.5">
-                                                    <Button variant="outline" size="icon" asChild>
-                                                        <Link href={`${basePath}/${item.id}/edit`} title="Edit" aria-label="Edit">
-                                                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                        </Link>
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="destructive"
-                                                        size="icon"
-                                                        onClick={() => destroy(item)}
-                                                        title="Hapus"
-                                                        aria-label="Hapus"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                            </Table>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                            <Pagination links={links} />
-                            {items?.total !== undefined && (
-                                <span className="text-sm text-muted-foreground">Total data: {formatNumber(items.total)}</span>
-                            )}
-                        </div>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar Mapping API Layanan"
+                    columns={columns}
+                    tableData={items}
+                    isLoading={loading}
+                    emptyText="Belum ada mapping API Layanan."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_api_service_index"
+                />
             </div>
         </AdminLayout>
     );

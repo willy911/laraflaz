@@ -2,13 +2,13 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -31,36 +31,6 @@ function formatNumber(value) {
     return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(value ?? 0));
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Paginasi harga khusus">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveState preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function CustomPricesIndex({ customPrices, filters = {} }) {
     const page = usePage();
     const confirm = useConfirm();
@@ -68,8 +38,6 @@ export default function CustomPricesIndex({ customPrices, filters = {} }) {
     const errorMessage = flashMessage(firstError);
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
-
-    const rows = customPrices?.data ?? [];
 
     function destroy(item) {
         confirm({
@@ -82,6 +50,129 @@ export default function CustomPricesIndex({ customPrices, filters = {} }) {
             },
         });
     }
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => displayValue(row.original.username),
+        },
+        {
+            id: 'service_name',
+            accessorKey: 'service_name',
+            headerName: 'Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Layanan" />,
+            cell: ({ row }) => displayValue(row.original.service_name),
+        },
+        {
+            id: 'api_price',
+            accessorKey: 'api_price',
+            headerName: 'Harga API',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Harga API" className="w-full justify-end" />
+            ),
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <span className="block whitespace-nowrap text-right tabular-nums">
+                        {formatNumber(item.api_price ?? item.service_price)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'profit_provider',
+            accessorKey: 'profit_provider',
+            headerName: 'Profit Provider',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Profit Provider" className="w-full justify-end" />
+            ),
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <span className="block whitespace-nowrap text-right tabular-nums">
+                        {formatNumber(item.profit_provider ?? item.effective_profit ?? item.profit)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'discount',
+            accessorKey: 'discount_percent',
+            headerName: 'Diskon',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Diskon" className="w-full justify-end" />
+            ),
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <span className="block whitespace-nowrap text-right tabular-nums">
+                        {item.is_dynamic ? `${formatNumber(item.discount_percent)}%` : '-'}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'effective_price',
+            accessorKey: 'effective_price',
+            headerName: 'Harga Akhir',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Harga Akhir" className="w-full justify-end" />
+            ),
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <span className="block whitespace-nowrap text-right tabular-nums">
+                        {formatNumber(item.effective_price ?? item.price)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const item = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`/admin/custom-prices/${item.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(item)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -136,90 +227,17 @@ export default function CustomPricesIndex({ customPrices, filters = {} }) {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Harga Khusus</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[960px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Pengguna</TableHead>
-                                        <TableHead>Layanan</TableHead>
-                                        <TableHead className="text-right">Harga API</TableHead>
-                                        <TableHead className="text-right">Profit Provider</TableHead>
-                                        <TableHead className="text-right">Diskon</TableHead>
-                                        <TableHead className="text-right">Harga Akhir</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="8" className="h-24 text-center text-muted-foreground">
-                                                Belum ada harga khusus.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((item) => (
-                                            <TableRow key={item.id}>
-                                                <TableCell className="font-medium">{item.id}</TableCell>
-                                                <TableCell>{displayValue(item.username)}</TableCell>
-                                                <TableCell>{displayValue(item.service_name)}</TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {formatNumber(item.api_price ?? item.service_price)}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {formatNumber(
-                                                        item.profit_provider ?? item.effective_profit ?? item.profit,
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {item.is_dynamic ? `${formatNumber(item.discount_percent)}%` : '-'}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {formatNumber(item.effective_price ?? item.price)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`/admin/custom-prices/${item.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(item)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={customPrices?.links} />
-                                {customPrices?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {customPrices.total}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar Harga Khusus"
+                    columns={columns}
+                    tableData={customPrices}
+                    isLoading={loading}
+                    emptyText="Belum ada harga khusus."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_custom_prices_index"
+                />
             </div>
         </AdminLayout>
     );

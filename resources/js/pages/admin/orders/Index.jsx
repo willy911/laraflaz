@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Ban,
@@ -14,9 +14,12 @@ import {
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import {
     DropdownMenu,
@@ -27,8 +30,6 @@ import {
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { OrderDetailContent } from './Show.jsx';
@@ -55,12 +56,6 @@ function serviceLabel(order) {
         .map((value) => String(value).trim());
 
     return parts.length > 0 ? parts.join(' - ') : '-';
-}
-
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
 }
 
 // Mapping status_order (Lib.php CI) ke varian Button token tema.
@@ -182,30 +177,6 @@ function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
     );
 }
 
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination order">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 // Select native bergaya shadcn: form live-filter harus tetap mengirim seluruh
 // field filter, termasuk opsi kosong "Semua" yang tidak valid sebagai SelectItem Radix.
 const SELECT_CLASS =
@@ -222,7 +193,6 @@ export default function OrderIndex({
 }) {
     const confirm = useConfirm();
     const rows = orders?.data ?? [];
-    const links = orders?.links ?? [];
 
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
@@ -244,36 +214,20 @@ export default function OrderIndex({
     const [statusUpdatingId, setStatusUpdatingId] = useState(null);
 
     const [selectedIds, setSelectedIds] = useState([]);
-    const selectAllRef = useRef(null);
-
-    const rowIds = rows.map((order) => Number(order.id));
-    const selectedSet = new Set(selectedIds);
-    const allSelected = rowIds.length > 0 && rowIds.every((id) => selectedSet.has(id));
-    const someSelected = rowIds.some((id) => selectedSet.has(id));
 
     // Pilihan hanya berlaku untuk data halaman yang sedang tampil.
     useEffect(() => {
         setSelectedIds([]);
     }, [orders]);
 
-    useEffect(() => {
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = someSelected && !allSelected;
-        }
-    }, [someSelected, allSelected]);
+    const rowSelection = Object.fromEntries(selectedIds.map((id) => [String(id), true]));
 
-    const toggleRowSelection = (id, checked) => {
-        setSelectedIds((previous) => {
-            if (checked) {
-                return previous.includes(id) ? previous : [...previous, id];
-            }
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
 
-            return previous.filter((selected) => selected !== id);
-        });
-    };
-
-    const toggleSelectAll = (checked) => {
-        setSelectedIds(checked ? [...rowIds] : []);
+        setSelectedIds(nextIds);
     };
 
     const copyText = async (text, successMessage, emptyMessage) => {
@@ -291,6 +245,7 @@ export default function OrderIndex({
         }
     };
 
+    const selectedSet = new Set(selectedIds);
     const selectedRows = rows.filter((order) => selectedSet.has(Number(order.id)));
 
     const copySelectedIds = () => {
@@ -431,6 +386,240 @@ export default function OrderIndex({
         }
     };
 
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0}
+                    aria-label="Pilih semua order di halaman ini"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    aria-label={`Pilih order #${row.original.id}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium whitespace-nowrap">{row.original.id}</span>,
+            width: '70px',
+        },
+        {
+            id: 'api_order_id',
+            accessorKey: 'api_order_id',
+            headerName: 'POID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="POID" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{displayValue(row.original.api_order_id)}</span>
+            ),
+        },
+        {
+            id: 'api_name',
+            accessorKey: 'api_name',
+            headerName: 'API',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="API" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{displayValue(row.original.api_name)}</span>
+            ),
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">
+                    {formatDateTime(row.original.created_at)}
+                </span>
+            ),
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Pengguna',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengguna" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <span className="whitespace-nowrap text-muted-foreground">
+                        {order.username ?? (order.user_id ? `#${order.user_id}` : '-')}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'service',
+            accessorFn: (order) => serviceLabel(order),
+            headerName: 'Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Layanan" />,
+            cell: ({ row }) => {
+                const label = serviceLabel(row.original);
+
+                return (
+                    <div
+                        className="w-[250px] min-w-[220px] max-w-[280px] truncate text-muted-foreground"
+                        title={label}
+                    >
+                        {label}
+                    </div>
+                );
+            },
+            width: '250px',
+        },
+        {
+            id: 'target',
+            accessorKey: 'target',
+            headerName: 'Target',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Target" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <div className="flex w-[320px] min-w-[260px] items-center gap-1.5">
+                        <div
+                            className="h-9 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-3 py-2 text-sm leading-5 text-foreground shadow-xs"
+                            title={order.target ? String(order.target) : undefined}
+                        >
+                            {displayValue(order.target)}
+                        </div>
+                        {order.target && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className="size-9 shrink-0"
+                                onClick={() => copyTarget(order)}
+                                title="Salin target"
+                                aria-label={`Salin target order #${order.id}`}
+                            >
+                                <Copy className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        )}
+                    </div>
+                );
+            },
+            width: '320px',
+        },
+        {
+            id: 'quantity',
+            accessorKey: 'quantity',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{formatInteger(row.original.quantity)}</span>
+            ),
+        },
+        {
+            id: 'price',
+            accessorKey: 'price',
+            headerName: 'Harga',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Harga" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap text-muted-foreground">{formatRupiah(row.original.price)}</span>
+            ),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <div className="flex justify-center whitespace-nowrap">
+                        <StatusDropdown
+                            order={order}
+                            statuses={statuses}
+                            updating={statusUpdatingId === Number(order.id)}
+                            onSelect={handleStatusChange}
+                        />
+                    </div>
+                );
+            },
+            width: '150px',
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const order = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="info"
+                            size="icon"
+                            onClick={() => openDetail(order.id)}
+                            title="Detail"
+                            aria-label={`Detail order #${order.id}`}
+                        >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        {order.can_force_refill === true && (
+                            <Button
+                                type="button"
+                                variant="success"
+                                size="icon"
+                                onClick={() => handleForceRefill(order)}
+                                title="Force Refill"
+                                aria-label={`Force refill order #${order.id}`}
+                            >
+                                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        )}
+                        {order.can_force_cancel === true && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="icon"
+                                onClick={() => handleForceCancel(order)}
+                                title="Force Cancel"
+                                aria-label={`Force cancel order #${order.id}`}
+                            >
+                                <Ban className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        )}
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => handleDelete(order)}
+                            title="Hapus"
+                            aria-label={`Hapus order #${order.id}`}
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '180px',
+        },
+    ];
+
     return (
         <AdminLayout>
             <Head title="Order Admin" />
@@ -547,13 +736,22 @@ export default function OrderIndex({
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Pesanan</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {selectedIds.length > 0 && (
-                            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+                <DataTable
+                    title="Pesanan"
+                    columns={columns}
+                    tableData={orders}
+                    isLoading={loading}
+                    emptyText="Belum ada order."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    showFilterCard={false}
+                    storageKey="table_admin_orders_index"
+                    rowSelection={rowSelection}
+                    onRowSelectionChange={handleRowSelectionChange}
+                    additionalButton={
+                        selectedIds.length > 0 ? (
+                            <div className="flex w-full flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
                                 <span className="mr-1 text-sm font-medium text-foreground">
                                     {formatInteger(selectedIds.length)} order dipilih
                                 </span>
@@ -570,165 +768,9 @@ export default function OrderIndex({
                                     Ubah Massal
                                 </Button>
                             </div>
-                        )}
-
-                        <TableLoadingOverlay loading={loading}>
-                            <Table className="min-w-[1180px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                ref={selectAllRef}
-                                                type="checkbox"
-                                                className="size-4 rounded border-input accent-primary"
-                                                checked={allSelected}
-                                                onChange={(event) => toggleSelectAll(event.target.checked)}
-                                                aria-label="Pilih semua order di halaman ini"
-                                                disabled={rows.length === 0}
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>POID</TableHead>
-                                        <TableHead>API</TableHead>
-                                        <TableHead>Tanggal/Waktu</TableHead>
-                                        <TableHead>Pengguna</TableHead>
-                                        <TableHead>Layanan</TableHead>
-                                        <TableHead>Target</TableHead>
-                                        <TableHead>Jumlah</TableHead>
-                                        <TableHead>Harga</TableHead>
-                                        <TableHead className="text-center">Status</TableHead>
-                                        <TableHead>Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="12" className="h-24 text-center text-muted-foreground">
-                                                Belum ada order.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((order) => (
-                                            <TableRow key={order.id} className="align-middle">
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        className="size-4 rounded border-input accent-primary"
-                                                        checked={selectedSet.has(Number(order.id))}
-                                                        onChange={(event) =>
-                                                            toggleRowSelection(Number(order.id), event.target.checked)
-                                                        }
-                                                        aria-label={`Pilih order #${order.id}`}
-                                                    />
-                                                </TableCell>
-                                                <TableCell className="font-medium whitespace-nowrap">{order.id}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{displayValue(order.api_order_id)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{displayValue(order.api_name)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(order.created_at)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                    {order.username ?? (order.user_id ? `#${order.user_id}` : '-')}
-                                                </TableCell>
-                                                <TableCell className="w-[250px] min-w-[220px] max-w-[280px]">
-                                                    <div className="truncate text-muted-foreground" title={serviceLabel(order)}>
-                                                        {serviceLabel(order)}
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="w-[320px] min-w-[260px] align-middle">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <div
-                                                            className="h-9 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-3 py-2 text-sm leading-5 text-foreground shadow-xs"
-                                                            title={order.target ? String(order.target) : undefined}
-                                                        >
-                                                            {displayValue(order.target)}
-                                                        </div>
-                                                        {order.target && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                size="icon"
-                                                                className="size-9 shrink-0"
-                                                                onClick={() => copyTarget(order)}
-                                                                title="Salin target"
-                                                                aria-label={`Salin target order #${order.id}`}
-                                                            >
-                                                                <Copy className="h-4 w-4" aria-hidden="true" />
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatInteger(order.quantity)}</TableCell>
-                                                <TableCell className="whitespace-nowrap text-muted-foreground">{formatRupiah(order.price)}</TableCell>
-                                                <TableCell className="text-center whitespace-nowrap">
-                                                    <StatusDropdown
-                                                        order={order}
-                                                        statuses={statuses}
-                                                        updating={statusUpdatingId === Number(order.id)}
-                                                        onSelect={handleStatusChange}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <Button
-                                                            type="button"
-                                                            variant="info"
-                                                            size="icon"
-                                                            onClick={() => openDetail(order.id)}
-                                                            title="Detail"
-                                                            aria-label={`Detail order #${order.id}`}
-                                                        >
-                                                            <Eye className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                        {order.can_force_refill === true && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="success"
-                                                                size="icon"
-                                                                onClick={() => handleForceRefill(order)}
-                                                                title="Force Refill"
-                                                                aria-label={`Force refill order #${order.id}`}
-                                                            >
-                                                                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                                                            </Button>
-                                                        )}
-                                                        {order.can_force_cancel === true && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="secondary"
-                                                                size="icon"
-                                                                onClick={() => handleForceCancel(order)}
-                                                                title="Force Cancel"
-                                                                aria-label={`Force cancel order #${order.id}`}
-                                                            >
-                                                                <Ban className="h-4 w-4" aria-hidden="true" />
-                                                            </Button>
-                                                        )}
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => handleDelete(order)}
-                                                            title="Hapus"
-                                                            aria-label={`Hapus order #${order.id}`}
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {orders?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatInteger(orders.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                        ) : null
+                    }
+                />
             </div>
 
             <Dialog open={detailOpen} onOpenChange={handleDetailOpenChange}>

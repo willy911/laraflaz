@@ -1,14 +1,15 @@
 import { Head, useForm } from '@inertiajs/react';
 import { Info, KeyRound, Loader2, LogIn, RotateCcw, Send, Settings, Wallet } from 'lucide-react';
 
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Separator } from '../../../components/ui/separator.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { formatRupiah } from '../../../lib/utils.js';
+import { cn, formatRupiah } from '../../../lib/utils.js';
 
 /**
  * Pengaturan akun — pola UI wuzzuser `pages/user/account/settings.jsx`
@@ -87,6 +88,124 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
             onSuccess: () => passwordForm.reset(),
         });
     };
+
+    const balanceRowClass = (log) => (log.type === 'plus' ? 'bg-emerald-50' : 'bg-red-50');
+
+    const loginColumns = [
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatDate(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'ip_address',
+            accessorKey: 'ip_address',
+            headerName: 'Alamat IP',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Alamat IP" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{row.original.ip_address || '-'}</span>
+            ),
+        },
+        {
+            id: 'user_agent',
+            accessorKey: 'user_agent',
+            headerName: 'User Agent',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="User Agent" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[220px] truncate" title={row.original.user_agent ?? ''}>
+                    {row.original.user_agent || '-'}
+                </span>
+            ),
+        },
+    ];
+
+    const balanceColumns = [
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={cn('block -m-2 p-2 whitespace-nowrap', balanceRowClass(log))}>
+                        {formatDate(log.created_at)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={cn('block -m-2 p-2 font-bold', balanceRowClass(log))}>
+                        {String(log.type ?? '').toUpperCase() || '-'}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'category',
+            accessorKey: 'category',
+            headerName: 'Kategori',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Kategori" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={cn('block -m-2 p-2', balanceRowClass(log))}>
+                        {String(log.category ?? '').toUpperCase() || '-'}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'Jumlah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span className={cn('block -m-2 p-2 whitespace-nowrap', balanceRowClass(log))}>
+                        {log.type === 'plus' ? '+' : '-'} {formatRupiah(log.amount)}
+                    </span>
+                );
+            },
+        },
+        {
+            id: 'description',
+            accessorKey: 'description',
+            headerName: 'Deskripsi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Deskripsi" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                return (
+                    <span
+                        className={cn(
+                            'block -m-2 max-w-[220px] truncate p-2',
+                            balanceRowClass(log),
+                        )}
+                        title={log.description ?? ''}
+                    >
+                        {log.description || '-'}
+                    </span>
+                );
+            },
+        },
+    ];
 
     return (
         <UserLayout>
@@ -305,42 +424,18 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <div className="overflow-x-auto">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead scope="col" className="uppercase">
-                                                Tanggal/Waktu
-                                            </TableHead>
-                                            <TableHead scope="col" className="uppercase">
-                                                Alamat IP
-                                            </TableHead>
-                                            <TableHead scope="col" className="uppercase">
-                                                User Agent
-                                            </TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {loginRows.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={3} className="py-6 text-center text-sm text-muted-foreground">
-                                                    Belum ada riwayat login.
-                                                </TableCell>
-                                            </TableRow>
-                                        ) : (
-                                            loginRows.map((log) => (
-                                                <TableRow key={log.id}>
-                                                    <TableCell className="whitespace-nowrap">{formatDate(log.created_at)}</TableCell>
-                                                    <TableCell className="whitespace-nowrap">{log.ip_address || '-'}</TableCell>
-                                                    <TableCell className="max-w-[220px] truncate" title={log.user_agent ?? ''}>
-                                                        {log.user_agent || '-'}
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))
-                                        )}
-                                    </TableBody>
-                                </Table>
-                            </div>
+                            <DataTable
+                                columns={loginColumns}
+                                data={loginRows}
+                                emptyText="Belum ada riwayat login."
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showToolbar={false}
+                                card={false}
+                                storageKey="table_user_profile_login_logs"
+                            />
                         </CardContent>
                     </Card>
 
@@ -352,54 +447,18 @@ export default function ProfileIndex({ profile, loginLogs, balanceLogs }) {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <div className="overflow-x-auto">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead scope="col" className="uppercase">
-                                                Tanggal/Waktu
-                                            </TableHead>
-                                            <TableHead scope="col" className="uppercase">
-                                                Tipe
-                                            </TableHead>
-                                            <TableHead scope="col" className="uppercase">
-                                                Kategori
-                                            </TableHead>
-                                            <TableHead scope="col" className="uppercase">
-                                                Jumlah
-                                            </TableHead>
-                                            <TableHead scope="col" className="uppercase">
-                                                Deskripsi
-                                            </TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {balanceRows.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={5} className="py-6 text-center text-sm text-muted-foreground">
-                                                    Belum ada riwayat pemakaian saldo.
-                                                </TableCell>
-                                            </TableRow>
-                                        ) : (
-                                            balanceRows.map((log) => (
-                                                <TableRow key={log.id} className={log.type === 'plus' ? 'bg-emerald-50' : 'bg-red-50'}>
-                                                    <TableCell className="whitespace-nowrap">{formatDate(log.created_at)}</TableCell>
-                                                    <TableCell className="font-bold">
-                                                        {String(log.type ?? '').toUpperCase() || '-'}
-                                                    </TableCell>
-                                                    <TableCell>{String(log.category ?? '').toUpperCase() || '-'}</TableCell>
-                                                    <TableCell className="whitespace-nowrap">
-                                                        {log.type === 'plus' ? '+' : '-'} {formatRupiah(log.amount)}
-                                                    </TableCell>
-                                                    <TableCell className="max-w-[220px] truncate" title={log.description ?? ''}>
-                                                        {log.description || '-'}
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))
-                                        )}
-                                    </TableBody>
-                                </Table>
-                            </div>
+                            <DataTable
+                                columns={balanceColumns}
+                                data={balanceRows}
+                                emptyText="Belum ada riwayat pemakaian saldo."
+                                showSearch={false}
+                                showFilterToggle={false}
+                                showRowsPerPage={false}
+                                showColumnVisibility={false}
+                                showToolbar={false}
+                                card={false}
+                                storageKey="table_user_profile_balance_logs"
+                            />
                         </CardContent>
                     </Card>
                 </div>

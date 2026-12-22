@@ -1,13 +1,13 @@
 import { Head, Link } from '@inertiajs/react';
 import { Filter, RotateCcw, ShoppingCart, Trophy, Wallet } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatInteger, formatRupiah } from '../../../lib/utils.js';
 
@@ -19,7 +19,54 @@ function displayValue(value) {
     return value;
 }
 
-function LeaderboardCard({ title, rows, icon: Icon = Trophy, emptyText }) {
+function LeaderboardCard({ title, rows, icon: Icon = Trophy, emptyText, storageKey, isLoading }) {
+    const columns = [
+        {
+            id: 'rank',
+            accessorFn: (_row, index) => index + 1,
+            headerName: 'Peringkat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Peringkat" />,
+            cell: ({ row }) => {
+                const rank = row.index + 1;
+
+                return (
+                    <Badge variant={rank <= 3 ? 'default' : 'secondary'} className="gap-1">
+                        {rank === 1 && <Trophy className="h-3 w-3" aria-hidden="true" />}
+                        #{rank}
+                    </Badge>
+                );
+            },
+            width: '96px',
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">{displayValue(row.original.username)}</span>
+            ),
+        },
+        {
+            id: 'total',
+            accessorKey: 'total',
+            headerName: 'Total transaksi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Total transaksi" />,
+            cell: ({ row }) => (
+                <span className="block text-right whitespace-nowrap">{formatInteger(row.original.total)}</span>
+            ),
+        },
+        {
+            id: 'rupiah',
+            accessorKey: 'rupiah',
+            headerName: 'Rupiah',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Rupiah" />,
+            cell: ({ row }) => (
+                <span className="block text-right whitespace-nowrap">{formatRupiah(row.original.rupiah)}</span>
+            ),
+        },
+    ];
+
     return (
         <Card>
             <CardHeader>
@@ -29,49 +76,20 @@ function LeaderboardCard({ title, rows, icon: Icon = Trophy, emptyText }) {
                 </CardTitle>
             </CardHeader>
             <CardContent>
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead className="w-24">Peringkat</TableHead>
-                            <TableHead>Username</TableHead>
-                            <TableHead className="text-right">Total transaksi</TableHead>
-                            <TableHead className="text-right">Rupiah</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {rows.length === 0 ? (
-                            <TableRow>
-                                <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
-                                    {emptyText}
-                                </TableCell>
-                            </TableRow>
-                        ) : (
-                            rows.map((row, index) => {
-                                const rank = index + 1;
-
-                                return (
-                                    <TableRow key={`${row.username}-${index}`} className={rank === 1 ? 'bg-amber-50/60 dark:bg-amber-950/20' : undefined}>
-                                        <TableCell>
-                                            <Badge variant={rank <= 3 ? 'default' : 'secondary'} className="gap-1">
-                                                {rank === 1 && <Trophy className="h-3 w-3" aria-hidden="true" />}
-                                                #{rank}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="font-medium text-foreground">
-                                            {displayValue(row.username)}
-                                        </TableCell>
-                                        <TableCell className="text-right whitespace-nowrap">
-                                            {formatInteger(row.total)}
-                                        </TableCell>
-                                        <TableCell className="text-right whitespace-nowrap">
-                                            {formatRupiah(row.rupiah)}
-                                        </TableCell>
-                                    </TableRow>
-                                );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                <DataTable
+                    columns={columns}
+                    data={rows}
+                    isLoading={isLoading}
+                    emptyText={emptyText}
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    card={false}
+                    rowClassName={(row) =>
+                        row.index === 0 ? 'bg-amber-50/60 dark:bg-amber-950/20' : undefined
+                    }
+                    storageKey={storageKey}
+                />
             </CardContent>
         </Card>
     );
@@ -134,22 +152,24 @@ export default function AdminHallOfFameIndex({
                     </CardContent>
                 </Card>
 
-                <TableLoadingOverlay loading={loading}>
-                    <div className="grid gap-4 lg:grid-cols-2">
-                        <LeaderboardCard
-                            title="10 Pesanan Terbanyak"
-                            rows={order}
-                            icon={ShoppingCart}
-                            emptyText="Belum ada pesanan sukses pada periode ini."
-                        />
-                        <LeaderboardCard
-                            title="10 Deposit Terbanyak"
-                            rows={deposit}
-                            icon={Wallet}
-                            emptyText="Belum ada deposit sukses pada periode ini."
-                        />
-                    </div>
-                </TableLoadingOverlay>
+                <div className="grid gap-4 lg:grid-cols-2">
+                    <LeaderboardCard
+                        title="10 Pesanan Terbanyak"
+                        rows={order}
+                        icon={ShoppingCart}
+                        emptyText="Belum ada pesanan sukses pada periode ini."
+                        storageKey="table_hall_of_fame_orders"
+                        isLoading={loading}
+                    />
+                    <LeaderboardCard
+                        title="10 Deposit Terbanyak"
+                        rows={deposit}
+                        icon={Wallet}
+                        emptyText="Belum ada deposit sukses pada periode ini."
+                        storageKey="table_hall_of_fame_deposits"
+                        isLoading={loading}
+                    />
+                </div>
             </div>
         </AdminLayout>
     );

@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
     ArrowDownCircle,
@@ -12,10 +12,11 @@ import {
     RotateCcw,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { DataTable } from '../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import ServiceDetailDialog from '../../components/service/ServiceDetailDialog.jsx';
-import TableLoadingOverlay from '../../components/table-loading-overlay.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
-import { Button, buttonVariants } from '../../components/ui/button.jsx';
+import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import {
     Dialog,
@@ -33,21 +34,12 @@ import {
     SelectTrigger,
     SelectValue,
 } from '../../components/ui/select.jsx';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '../../components/ui/table.jsx';
 import useLiveFilterForm from '../../hooks/useLiveFilterForm.js';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import {
     ALL_SELECT_VALUE,
-    cleanPageLabel,
     formatTanggalIndonesia,
     fromSelectValue,
     toSelectValue,
@@ -64,8 +56,6 @@ const TYPE_BADGES = {
     'MIN CHANGE': { variant: 'blue', Icon: CircleDot },
     'MAX CHANGE': { variant: 'blue', Icon: CircleDot },
 };
-
-const HEAD_CELL = 'text-xs font-medium uppercase tracking-wide text-muted-foreground';
 
 function displayValue(value) {
     if (value === null || value === undefined || value === '') {
@@ -93,41 +83,6 @@ function TypeBadge({ log }) {
     );
 }
 
-function PaginationLinks({ links }) {
-    return (
-        <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination log layanan">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Link
-                        key={`${index}-${link.label}`}
-                        href={link.url}
-                        preserveState
-                        preserveScroll
-                        aria-current={link.active ? 'page' : undefined}
-                        className={cn(
-                            buttonVariants({ variant: link.active ? 'default' : 'outline', size: 'sm' }),
-                            'min-w-8',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </Link>
-                ) : (
-                    <span
-                        key={`${index}-${link.label}`}
-                        aria-disabled="true"
-                        className={cn(
-                            buttonVariants({ variant: 'ghost', size: 'sm' }),
-                            'pointer-events-none min-w-8 opacity-50',
-                        )}
-                    >
-                        {cleanPageLabel(link.label)}
-                    </span>
-                ),
-            )}
-        </nav>
-    );
-}
-
 /**
  * Log Layanan — presentasi Tailwind + shadcn (pola wuzzuser: header halaman,
  * Card filter/dialog, Card tabel, Badge status). Filter baris/tipe memakai
@@ -140,9 +95,6 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
     const isUser = Boolean(auth?.user);
     const Layout = isUser ? UserLayout : GuestLayout;
     const pathname = (page.url ?? '').split('?')[0] || '/page/service-log';
-
-    const rows = logs?.data ?? [];
-    const links = logs?.links ?? [];
 
     const [limit, setLimit] = useState(filters?.rows ? String(filters.rows) : '20');
     const [type, setType] = useState(filters?.type ?? '');
@@ -195,6 +147,75 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
 
         submitNow();
     };
+
+    const columns = [
+        {
+            id: 'service_id',
+            accessorKey: 'service_id',
+            headerName: 'ID Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Layanan" />,
+            cell: ({ row }) => {
+                const log = row.original;
+
+                if (log.service_available && log.service_id !== null && log.service_id !== '') {
+                    return (
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="w-full"
+                            onClick={() =>
+                                setSelectedService({
+                                    id: log.service_id,
+                                    name: log.name,
+                                })
+                            }
+                        >
+                            <Eye />
+                            {log.service_id}
+                        </Button>
+                    );
+                }
+
+                return (
+                    <Button variant="secondary" size="sm" className="w-full" disabled>
+                        <Eye />
+                        {displayValue(log.service_id)}
+                    </Button>
+                );
+            },
+            width: '140px',
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Service Name',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Service Name" />,
+            cell: ({ row }) => <span className="whitespace-normal">{displayValue(row.original.name)}</span>,
+        },
+        {
+            id: 'update_type',
+            accessorKey: 'update_type',
+            headerName: 'Update Type',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Update Type" />,
+            cell: ({ row }) => <TypeBadge log={row.original} />,
+        },
+        {
+            id: 'note',
+            accessorKey: 'note',
+            headerName: 'Note',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Note" />,
+            cell: ({ row }) => <span className="whitespace-normal">{displayValue(row.original.note)}</span>,
+        },
+        {
+            id: 'updated_at',
+            accessorKey: 'updated_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatTanggalIndonesia(row.original.updated_at)}</span>
+            ),
+        },
+    ];
 
     return (
         <Layout>
@@ -298,83 +319,20 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
                             Service Update Log
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <TableLoadingOverlay loading={loading}>
-                            {rows.length === 0 ? (
-                                <p className="py-8 text-center text-sm text-muted-foreground">
-                                    Belum ada log layanan yang cocok.
-                                </p>
-                            ) : (
-                                <>
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead className={HEAD_CELL}>ID Layanan</TableHead>
-                                            <TableHead className={HEAD_CELL}>Service Name</TableHead>
-                                            <TableHead className={HEAD_CELL}>Update Type</TableHead>
-                                            <TableHead className={HEAD_CELL}>Note</TableHead>
-                                            <TableHead className={HEAD_CELL}>Tanggal/Waktu</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {rows.map((row) => (
-                                            <TableRow key={row.id}>
-                                                <TableCell>
-                                                    {row.service_available &&
-                                                    row.service_id !== null &&
-                                                    row.service_id !== '' ? (
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            className="w-full"
-                                                            onClick={() =>
-                                                                setSelectedService({
-                                                                    id: row.service_id,
-                                                                    name: row.name,
-                                                                })
-                                                            }
-                                                        >
-                                                            <Eye />
-                                                            {row.service_id}
-                                                        </Button>
-                                                    ) : (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            className="w-full"
-                                                            disabled
-                                                        >
-                                                            <Eye />
-                                                            {displayValue(row.service_id)}
-                                                        </Button>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="whitespace-normal">
-                                                    {displayValue(row.name)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <TypeBadge log={row} />
-                                                </TableCell>
-                                                <TableCell className="whitespace-normal">
-                                                    {displayValue(row.note)}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatTanggalIndonesia(row.updated_at)}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                    {links.length > 0 && <PaginationLinks links={links} />}
-                                    {typeof logs?.total === 'number' && (
-                                        <p className="text-sm text-muted-foreground">Total data: {logs.total}</p>
-                                    )}
-                                </div>
-                            </>
-                        )}
-                        </TableLoadingOverlay>
+                    <CardContent>
+                        <DataTable
+                            title={null}
+                            columns={columns}
+                            tableData={logs}
+                            isLoading={loading}
+                            card={false}
+                            storageKey="table_guest_service_log"
+                            emptyText="Belum ada log layanan yang cocok."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            getRowId={(row, index) => String(row?.id ?? index)}
+                        />
                     </CardContent>
                 </Card>
             </div>

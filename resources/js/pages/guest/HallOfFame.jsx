@@ -9,24 +9,69 @@ import {
     Trophy,
     Wallet,
 } from 'lucide-react';
+import { DataTable } from '../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '../../components/ui/table.jsx';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import { formatInteger, formatRupiah } from './_shared.js';
 
 function Board({ title, rows, renderValue, emptyText, icon: Icon = Award }) {
+    const storageKey = `table_hall_of_fame_${title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')}`;
+
+    const columns = [
+        {
+            id: 'rank',
+            headerName: '#',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <span className="text-[13px]">#</span>,
+            cell: ({ row }) => {
+                const no = row.index + 1;
+
+                return (
+                    <Badge variant={no <= 3 ? 'default' : 'secondary'} className="min-w-9 gap-1">
+                        {no === 1 && <Trophy className="size-3" aria-hidden="true" />}
+                        #{no}
+                    </Badge>
+                );
+            },
+            width: '64px',
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[220px] truncate font-medium">{row.original.name || '-'}</span>
+            ),
+        },
+        {
+            id: 'value',
+            accessorFn: (row) => {
+                const amount = Number(row?.rupiah ?? row?.total ?? 0);
+
+                return Number.isFinite(amount) ? amount : 0;
+            },
+            headerName: 'Nilai',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nilai" />,
+            cell: ({ row }) => (
+                <span className="block text-right whitespace-nowrap text-muted-foreground">
+                    {renderValue(row.original)}
+                </span>
+            ),
+            width: '180px',
+        },
+    ];
+
     return (
         <Card className="shadow-sm">
             <CardHeader>
@@ -39,42 +84,18 @@ function Board({ title, rows, renderValue, emptyText, icon: Icon = Award }) {
                 {rows.length === 0 ? (
                     <p className="py-4 text-sm text-muted-foreground">{emptyText}</p>
                 ) : (
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead className="w-16">#</TableHead>
-                                <TableHead>Nama</TableHead>
-                                <TableHead className="text-right">Nilai</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {rows.map((row, index) => {
-                                const no = index + 1;
-
-                                return (
-                                    <TableRow key={`${row.name}-${index}`}>
-                                        <TableCell>
-                                            <Badge
-                                                variant={no <= 3 ? 'default' : 'secondary'}
-                                                className="min-w-9 gap-1"
-                                            >
-                                                {no === 1 && (
-                                                    <Trophy className="size-3" aria-hidden="true" />
-                                                )}
-                                                #{no}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="max-w-[220px] truncate font-medium">
-                                            {row.name || '-'}
-                                        </TableCell>
-                                        <TableCell className="text-right whitespace-nowrap text-muted-foreground">
-                                            {renderValue(row)}
-                                        </TableCell>
-                                    </TableRow>
-                                );
-                            })}
-                        </TableBody>
-                    </Table>
+                    <DataTable
+                        title={null}
+                        columns={columns}
+                        data={rows}
+                        card={false}
+                        storageKey={storageKey}
+                        emptyText={emptyText}
+                        showSearch={false}
+                        showFilterToggle={false}
+                        showRowsPerPage={false}
+                        getRowId={(row, index) => `${row?.name ?? 'row'}-${index}`}
+                    />
                 )}
             </CardContent>
         </Card>

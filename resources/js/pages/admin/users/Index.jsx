@@ -3,6 +3,8 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { Eye, KeyRound, MessageCircle, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
@@ -11,8 +13,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Switch } from '../../../components/ui/switch.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { UserDetailContent } from './Show.jsx';
 
@@ -52,45 +52,13 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination pengguna">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
 
 export default function UsersIndex({ users, filters = {}, queries = {} }) {
     const page = usePage();
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/user').split('?')[0];
-    const rows = users?.data ?? [];
-    const links = users?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
@@ -203,6 +171,189 @@ export default function UsersIndex({ users, filters = {}, queries = {} }) {
         });
     };
 
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+            width: '70px',
+        },
+        {
+            id: 'username',
+            accessorKey: 'username',
+            headerName: 'Username',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Username" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">{displayValue(row.original.username)}</span>
+            ),
+        },
+        {
+            id: 'email',
+            accessorKey: 'email',
+            headerName: 'Email',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Email" />,
+            cell: ({ row }) => displayValue(row.original.email),
+        },
+        {
+            id: 'full_name',
+            accessorKey: 'full_name',
+            headerName: 'Nama Lengkap',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama Lengkap" />,
+            cell: ({ row }) => displayValue(row.original.full_name),
+        },
+        {
+            id: 'balance',
+            accessorKey: 'balance',
+            headerName: 'Saldo',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo" />,
+            cell: ({ row }) => formatRupiah(row.original.balance),
+        },
+        {
+            id: 'level',
+            accessorKey: 'level',
+            headerName: 'Hak Akses',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Hak Akses" />,
+            cell: ({ row }) => <Badge variant="outline">{displayValue(row.original.level)}</Badge>,
+        },
+        {
+            id: 'whatsapp_number',
+            accessorKey: 'whatsapp_number',
+            headerName: 'WhatsApp',
+            header: ({ column }) => (
+                <div className="flex justify-center">
+                    <DataTableColumnHeader column={column} title="WhatsApp" />
+                </div>
+            ),
+            cell: ({ row }) => {
+                const user = row.original;
+
+                return (
+                    <div className="text-center">
+                        {user.whatsapp_number ? (
+                            <Button variant="outline" size="icon" asChild>
+                                <a
+                                    href={`https://wa.me/${user.whatsapp_number}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title={user.whatsapp_number}
+                                    aria-label={`Chat WhatsApp ${user.whatsapp_number}`}
+                                >
+                                    <MessageCircle className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                                </a>
+                            </Button>
+                        ) : (
+                            <span className="text-muted-foreground">NULL</span>
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => {
+                const user = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <Switch
+                            checked={Number(user.status) === 1}
+                            onCheckedChange={() => toggleStatus(user)}
+                            aria-label={`Status ${user.username}`}
+                        />
+                        <span
+                            className={`text-xs font-medium ${
+                                Number(user.status) === 1 ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                        >
+                            {Number(user.status) === 1 ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'is_verif',
+            accessorKey: 'is_verif',
+            headerName: 'Verifikasi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Verifikasi" />,
+            cell: ({ row }) => {
+                const user = row.original;
+
+                return (
+                    <div className="flex items-center gap-2">
+                        <Switch
+                            checked={Number(user.is_verif) === 1}
+                            onCheckedChange={() => toggleVerif(user)}
+                            aria-label={`Verifikasi ${user.username}`}
+                        />
+                        <span
+                            className={`text-xs font-medium ${
+                                Number(user.is_verif) === 1 ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                        >
+                            {Number(user.is_verif) === 1 ? 'Terverifikasi' : 'Belum'}
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const user = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => openDetail(user.id)}
+                            title="Detail"
+                            aria-label="Detail"
+                        >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button variant="outline" size="icon" asChild>
+                            <Link href={`${basePath}/${user.id}/edit`} title="Edit" aria-label="Edit">
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            onClick={() => generateApiKey(user)}
+                            title="Generate API Key"
+                            aria-label="Generate API Key"
+                        >
+                            <KeyRound className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(user)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+        },
+    ];
+
     return (
         <AdminLayout title="Pengguna" breadcrumbs={[{ label: 'Pengguna', href: basePath }]}>
             <div className="space-y-6">
@@ -291,141 +442,17 @@ export default function UsersIndex({ users, filters = {}, queries = {} }) {
                         <CardTitle>Daftar Pengguna</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Username</TableHead>
-                                        <TableHead>Email</TableHead>
-                                        <TableHead>Nama Lengkap</TableHead>
-                                        <TableHead>Saldo</TableHead>
-                                        <TableHead>Hak Akses</TableHead>
-                                        <TableHead className="text-center">WhatsApp</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead>Verifikasi</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="10" className="h-24 text-center text-muted-foreground">
-                                                Belum ada pengguna.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((user) => (
-                                            <TableRow key={user.id}>
-                                                <TableCell>{displayValue(user.id)}</TableCell>
-                                                <TableCell className="font-medium text-foreground">{displayValue(user.username)}</TableCell>
-                                                <TableCell>{displayValue(user.email)}</TableCell>
-                                                <TableCell>{displayValue(user.full_name)}</TableCell>
-                                                <TableCell>{formatRupiah(user.balance)}</TableCell>
-                                                <TableCell>
-                                                    <Badge variant="outline">{displayValue(user.level)}</Badge>
-                                                </TableCell>
-                                                <TableCell className="text-center">
-                                                    {user.whatsapp_number ? (
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <a
-                                                                href={`https://wa.me/${user.whatsapp_number}`}
-                                                                target="_blank"
-                                                                rel="noreferrer"
-                                                                title={user.whatsapp_number}
-                                                                aria-label={`Chat WhatsApp ${user.whatsapp_number}`}
-                                                            >
-                                                                <MessageCircle className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                                                            </a>
-                                                        </Button>
-                                                    ) : (
-                                                        <span className="text-muted-foreground">NULL</span>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        <Switch
-                                                            checked={Number(user.status) === 1}
-                                                            onCheckedChange={() => toggleStatus(user)}
-                                                            aria-label={`Status ${user.username}`}
-                                                        />
-                                                        <span
-                                                            className={`text-xs font-medium ${
-                                                                Number(user.status) === 1 ? 'text-emerald-600' : 'text-red-600'
-                                                            }`}
-                                                        >
-                                                            {Number(user.status) === 1 ? 'Aktif' : 'Nonaktif'}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-2">
-                                                        <Switch
-                                                            checked={Number(user.is_verif) === 1}
-                                                            onCheckedChange={() => toggleVerif(user)}
-                                                            aria-label={`Verifikasi ${user.username}`}
-                                                        />
-                                                        <span
-                                                            className={`text-xs font-medium ${
-                                                                Number(user.is_verif) === 1 ? 'text-emerald-600' : 'text-red-600'
-                                                            }`}
-                                                        >
-                                                            {Number(user.is_verif) === 1 ? 'Terverifikasi' : 'Belum'}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="icon"
-                                                            onClick={() => openDetail(user.id)}
-                                                            title="Detail"
-                                                            aria-label="Detail"
-                                                        >
-                                                            <Eye className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link href={`${basePath}/${user.id}/edit`} title="Edit" aria-label="Edit">
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="icon"
-                                                            onClick={() => generateApiKey(user)}
-                                                            title="Generate API Key"
-                                                            aria-label="Generate API Key"
-                                                        >
-                                                            <KeyRound className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(user)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {users?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">Total data: {formatNumber(users.total)}</span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
+                        <DataTable
+                            columns={columns}
+                            tableData={users}
+                            isLoading={loading}
+                            emptyText="Belum ada pengguna."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            card={false}
+                            storageKey="table_admin_users_index"
+                        />
                     </CardContent>
                 </Card>
             </div>

@@ -1,13 +1,13 @@
 import { Head, Link } from '@inertiajs/react';
 import { Filter, RotateCcw } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 const SELECT_CLASS =
@@ -35,40 +35,83 @@ function StatusBadge({ status }) {
     return <Badge variant="secondary">{displayValue(status)}</Badge>;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links || links.length === 0) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination mutasi bank">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function BankMutationIndex({ logs, filters = {}, types = [], statuses = [] }) {
-    const rows = logs?.data ?? [];
-    const links = logs?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ action: '/admin/bank-mutation' });
+
+    const columns = [
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
+        },
+        {
+            id: 'type',
+            accessorKey: 'type',
+            headerName: 'Tipe',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tipe" />,
+            cell: ({ row }) => displayValue(row.original.type),
+        },
+        {
+            id: 'name',
+            accessorKey: 'name',
+            headerName: 'Nama',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nama" />,
+            cell: ({ row }) => displayValue(row.original.name),
+        },
+        {
+            id: 'transaction_id',
+            accessorKey: 'transaction_id',
+            headerName: 'ID Transaksi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Transaksi" />,
+            cell: ({ row }) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                    {displayValue(row.original.transaction_id)}
+                </span>
+            ),
+        },
+        {
+            id: 'description',
+            accessorKey: 'description',
+            headerName: 'Deskripsi',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Deskripsi" />,
+            cell: ({ row }) => (
+                <span className="block max-w-[320px] whitespace-normal text-muted-foreground">
+                    {displayValue(row.original.description)}
+                </span>
+            ),
+        },
+        {
+            id: 'amount',
+            accessorKey: 'amount',
+            headerName: 'Jumlah',
+            header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Jumlah" className="w-full justify-end" />
+            ),
+            cell: ({ row }) => (
+                <span className="block whitespace-nowrap text-right tabular-nums">
+                    {formatRupiah(row.original.amount)}
+                </span>
+            ),
+        },
+        {
+            id: 'status',
+            accessorKey: 'status',
+            headerName: 'Status',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal" />,
+            cell: ({ row }) => (
+                <span className="text-muted-foreground">{displayValue(row.original.created_at)}</span>
+            ),
+        },
+    ];
 
     return (
         <AdminLayout>
@@ -155,66 +198,17 @@ export default function BankMutationIndex({ logs, filters = {}, types = [], stat
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Daftar Mutasi Bank</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                        <Table className="min-w-[980px]">
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>ID</TableHead>
-                                    <TableHead>Tipe</TableHead>
-                                    <TableHead>Nama</TableHead>
-                                    <TableHead>ID Transaksi</TableHead>
-                                    <TableHead>Deskripsi</TableHead>
-                                    <TableHead className="text-right">Jumlah</TableHead>
-                                    <TableHead>Status</TableHead>
-                                    <TableHead>Tanggal</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {rows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan="8" className="h-24 text-center text-muted-foreground">
-                                            Belum ada mutasi bank.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    rows.map((log) => (
-                                        <TableRow key={log.id}>
-                                            <TableCell className="font-medium">{log.id}</TableCell>
-                                            <TableCell>{displayValue(log.type)}</TableCell>
-                                            <TableCell>{displayValue(log.name)}</TableCell>
-                                            <TableCell className="font-mono text-xs text-muted-foreground">
-                                                {displayValue(log.transaction_id)}
-                                            </TableCell>
-                                            <TableCell className="max-w-[320px] whitespace-normal text-muted-foreground">
-                                                {displayValue(log.description)}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {formatRupiah(log.amount)}
-                                            </TableCell>
-                                            <TableCell>
-                                                <StatusBadge status={log.status} />
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground">{displayValue(log.created_at)}</TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                        </TableLoadingOverlay>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                            <Pagination links={links} />
-                            {logs?.total !== undefined && (
-                                <span className="text-sm text-muted-foreground">Total data: {logs.total}</span>
-                            )}
-                        </div>
-                    </CardContent>
-                </Card>
+                <DataTable
+                    title="Daftar Mutasi Bank"
+                    columns={columns}
+                    tableData={logs}
+                    isLoading={loading}
+                    emptyText="Belum ada mutasi bank."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_bank_mutations_index"
+                />
             </div>
         </AdminLayout>
     );

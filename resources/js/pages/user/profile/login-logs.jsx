@@ -1,15 +1,15 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight, Filter, LogIn, RotateCcw } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import { Filter, LogIn, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, buttonVariants } from '../../../components/ui/button.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
+import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
-import { cn, formatInteger } from '../../../lib/utils.js';
 
 /**
  * Log Login — riwayat login akun di halaman terpisah dari Pengaturan Akun.
@@ -62,14 +62,7 @@ function cleanParams(values) {
 }
 
 export default function LoginLogs({ logs, filters, rowsOptions }) {
-    const items = Array.isArray(logs) ? logs : (logs?.data ?? []);
-    const links = Array.isArray(logs) ? [] : (logs?.links ?? []);
-    const hasPagination = links.length > 2;
-    const prevLink = links.find((link) => link.label?.includes('Previous') || link.label?.includes('Sebelumnya'));
-    const nextLink = links.find((link) => link.label?.includes('Next') || link.label?.includes('Berikutnya'));
-    const totalData = Array.isArray(logs) ? items.length : (logs?.total ?? items.length);
-    const fromData = Array.isArray(logs) ? (items.length > 0 ? 1 : 0) : (logs?.from ?? (items.length > 0 ? 1 : 0));
-    const toData = Array.isArray(logs) ? items.length : (logs?.to ?? items.length);
+    const isArrayData = Array.isArray(logs);
 
     const rowOptions = Array.isArray(rowsOptions) && rowsOptions.length > 0 ? rowsOptions : DEFAULT_ROWS_OPTIONS;
 
@@ -103,6 +96,39 @@ export default function LoginLogs({ logs, filters, rowsOptions }) {
         setSearch('');
         visit({});
     };
+
+    const columns = [
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Tanggal/Waktu',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Tanggal/Waktu" />,
+            cell: ({ row }) => (
+                <span className="whitespace-nowrap">{formatDate(row.original.created_at)}</span>
+            ),
+        },
+        {
+            id: 'ip_address',
+            accessorKey: 'ip_address',
+            headerName: 'Alamat IP',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Alamat IP" />,
+            cell: ({ row }) => <span className="whitespace-nowrap">{row.original.ip_address || '-'}</span>,
+        },
+        {
+            id: 'user_agent',
+            accessorKey: 'user_agent',
+            headerName: 'User Agent',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="User Agent" />,
+            cell: ({ row }) => (
+                <span
+                    className="block max-w-[360px] truncate"
+                    title={row.original.user_agent ?? ''}
+                >
+                    {row.original.user_agent || '-'}
+                </span>
+            ),
+        },
+    ];
 
     return (
         <UserLayout>
@@ -197,93 +223,17 @@ export default function LoginLogs({ logs, filters, rowsOptions }) {
                             Riwayat Login
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="overflow-x-auto">
-                            <Table className="min-w-[720px]">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead scope="col">Tanggal/Waktu</TableHead>
-                                        <TableHead scope="col">Alamat IP</TableHead>
-                                        <TableHead scope="col">User Agent</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {items.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={3} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada riwayat login.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        items.map((log) => (
-                                            <TableRow key={log.id}>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatDate(log.created_at)}
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {log.ip_address || '-'}
-                                                </TableCell>
-                                                <TableCell className="max-w-[360px] truncate" title={log.user_agent ?? ''}>
-                                                    {log.user_agent || '-'}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                {hasPagination && (
-                                    <div className="flex items-center gap-2">
-                                        {prevLink?.url ? (
-                                            <Link
-                                                href={prevLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                aria-disabled="true"
-                                                className={cn(
-                                                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                                                    'pointer-events-none opacity-50',
-                                                )}
-                                            >
-                                                <ChevronLeft className="size-4" aria-hidden="true" />
-                                                Sebelumnya
-                                            </span>
-                                        )}
-                                        {nextLink?.url ? (
-                                            <Link
-                                                href={nextLink.url}
-                                                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                aria-disabled="true"
-                                                className={cn(
-                                                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                                                    'pointer-events-none opacity-50',
-                                                )}
-                                            >
-                                                Berikutnya
-                                                <ChevronRight className="size-4" aria-hidden="true" />
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                            <span className="text-sm text-muted-foreground">
-                                Menampilkan {formatInteger(fromData)} sampai {formatInteger(toData)} dari {formatInteger(totalData)} data.
-                            </span>
-                        </div>
+                    <CardContent>
+                        <DataTable
+                            columns={columns}
+                            {...(isArrayData ? { data: logs } : { tableData: logs })}
+                            card={false}
+                            emptyText="Belum ada riwayat login."
+                            showSearch={false}
+                            showFilterToggle={false}
+                            showRowsPerPage={false}
+                            storageKey="table_user_login_logs"
+                        />
                     </CardContent>
                 </Card>
             </div>

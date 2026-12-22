@@ -1,16 +1,17 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
+import { DataTable } from '../../../components/datatable/data-table.jsx';
+import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table.jsx';
-import TableLoadingOverlay from '../../../components/table-loading-overlay.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 
 function flashMessage(value) {
@@ -29,63 +30,23 @@ function displayValue(value) {
     return value;
 }
 
-function paginationLabel(label) {
-    return String(label ?? '')
-        .replace(/&laquo;/g, '«')
-        .replace(/&raquo;/g, '»');
-}
-
-function Pagination({ links }) {
-    if (!links?.length) {
-        return null;
-    }
-
-    return (
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Pagination layanan rekomendasi">
-            {links.map((link, index) =>
-                link.url ? (
-                    <Button key={`${index}-${link.label}`} asChild variant={link.active ? 'default' : 'outline'} size="sm">
-                        <Link href={link.url} aria-current={link.active ? 'page' : undefined} preserveScroll>
-                            {paginationLabel(link.label)}
-                        </Link>
-                    </Button>
-                ) : (
-                    <Button key={`${index}-${link.label}`} type="button" variant="outline" size="sm" disabled>
-                        {paginationLabel(link.label)}
-                    </Button>
-                ),
-            )}
-        </nav>
-    );
-}
-
 export default function ServiceRecommendedIndex({ recommendations, filters = {} }) {
     const page = usePage();
     const confirm = useConfirm();
     const basePath = (page.url ?? '/admin/service-recommended').split('?')[0];
     const rows = recommendations?.data ?? [];
-    const links = recommendations?.links ?? [];
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
 
     const [selectedIds, setSelectedIds] = useState([]);
     const [processing, setProcessing] = useState(false);
-    const selectAllRef = useRef(null);
 
     const rowsKey = rows.map((row) => row.id).join(',');
     const currentUrl = page.url ?? basePath;
-    const allSelected = rows.length > 0 && rows.every((entry) => selectedIds.includes(entry.id));
-    const someSelected = selectedIds.length > 0 && !allSelected;
 
     useEffect(() => {
         setSelectedIds((previous) => (previous.length === 0 ? previous : []));
         setProcessing(false);
     }, [rowsKey, currentUrl]);
-
-    useEffect(() => {
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = someSelected;
-        }
-    }, [someSelected]);
 
     const firstError = page.props?.errors ? Object.values(page.props.errors)[0] : null;
     const errorMessage = flashMessage(firstError);
@@ -102,18 +63,14 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
         });
     };
 
-    const toggleAll = (checked) => {
-        setSelectedIds(checked ? rows.map((entry) => entry.id) : []);
-    };
+    const rowSelection = Object.fromEntries(selectedIds.map((id) => [String(id), true]));
 
-    const toggleRow = (id, checked) => {
-        setSelectedIds((previous) => {
-            if (checked) {
-                return previous.includes(id) ? previous : [...previous, id];
-            }
+    const handleRowSelectionChange = (selection) => {
+        const selectedKeys = new Set(
+            Object.keys(selection ?? {}).filter((key) => selection[key]),
+        );
 
-            return previous.filter((value) => value !== id);
-        });
+        setSelectedIds(rows.filter((entry) => selectedKeys.has(String(entry.id))).map((entry) => entry.id));
     };
 
     const bulkDestroy = () => {
@@ -144,6 +101,104 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
             },
         });
     };
+
+    const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={rows.length === 0 || processing}
+                    aria-label="Pilih semua layanan rekomendasi"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    disabled={processing}
+                    aria-label={`Pilih layanan rekomendasi ${row.original.service_name ?? row.original.service_id}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
+        {
+            id: 'id',
+            accessorKey: 'id',
+            headerName: 'ID',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID" />,
+            cell: ({ row }) => displayValue(row.original.id),
+        },
+        {
+            id: 'service_name',
+            accessorKey: 'service_name',
+            headerName: 'Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Layanan" />,
+            cell: ({ row }) => (
+                <span className="font-medium text-foreground">
+                    {displayValue(row.original.service_name ?? `#${row.original.service_id}`)}
+                </span>
+            ),
+        },
+        {
+            id: 'service_id',
+            accessorKey: 'service_id',
+            headerName: 'ID Layanan',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="ID Layanan" />,
+            cell: ({ row }) => <span className="text-muted-foreground">{displayValue(row.original.service_id)}</span>,
+        },
+        {
+            id: 'created_at',
+            accessorKey: 'created_at',
+            headerName: 'Dibuat',
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Dibuat" />,
+            cell: ({ row }) => displayValue(row.original.created_at),
+        },
+        {
+            id: 'actions',
+            headerName: 'Aksi',
+            enableSorting: false,
+            enableHiding: false,
+            header: () => <div className="text-center">Aksi</div>,
+            cell: ({ row }) => {
+                const entry = row.original;
+
+                return (
+                    <div className="flex items-center justify-center gap-1.5">
+                        <Button variant="outline" size="icon" asChild>
+                            <Link
+                                href={`${basePath}/${entry.id}/edit`}
+                                title="Edit"
+                                aria-label="Edit"
+                            >
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            onClick={() => destroy(entry)}
+                            title="Hapus"
+                            aria-label="Hapus"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </div>
+                );
+            },
+            width: '110px',
+        },
+    ];
 
     return (
         <AdminLayout title="Layanan Rekomendasi" breadcrumbs={[{ label: 'Layanan Rekomendasi', href: basePath }]}>
@@ -197,11 +252,21 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-                        <CardTitle>Daftar Layanan Rekomendasi</CardTitle>
-                        {selectedIds.length > 0 && (
-                            <div className="flex items-center gap-2">
+                <DataTable
+                    title="Daftar Layanan Rekomendasi"
+                    columns={columns}
+                    tableData={recommendations}
+                    isLoading={loading}
+                    emptyText="Belum ada layanan rekomendasi."
+                    showSearch={false}
+                    showFilterToggle={false}
+                    showRowsPerPage={false}
+                    storageKey="table_admin_service_recommended_index"
+                    rowSelection={rowSelection}
+                    onRowSelectionChange={handleRowSelectionChange}
+                    additionalButton={
+                        selectedIds.length > 0 ? (
+                            <div className="flex w-full items-center justify-end gap-2">
                                 <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
                                 <Button
                                     type="button"
@@ -214,102 +279,9 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
                                     {processing ? 'Menghapus…' : 'Hapus'}
                                 </Button>
                             </div>
-                        )}
-                    </CardHeader>
-                    <CardContent>
-                        <TableLoadingOverlay loading={loading}>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-10">
-                                            <input
-                                                ref={selectAllRef}
-                                                type="checkbox"
-                                                className="h-4 w-4 cursor-pointer align-middle accent-primary disabled:cursor-not-allowed"
-                                                checked={allSelected}
-                                                onChange={(event) => toggleAll(event.target.checked)}
-                                                disabled={rows.length === 0 || processing}
-                                                aria-label="Pilih semua layanan rekomendasi"
-                                            />
-                                        </TableHead>
-                                        <TableHead>ID</TableHead>
-                                        <TableHead>Layanan</TableHead>
-                                        <TableHead>ID Layanan</TableHead>
-                                        <TableHead>Dibuat</TableHead>
-                                        <TableHead className="text-center">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan="6" className="h-24 text-center text-muted-foreground">
-                                                Belum ada layanan rekomendasi.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        rows.map((entry) => (
-                                            <TableRow
-                                                key={entry.id}
-                                                data-state={selectedIds.includes(entry.id) ? 'selected' : undefined}
-                                            >
-                                                <TableCell>
-                                                    <input
-                                                        type="checkbox"
-                                                        className="h-4 w-4 cursor-pointer align-middle accent-primary disabled:cursor-not-allowed"
-                                                        checked={selectedIds.includes(entry.id)}
-                                                        onChange={(event) => toggleRow(entry.id, event.target.checked)}
-                                                        disabled={processing}
-                                                        aria-label={`Pilih layanan rekomendasi ${entry.service_name ?? entry.service_id}`}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>{displayValue(entry.id)}</TableCell>
-                                                <TableCell className="font-medium text-foreground">
-                                                    {displayValue(entry.service_name ?? `#${entry.service_id}`)}
-                                                </TableCell>
-                                                <TableCell className="text-muted-foreground">
-                                                    {displayValue(entry.service_id)}
-                                                </TableCell>
-                                                <TableCell>{displayValue(entry.created_at)}</TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center justify-center gap-1.5">
-                                                        <Button variant="outline" size="icon" asChild>
-                                                            <Link
-                                                                href={`${basePath}/${entry.id}/edit`}
-                                                                title="Edit"
-                                                                aria-label="Edit"
-                                                            >
-                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                                            </Link>
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="destructive"
-                                                            size="icon"
-                                                            onClick={() => destroy(entry)}
-                                                            title="Hapus"
-                                                            aria-label="Hapus"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-                                <Pagination links={links} />
-                                {recommendations?.total !== undefined && (
-                                    <span className="text-sm text-muted-foreground">
-                                        Total data: {recommendations.total}
-                                    </span>
-                                )}
-                            </div>
-                        </TableLoadingOverlay>
-                    </CardContent>
-                </Card>
+                        ) : null
+                    }
+                />
             </div>
         </AdminLayout>
     );
