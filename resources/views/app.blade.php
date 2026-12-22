@@ -30,10 +30,15 @@
     {{-- Placeholder loading sebelum React me-render (digantikan createRoot).
          Murni inline/head style, tanpa dependensi CSS eksternal. --}}
     <style>
-        .flz-boot { text-align: center; padding-top: 18vh; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #334155; }
-        .flz-boot__spinner { width: 42px; height: 42px; margin: 0 auto 16px; border: 4px solid #e2e8f0; border-top-color: #2f0997; border-radius: 50%; animation: flz-boot-spin 0.8s linear infinite; }
-        .flz-boot__text { font-size: 16px; }
-        @keyframes flz-boot-spin { to { transform: rotate(360deg); } }
+        .flz-boot { text-align: center; padding-top: 18vh; }
+        .flz-boot__icon { width: 56px; height: 56px; margin: 0 auto; display: block; object-fit: contain; animation: flz-boot-pulse 1.2s ease-in-out infinite; }
+        @keyframes flz-boot-pulse {
+            0%, 100% { transform: scale(0.88); opacity: 0.65; }
+            50% { transform: scale(1); opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .flz-boot__icon { animation: none; }
+        }
     </style>
 </head>
 
@@ -55,16 +60,14 @@
     @elseif(config('inertia.use_script_element_for_initial_page'))
         <script data-page="app" type="application/json">{!! json_encode($page, JSON_HEX_TAG) !!}</script>
         <div id="app">
-            <div class="flz-boot" style="text-align:center;padding-top:18vh;" role="status" aria-live="polite">
-                <div class="flz-boot__spinner" aria-hidden="true"></div>
-                <div class="flz-boot__text">Memuat Flazpedia...</div>
+            <div class="flz-boot" style="text-align:center;padding-top:18vh;" role="status" aria-live="polite" aria-label="Memuat Flazpedia...">
+                <img class="flz-boot__icon" src="/images/brand/22acf6c76c5e684688e5e7881fbee140.png" alt="" width="56" height="56">
             </div>
         </div>
     @else
         <div id="app" data-page="{{ json_encode($page) }}">
-            <div class="flz-boot" style="text-align:center;padding-top:18vh;" role="status" aria-live="polite">
-                <div class="flz-boot__spinner" aria-hidden="true"></div>
-                <div class="flz-boot__text">Memuat Flazpedia...</div>
+            <div class="flz-boot" style="text-align:center;padding-top:18vh;" role="status" aria-live="polite" aria-label="Memuat Flazpedia...">
+                <img class="flz-boot__icon" src="/images/brand/22acf6c76c5e684688e5e7881fbee140.png" alt="" width="56" height="56">
             </div>
         </div>
     @endif
