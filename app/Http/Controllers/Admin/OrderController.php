@@ -451,8 +451,10 @@ class OrderController extends Controller
      */
     private function safeOrder(OrderList $order, bool $detail): array
     {
-        $canForceRefill = (int) $order->is_refill === 1;
-        $canForceCancel = (int) $order->is_cancel === 1;
+        $normalizedStatus = strtolower(trim((string) $order->status));
+        $canForceRefill = (int) $order->is_refill === 1 && $normalizedStatus === 'success';
+        $canForceCancel = (int) $order->is_cancel === 1
+            && ! in_array($normalizedStatus, ['success', 'partial', 'error', 'canceled'], true);
 
         $data = [
             'id' => (int) $order->id,
