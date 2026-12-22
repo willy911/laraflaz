@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Ban,
@@ -16,6 +16,7 @@ import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
+import Combobox from '../../../components/order/combobox.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
@@ -194,7 +195,72 @@ export default function OrderIndex({
     const confirm = useConfirm();
     const rows = orders?.data ?? [];
 
-    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
+
+    // Filter Kategori/Layanan memakai Combobox: nilai disimpan di hidden input
+    // uncontrolled agar FormData langsung berisi nilai baru saat submitNow().
+    const [categoryId, setCategoryId] = useState(() => filterValue(filters.category_id));
+    const [serviceId, setServiceId] = useState(() => filterValue(filters.service_id));
+    const categoryInputRef = useRef(null);
+    const serviceInputRef = useRef(null);
+
+    useEffect(() => {
+        const incoming = filterValue(filters.category_id);
+        setCategoryId(incoming);
+
+        if (categoryInputRef.current) {
+            categoryInputRef.current.value = incoming;
+        }
+    }, [filters.category_id]);
+
+    useEffect(() => {
+        const incoming = filterValue(filters.service_id);
+        setServiceId(incoming);
+
+        if (serviceInputRef.current) {
+            serviceInputRef.current.value = incoming;
+        }
+    }, [filters.service_id]);
+
+    const categoryOptions = [
+        { value: '', label: 'Semua' },
+        ...categories.map((category) => ({
+            value: String(category.id),
+            label: String(category.name ?? ''),
+        })),
+    ];
+
+    const serviceOptions = [
+        { value: '', label: 'Semua' },
+        ...services.map((service) => ({
+            value: String(service.id),
+            label: `${service.id} - ${service.name ?? ''}`,
+        })),
+    ];
+
+    const applyCategoryFilter = (value) => {
+        const next = String(value ?? '');
+
+        setCategoryId(next);
+
+        if (categoryInputRef.current) {
+            categoryInputRef.current.value = next;
+        }
+
+        submitNow();
+    };
+
+    const applyServiceFilter = (value) => {
+        const next = String(value ?? '');
+
+        setServiceId(next);
+
+        if (serviceInputRef.current) {
+            serviceInputRef.current.value = next;
+        }
+
+        submitNow();
+    };
 
     const resolvedRowsOptions = (Array.isArray(rowsOptions) && rowsOptions.length > 0
         ? rowsOptions
@@ -649,37 +715,50 @@ export default function OrderIndex({
                                     autoComplete="off"
                                 />
                             </div>
-                            <div className="grid w-48 gap-2">
+                            {/* Perubahan Kategori/Layanan dikirim eksplisit via
+                                submitNow; stopPropagation mencegah onChange dari input
+                                cari di dalam portal Combobox memicu debounce form. */}
+                            <div
+                                className="grid w-48 gap-2"
+                                onChange={(event) => event.stopPropagation()}
+                            >
                                 <Label htmlFor="order-category">Kategori</Label>
-                                <select
+                                <Combobox
                                     id="order-category"
+                                    options={categoryOptions}
+                                    value={categoryId}
+                                    onChange={applyCategoryFilter}
+                                    placeholder="Semua"
+                                    searchPlaceholder="Cari kategori..."
+                                    emptyText="Kategori tidak ditemukan."
+                                />
+                                <input
+                                    ref={categoryInputRef}
+                                    type="hidden"
                                     name="category_id"
-                                    defaultValue={filterValue(filters.category_id)}
-                                    className={SELECT_CLASS}
-                                >
-                                    <option value="">Semua</option>
-                                    {categories.map((category) => (
-                                        <option key={category.id} value={category.id}>
-                                            {category.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    defaultValue={categoryId}
+                                />
                             </div>
-                            <div className="grid w-48 gap-2">
+                            <div
+                                className="grid w-48 gap-2"
+                                onChange={(event) => event.stopPropagation()}
+                            >
                                 <Label htmlFor="order-service">Layanan</Label>
-                                <select
+                                <Combobox
                                     id="order-service"
+                                    options={serviceOptions}
+                                    value={serviceId}
+                                    onChange={applyServiceFilter}
+                                    placeholder="Semua"
+                                    searchPlaceholder="Cari layanan..."
+                                    emptyText="Layanan tidak ditemukan."
+                                />
+                                <input
+                                    ref={serviceInputRef}
+                                    type="hidden"
                                     name="service_id"
-                                    defaultValue={filterValue(filters.service_id)}
-                                    className={SELECT_CLASS}
-                                >
-                                    <option value="">Semua</option>
-                                    {services.map((service) => (
-                                        <option key={service.id} value={service.id}>
-                                            {service.id} - {service.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    defaultValue={serviceId}
+                                />
                             </div>
                             <div className="grid w-44 gap-2">
                                 <Label htmlFor="order-api">API</Label>
