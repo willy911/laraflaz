@@ -53,10 +53,11 @@ class LocationUserController extends Controller
         $query = DB::table('location')
             ->join('user', 'user.id', '=', 'location.id_user')
             ->select(['location.*', 'user.username as username'])
-            ->orderByDesc('location.id')
             ->when($search !== '', fn ($query) => $query->where('user.username', 'like', '%'.$search.'%'));
 
-        $locations = $query->paginate(30)->withQueryString();
+        $locations = $this->applyTableSort($query, $request, 'id', 'desc', 'location', [
+            'username' => 'user.username',
+        ])->paginate(30)->withQueryString();
 
         return Inertia::render('admin/locations/Index', [
             'locations' => $locations,

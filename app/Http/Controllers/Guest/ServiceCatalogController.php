@@ -29,8 +29,13 @@ class ServiceCatalogController extends Controller
             ])
             ->with(['category' => fn ($q) => $q->select(['id', 'name'])])
             ->where('service.status', 1)
-            ->leftJoin('service_category', 'service_category.id', '=', 'service.service_category_id')
-            ->orderBy('service_category.name')
+            ->leftJoin('service_category', 'service_category.id', '=', 'service.service_category_id');
+
+        $this->applyTableSort($query, $request, '', 'asc', 'service', [
+            'category' => 'service_category.name',
+        ]);
+
+        $query->orderBy('service_category.name')
             ->orderBy('service.name');
 
         if ($category !== null && $category !== '') {

@@ -54,7 +54,7 @@ class DepositController extends Controller
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
 
-        $deposits = Deposit::query()
+        $depositsQuery = Deposit::query()
             ->leftJoin('user as u', 'u.id', '=', 'deposit.user_id')
             ->leftJoin('deposit_method as m', 'm.id', '=', 'deposit.deposit_method_id')
             ->when($status !== '', fn ($query) => $query->where('deposit.status', $status))
@@ -66,8 +66,12 @@ class DepositController extends Controller
                     $query->orWhere('u.username', 'like', '%'.$search.'%')
                         ->orWhere('m.name', 'like', '%'.$search.'%');
                 });
-            })
-            ->orderByDesc('deposit.id')
+            });
+
+        $deposits = $this->applyTableSort($depositsQuery, $request, 'id', 'desc', 'deposit', [
+            'username' => 'u.username',
+            'deposit_method_name' => 'm.name',
+        ])
             ->select([
                 'deposit.id', 'deposit.user_id', 'u.username',
                 'deposit.deposit_method_id', 'm.name as deposit_method_name',

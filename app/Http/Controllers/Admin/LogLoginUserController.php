@@ -35,7 +35,7 @@ class LogLoginUserController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
-        $logs = LogLoginUser::query()
+        $logsQuery = LogLoginUser::query()
             ->leftJoin('user as u', 'u.id', '=', 'log_login_user.user_id')
             ->when($userId !== '' && ctype_digit($userId), fn ($query) => $query->where('log_login_user.user_id', (int) $userId))
             ->when($search !== '', function ($query) use ($search) {
@@ -45,8 +45,12 @@ class LogLoginUserController extends Controller
                 });
             })
             ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom) === 1, fn ($query) => $query->where('log_login_user.created_at', '>=', $dateFrom.' 00:00:00'))
-            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('log_login_user.created_at', '<=', $dateTo.' 23:59:59'))
-            ->orderByDesc('log_login_user.id')
+            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('log_login_user.created_at', '<=', $dateTo.' 23:59:59'));
+
+        $logs = $this->applyTableSort($logsQuery, $request, 'id', 'desc', 'log_login_user', [
+            'pengguna' => 'u.username',
+            'username' => 'u.username',
+        ])
             ->select([
                 'log_login_user.id', 'log_login_user.user_id', 'u.username',
                 'log_login_user.ip_address', 'log_login_user.user_agent',

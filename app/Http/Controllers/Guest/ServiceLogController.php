@@ -45,10 +45,13 @@ class ServiceLogController extends Controller
         $perPage = $this->perPage($request->query('rows'));
         $type = $this->validType($request->query('type'));
 
-        $logs = ServiceLog::query()
+        $query = ServiceLog::query()
             ->select(['id', 'service_id', 'name', 'type', 'update_type', 'note', 'updated_at'])
-            ->when($type !== null, fn (Builder $query): Builder => $query->where('update_type', $type))
-            ->orderByDesc('id')
+            ->when($type !== null, fn (Builder $query): Builder => $query->where('update_type', $type));
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'service_log');
+
+        $logs = $query
             ->paginate($perPage)
             ->withQueryString()
             ->through(fn (ServiceLog $log): array => $this->safeLog($log));

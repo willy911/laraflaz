@@ -254,6 +254,20 @@ export default function useLiveFilterForm({ only = [], debounce = 250, action } 
         [clearTimer, submit],
     );
 
+    useEffect(() => {
+        const form = formRef.current;
+
+        if (!form) {
+            return undefined;
+        }
+
+        form.setAttribute('data-live-filter-form', '');
+
+        return () => {
+            form.removeAttribute('data-live-filter-form');
+        };
+    }, []);
+
     useEffect(
         () => () => {
             clearTimer();

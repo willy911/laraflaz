@@ -59,9 +59,10 @@ class AdminUserController extends Controller
             'admin' => (clone $baseQuery)->where('level', 'admin')->count(),
         ];
 
-        $admins = (clone $baseQuery)
-            ->when(is_string($level) && in_array($level, self::LEVELS, true), fn ($query) => $query->where('level', $level))
-            ->orderByDesc('id')
+        $adminsQuery = (clone $baseQuery)
+            ->when(is_string($level) && in_array($level, self::LEVELS, true), fn ($query) => $query->where('level', $level));
+
+        $admins = $this->applyTableSort($adminsQuery, $request, 'id', 'desc', 'admin')
             ->paginate(15)
             ->withQueryString();
 

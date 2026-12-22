@@ -41,7 +41,7 @@ class LogBankMutationController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
-        $logs = BankMutation::query()
+        $logsQuery = BankMutation::query()
             ->when(in_array($type, self::TYPES, true), fn ($query) => $query->where('type', $type))
             ->when(in_array($status, ['0', '1'], true), fn ($query) => $query->where('status', (int) $status))
             ->when($search !== '', function ($query) use ($search) {
@@ -53,8 +53,9 @@ class LogBankMutationController extends Controller
                 });
             })
             ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom) === 1, fn ($query) => $query->where('created_at', '>=', $dateFrom.' 00:00:00'))
-            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('created_at', '<=', $dateTo.' 23:59:59'))
-            ->orderByDesc('id')
+            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('created_at', '<=', $dateTo.' 23:59:59'));
+
+        $logs = $this->applyTableSort($logsQuery, $request, 'id', 'desc', 'bank_mutation')
             ->select([
                 'id', 'type', 'name', 'transaction_id', 'amount', 'description',
                 'reference', 'status', 'created_at', 'updated_at',

@@ -34,7 +34,7 @@ class LogBalanceUsageController extends Controller
         $category = trim((string) $request->query('category', ''));
         $search = trim((string) $request->query('search', ''));
 
-        $logs = LogBalanceUsage::query()
+        $logsQuery = LogBalanceUsage::query()
             ->leftJoin('user as u', 'u.id', '=', 'log_balance_usage.user_id')
             ->when($userId !== '' && ctype_digit($userId), fn ($query) => $query->where('log_balance_usage.user_id', (int) $userId))
             ->when(in_array($type, self::TYPES, true), fn ($query) => $query->where('log_balance_usage.type', $type))
@@ -44,8 +44,11 @@ class LogBalanceUsageController extends Controller
                     $query->where('u.username', 'like', '%'.$search.'%')
                         ->orWhere('log_balance_usage.description', 'like', '%'.$search.'%');
                 });
-            })
-            ->orderByDesc('log_balance_usage.id')
+            });
+
+        $logs = $this->applyTableSort($logsQuery, $request, 'id', 'desc', 'log_balance_usage', [
+            'username' => 'u.username',
+        ])
             ->select([
                 'log_balance_usage.id', 'log_balance_usage.user_id', 'u.username',
                 'log_balance_usage.type', 'log_balance_usage.category',

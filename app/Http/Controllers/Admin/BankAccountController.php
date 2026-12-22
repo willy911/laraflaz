@@ -88,16 +88,18 @@ class BankAccountController extends Controller
 
         $search = trim((string) $request->input('search', ''));
 
-        $accounts = BankAccount::query()
-            ->orderBy('payment_gateway')
-            ->orderBy('name')
+        $query = BankAccount::query()
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
                     $query->where('name', 'like', '%'.$search.'%')
                         ->orWhere('payment_gateway', 'like', '%'.$search.'%')
                         ->orWhere('username', 'like', '%'.$search.'%');
                 });
-            })
+            });
+
+        $accounts = $this->applyTableSort($query, $request, '', 'asc', 'bank_account')
+            ->orderBy('payment_gateway')
+            ->orderBy('name')
             ->paginate(30)
             ->withQueryString()
             ->through(fn (BankAccount $account): array => $this->present($account));

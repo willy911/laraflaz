@@ -121,7 +121,7 @@ class ApiProviderController extends Controller
         $search = trim((string) $request->input('search', ''));
         $status = $request->input('status');
 
-        $query = ApiProvider::query()->orderByDesc('id');
+        $query = ApiProvider::query();
 
         if ($search !== '') {
             $query->where('name', 'like', '%'.$search.'%');
@@ -130,6 +130,8 @@ class ApiProviderController extends Controller
         if (in_array($status, [0, 1, '0', '1'], true)) {
             $query->where('status', (int) $status);
         }
+
+        $query = $this->applyTableSort($query, $request, 'id', 'desc', 'api');
 
         $providers = $query->paginate(30)
             ->withQueryString()

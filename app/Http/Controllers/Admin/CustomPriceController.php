@@ -70,13 +70,19 @@ class CustomPriceController extends Controller
                 'custom_price.price',
                 'custom_price.profit',
             ])
-            ->orderByDesc('custom_price.id')
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
                     $query->where('user.username', 'like', '%'.$search.'%')
                         ->orWhere('service.name', 'like', '%'.$search.'%');
                 });
             });
+
+        $query = $this->applyTableSort($query, $request, 'id', 'desc', 'custom_price', [
+            'username' => 'user.username',
+            'service_name' => 'service.name',
+            'service_price' => 'service.price',
+            'service_profit' => 'service.profit',
+        ]);
 
         $prices = $query->paginate(30)
             ->withQueryString()

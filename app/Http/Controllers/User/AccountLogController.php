@@ -56,7 +56,7 @@ class AccountLogController extends Controller
         $endDate = trim((string) $request->query('end_date', ''));
         [$start, $end] = $this->dateRange($startDate, $endDate);
 
-        $logs = LogLoginUser::query()
+        $query = LogLoginUser::query()
             ->select(['id', 'ip_address', 'user_agent', 'created_at'])
             ->where('user_id', $userId)
             ->whereDate('created_at', '>=', $start)
@@ -68,8 +68,11 @@ class AccountLogController extends Controller
                         ->orWhere('ip_address', 'like', $like)
                         ->orWhere('user_agent', 'like', $like);
                 });
-            })
-            ->orderByDesc('id')
+            });
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'log_login_user');
+
+        $logs = $query
             ->paginate($rows)
             ->withQueryString()
             ->through(fn (LogLoginUser $log): array => [
@@ -101,7 +104,7 @@ class AccountLogController extends Controller
         $endDate = trim((string) $request->query('end_date', ''));
         [$start, $end] = $this->dateRange($startDate, $endDate);
 
-        $logs = LogBalanceUsage::query()
+        $query = LogBalanceUsage::query()
             ->select([
                 'id', 'type', 'category', 'amount', 'beginning_balance',
                 'last_balance', 'description', 'created_at',
@@ -120,8 +123,11 @@ class AccountLogController extends Controller
                         ->orWhere('beginning_balance', 'like', $like)
                         ->orWhere('last_balance', 'like', $like);
                 });
-            })
-            ->orderByDesc('id')
+            });
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'log_balance_usage');
+
+        $logs = $query
             ->paginate($rows)
             ->withQueryString()
             ->through(fn (LogBalanceUsage $log): array => [

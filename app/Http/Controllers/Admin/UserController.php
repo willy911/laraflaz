@@ -96,11 +96,12 @@ class UserController extends Controller
             'unverified' => (clone $baseQuery)->where('is_verif', 0)->count(),
         ];
 
-        $users = (clone $baseQuery)
+        $usersQuery = (clone $baseQuery)
             ->when($this->flagFilter($status) !== null, fn ($query) => $query->where('status', $this->flagFilter($status)))
             ->when($this->flagFilter($isVerif) !== null, fn ($query) => $query->where('is_verif', $this->flagFilter($isVerif)))
-            ->when(is_string($level) && in_array($level, self::LEVELS, true), fn ($query) => $query->where('level', $level))
-            ->orderByDesc('id')
+            ->when(is_string($level) && in_array($level, self::LEVELS, true), fn ($query) => $query->where('level', $level));
+
+        $users = $this->applyTableSort($usersQuery, $request, 'id', 'desc', 'user')
             ->paginate(15)
             ->withQueryString();
 

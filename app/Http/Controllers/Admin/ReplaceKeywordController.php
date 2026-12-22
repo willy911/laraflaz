@@ -33,9 +33,10 @@ class ReplaceKeywordController extends Controller
 
         $search = trim((string) $request->query('search', ''));
 
-        $replaceKeywords = ReplaceKeyword::query()
-            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))
-            ->orderByDesc('id')
+        $query = ReplaceKeyword::query()
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
+
+        $replaceKeywords = $this->applyTableSort($query, $request, 'id', 'desc', 'replace_keyword')
             ->paginate(15)
             ->withQueryString()
             ->through(fn (ReplaceKeyword $keyword): array => $this->safeKeyword($keyword));

@@ -44,9 +44,10 @@ class BannerController extends Controller
 
         $search = trim((string) $request->query('search', ''));
 
-        $banners = Banner::query()
-            ->when($search !== '', fn ($query) => $query->where('url', 'like', '%'.$search.'%'))
-            ->orderByDesc('id')
+        $query = Banner::query()
+            ->when($search !== '', fn ($query) => $query->where('url', 'like', '%'.$search.'%'));
+
+        $banners = $this->applyTableSort($query, $request, 'id', 'desc', 'banner')
             ->paginate(15)
             ->withQueryString()
             ->through(fn (Banner $banner): array => $this->safeBanner($banner));

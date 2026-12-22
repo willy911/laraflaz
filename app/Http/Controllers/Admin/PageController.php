@@ -37,9 +37,10 @@ class PageController extends Controller
 
         $search = trim((string) $request->query('search', ''));
 
-        $pages = Page::query()
-            ->when($search !== '', fn ($query) => $query->where('title', 'like', '%'.$search.'%'))
-            ->orderByDesc('id')
+        $query = Page::query()
+            ->when($search !== '', fn ($query) => $query->where('title', 'like', '%'.$search.'%'));
+
+        $pages = $this->applyTableSort($query, $request, 'id', 'desc', 'page')
             ->paginate(15)
             ->withQueryString()
             ->through(fn (Page $page): array => $this->safePage($page));

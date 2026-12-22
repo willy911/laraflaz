@@ -40,7 +40,7 @@ class OrderHistoryController extends Controller
         $search = $this->searchTerm($request->query('search', ''));
         $like = '%'.addcslashes($search, '\\%_').'%';
 
-        $orders = OrderList::query()
+        $query = OrderList::query()
             ->where('user_id', $request->user()->id)
             ->when(
                 is_string($status) && $status !== '',
@@ -55,8 +55,11 @@ class OrderHistoryController extends Controller
                             ->orWhere('order_list.service', 'like', $like);
                     });
                 }
-            )
-            ->orderByDesc('id')
+            );
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'order_list');
+
+        $orders = $query
             ->paginate(15)
             ->withQueryString()
             ->through(fn (OrderList $order): array => $this->safeOrder($order, false));

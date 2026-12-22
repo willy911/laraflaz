@@ -39,10 +39,11 @@ class InfoController extends Controller
         $search = trim((string) $request->query('search', ''));
         $category = (string) $request->query('category', '');
 
-        $infos = Info::query()
+        $query = Info::query()
             ->when($search !== '', fn ($query) => $query->where('content', 'like', '%'.$search.'%'))
-            ->when(in_array($category, self::CATEGORIES, true), fn ($query) => $query->where('category', $category))
-            ->orderByDesc('id')
+            ->when(in_array($category, self::CATEGORIES, true), fn ($query) => $query->where('category', $category));
+
+        $infos = $this->applyTableSort($query, $request, 'id', 'desc', 'info')
             ->paginate(15)
             ->withQueryString()
             ->through(fn (Info $info): array => $this->safeInfo($info));

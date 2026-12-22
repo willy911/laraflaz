@@ -38,7 +38,7 @@ class ReferralController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
-        $referrals = UserRefferal::query()
+        $referralsQuery = UserRefferal::query()
             ->leftJoin('user as a', 'a.id', '=', 'user_refferal.user_id')
             ->leftJoin('user as b', 'b.id', '=', 'user_refferal.user_refferal_id')
             ->when($userId !== '' && ctype_digit($userId), fn ($query) => $query->where('user_refferal.user_id', (int) $userId))
@@ -50,8 +50,12 @@ class ReferralController extends Controller
                 });
             })
             ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom) === 1, fn ($query) => $query->where('user_refferal.created_at', '>=', $dateFrom.' 00:00:00'))
-            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('user_refferal.created_at', '<=', $dateTo.' 23:59:59'))
-            ->orderByDesc('user_refferal.id')
+            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('user_refferal.created_at', '<=', $dateTo.' 23:59:59'));
+
+        $referrals = $this->applyTableSort($referralsQuery, $request, 'id', 'desc', 'user_refferal', [
+            'referrer' => 'a.username',
+            'referred' => 'b.username',
+        ])
             ->select([
                 'user_refferal.id', 'user_refferal.user_id',
                 'user_refferal.user_refferal_id',

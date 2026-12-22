@@ -38,7 +38,7 @@ class TicketController extends Controller
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
 
-        $tickets = Ticket::query()
+        $ticketsQuery = Ticket::query()
             ->leftJoin('user as u', 'u.id', '=', 'ticket.user_id')
             ->when($status !== '', fn ($query) => $query->where('ticket.status', $status))
             ->when($search !== '', function ($query) use ($search) {
@@ -49,8 +49,12 @@ class TicketController extends Controller
                     $query->orWhere('u.username', 'like', '%'.$search.'%')
                         ->orWhere('ticket.subject', 'like', '%'.$search.'%');
                 });
-            })
-            ->orderByDesc('ticket.updated_at')
+            });
+
+        $tickets = $this->applyTableSort($ticketsQuery, $request, 'updated_at', 'desc', 'ticket', [
+            'username' => 'u.username',
+        ])
+            // Tie-breaker lama dipertahankan (default: updated_at DESC, id DESC).
             ->orderByDesc('ticket.id')
             ->select([
                 'ticket.id', 'ticket.user_id', 'u.username', 'ticket.type',

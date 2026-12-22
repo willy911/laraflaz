@@ -90,7 +90,7 @@ class OrderController extends Controller
             }
         }
 
-        $orders = OrderList::query()
+        $ordersQuery = OrderList::query()
             ->leftJoin('user as u', 'u.id', '=', 'order_list.user_id')
             ->leftJoin('service as s', 's.id', '=', 'order_list.service_id')
             ->leftJoin('api as a', 'a.id', '=', 'order_list.api_id')
@@ -109,8 +109,13 @@ class OrderController extends Controller
             ->when($target !== '', fn ($query) => $query->where('order_list.target', 'like', '%'.$target.'%'))
             ->when($categoryId !== null, fn ($query) => $query->where('s.service_category_id', $categoryId))
             ->when($serviceId !== null, fn ($query) => $query->where('order_list.service_id', $serviceId))
-            ->when($apiId !== null, fn ($query) => $query->where('order_list.api_id', $apiId))
-            ->orderByDesc('order_list.id')
+            ->when($apiId !== null, fn ($query) => $query->where('order_list.api_id', $apiId));
+
+        $orders = $this->applyTableSort($ordersQuery, $request, 'id', 'desc', 'order_list', [
+            'username' => 'u.username',
+            'service_name' => 's.name',
+            'api_name' => 'a.name',
+        ])
             ->select([
                 'order_list.id', 'order_list.user_id', 'u.username',
                 'order_list.service_id', 'order_list.service', 's.name as service_name', 'a.name as api_name',

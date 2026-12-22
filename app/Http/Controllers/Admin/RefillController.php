@@ -71,7 +71,7 @@ class RefillController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
-        $refills = RefillList::query()
+        $refillsQuery = RefillList::query()
             ->leftJoin('user as u', 'u.id', '=', 'refill_list.user_id')
             ->leftJoin('api as a', 'a.id', '=', 'refill_list.api_id')
             ->leftJoin('order_list as o', 'o.id', '=', 'refill_list.order_id')
@@ -92,8 +92,12 @@ class RefillController extends Controller
                 });
             })
             ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom) === 1, fn ($query) => $query->where('refill_list.created_at', '>=', $dateFrom.' 00:00:00'))
-            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('refill_list.created_at', '<=', $dateTo.' 23:59:59'))
-            ->orderByDesc('refill_list.id')
+            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('refill_list.created_at', '<=', $dateTo.' 23:59:59'));
+
+        $refills = $this->applyTableSort($refillsQuery, $request, 'id', 'desc', 'refill_list', [
+            'username' => 'u.username',
+            'api_name' => 'a.name',
+        ])
             ->select([
                 'refill_list.id', 'refill_list.user_id', 'u.username',
                 'u.full_name as user_name', 'refill_list.order_id',

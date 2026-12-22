@@ -76,7 +76,7 @@ class SmsGatewayController extends Controller
         $columns = $this->columns();
         $search = trim((string) $request->input('search', ''));
 
-        $query = DB::table('sms_gateway')->orderByDesc('id');
+        $query = DB::table('sms_gateway');
 
         if ($search !== '') {
             $query->where(function ($query) use ($search, $columns): void {
@@ -87,6 +87,8 @@ class SmsGatewayController extends Controller
                 }
             });
         }
+
+        $query = $this->applyTableSort($query, $request, 'id', 'desc', 'sms_gateway');
 
         $gateways = $query->paginate(30)
             ->withQueryString()

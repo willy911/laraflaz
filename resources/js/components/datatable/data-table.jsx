@@ -1,5 +1,5 @@
 import React from 'react';
-import { usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
     flexRender,
     getCoreRowModel,
@@ -28,6 +28,20 @@ function slugify(value) {
 
 function defaultGetRowId(row, index) {
     return String(row?.id ?? row?.key ?? index);
+}
+
+function upsertSortInput(form, name, value) {
+    let input = form.querySelector(`input[data-flz-sort-input][name="${name}"]`);
+
+    if (!input) {
+        input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.setAttribute('data-flz-sort-input', '');
+        form.appendChild(input);
+    }
+
+    input.value = value;
 }
 
 function defaultColumnFilterFn(row, columnId, filterValue) {
@@ -358,6 +372,113 @@ export function DataTable({
             (Array.isArray(tableData.links) || tableData.current_page !== undefined),
     );
 
+    const isServerSortable = isServerPaginated && !manual && !draggableRows;
+
+    const submitServerSort = React.useCallback(
+        (nextSorting) => {
+            if (manual) {
+                return;
+            }
+
+            const sorters = Array.isArray(nextSorting) ? nextSorting : [];
+            const firstSorter = sorters[0];
+            const columnId = firstSorter?.id ? String(firstSorter.id) : '';
+            const direction = columnId === '' ? '' : firstSorter?.desc ? 'desc' : 'asc';
+
+            if (typeof document !== 'undefined') {
+                const form = document.querySelector('form[data-live-filter-form]');
+
+                if (form) {
+                    upsertSortInput(form, 'sort', columnId);
+                    upsertSortInput(form, 'direction', direction);
+
+                    if (typeof form.requestSubmit === 'function') {
+                        form.requestSubmit();
+                    } else {
+                        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    }
+
+                    return;
+                }
+            }
+
+            if (typeof window === 'undefined') {
+                return;
+            }
+
+            const baseUrl = tableData?.first_page_url || tableData?.path || window.location.href;
+            let url;
+
+            try {
+                url = new URL(baseUrl, window.location.origin);
+            } catch {
+                return;
+            }
+
+            url.searchParams.delete('page');
+
+            if (columnId !== '') {
+                url.searchParams.set('sort', columnId);
+                url.searchParams.set('direction', direction);
+            } else {
+                url.searchParams.delete('sort');
+                url.searchParams.delete('direction');
+            }
+
+            router.get(
+                `${url.pathname}${url.search}`,
+                {},
+                {
+                    preserveState: true,
+                    preserveScroll: true,
+                    replace: true,
+                },
+            );
+        },
+        [manual, tableData],
+    );
+
+    const serverSortRestoredRef = React.useRef(false);
+
+    const handleSortingChange = React.useCallback(
+        (updater) => {
+            const next = typeof updater === 'function' ? updater(sorting) : updater;
+            const normalized = Array.isArray(next) ? next : [];
+
+            setSorting(normalized);
+
+            if (isServerSortable) {
+                serverSortRestoredRef.current = true;
+                submitServerSort(normalized);
+            }
+        },
+        [sorting, isServerSortable, submitServerSort],
+    );
+
+    React.useEffect(() => {
+        if (!isServerSortable || serverSortRestoredRef.current) {
+            return undefined;
+        }
+
+        const initialSorting = Array.isArray(sorting) ? sorting : [];
+
+        if (initialSorting.length === 0 || !initialSorting[0]?.id) {
+            serverSortRestoredRef.current = true;
+            return undefined;
+        }
+
+        const timeout = setTimeout(() => {
+            if (serverSortRestoredRef.current) {
+                return;
+            }
+
+            serverSortRestoredRef.current = true;
+            submitServerSort(initialSorting);
+        }, 0);
+
+        return () => clearTimeout(timeout);
+    }, [isServerSortable, sorting, submitServerSort]);
+
     const serverPageSize = tableData?.per_page ?? tableState?.pagination?.pageSize ?? defaultPageSize;
 
     const serverPagination = React.useMemo(
@@ -385,7 +506,7 @@ export function DataTable({
             pagination: useServerPaginationState ? serverPagination : pagination,
             globalFilter,
         },
-        onSortingChange: setSorting,
+        onSortingChange: handleSortingChange,
         onColumnFiltersChange: setColumnFilters,
         onGlobalFilterChange: setGlobalFilter,
         onColumnVisibilityChange: setColumnVisibility,
@@ -404,18 +525,26 @@ export function DataTable({
                   rowCount: tableData?.total ?? rowsData.length,
               }
             : {
-                  getSortedRowModel: getSortedRowModel(),
                   getFilteredRowModel: getFilteredRowModel(),
                   manualFiltering: false,
-                  manualSorting: false,
-                  ...(isServerPaginated
+                  ...(isServerSortable
                       ? {
                             manualPagination: true,
+                            manualSorting: true,
                             rowCount: tableData?.total ?? rowsData.length,
                         }
                       : {
-                            manualPagination: false,
-                            getPaginationRowModel: getPaginationRowModel(),
+                            getSortedRowModel: getSortedRowModel(),
+                            manualSorting: false,
+                            ...(isServerPaginated
+                                ? {
+                                      manualPagination: true,
+                                      rowCount: tableData?.total ?? rowsData.length,
+                                  }
+                                : {
+                                      manualPagination: false,
+                                      getPaginationRowModel: getPaginationRowModel(),
+                                  }),
                         }),
               }),
     });

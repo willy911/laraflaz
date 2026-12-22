@@ -77,7 +77,7 @@ trait ManagesApiMapping
         $search = trim((string) $request->input('search', ''));
         $table = $config['table'];
 
-        $items = $this->mappingModel($config)::query()
+        $itemsQuery = $this->mappingModel($config)::query()
             ->select([
                 $table.'.*',
                 'api.name as api_name',
@@ -94,8 +94,11 @@ trait ManagesApiMapping
                             ->orWhere($table.'.api_id', (int) $search);
                     }
                 });
-            })
-            ->orderByDesc($table.'.id')
+            });
+
+        $items = $this->applyTableSort($itemsQuery, $request, 'id', 'desc', $table, [
+            'api_name' => 'api.name',
+        ])
             ->paginate(15)
             ->withQueryString();
 

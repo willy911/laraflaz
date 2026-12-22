@@ -58,7 +58,7 @@ class RefillHistoryController extends Controller
         $search = trim((string) $request->query('search', ''));
         $userId = $request->user()?->id ?? Auth::id();
 
-        $refills = RefillList::query()
+        $query = RefillList::query()
             ->select([
                 'refill_list.*',
                 'order_list.id as order_id',
@@ -78,8 +78,14 @@ class RefillHistoryController extends Controller
                             ->orWhere('refill_list.target', 'like', '%'.$escaped.'%');
                     });
                 }
-            )
-            ->orderByDesc('refill_list.id')
+            );
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'refill_list', [
+            'refill_id' => 'refill_list.id',
+            'order_id' => 'order_list.id',
+        ]);
+
+        $refills = $query
             ->paginate($perPage)
             ->withQueryString()
             ->through(fn (RefillList $refill): array => $this->safeRefill($refill));

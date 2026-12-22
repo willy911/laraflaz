@@ -37,9 +37,10 @@ class AutoDescController extends Controller
 
         $search = trim((string) $request->query('search', ''));
 
-        $autoDescs = AutoDesc::query()
-            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))
-            ->orderByDesc('id')
+        $query = AutoDesc::query()
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
+
+        $autoDescs = $this->applyTableSort($query, $request, 'id', 'desc', 'auto_desc')
             ->paginate(15)
             ->withQueryString()
             ->through(fn (AutoDesc $autoDesc): array => $this->safeAutoDesc($autoDesc));

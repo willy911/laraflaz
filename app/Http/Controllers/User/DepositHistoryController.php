@@ -16,14 +16,21 @@ class DepositHistoryController extends Controller
     {
         $status = $request->query('status');
 
-        $deposits = Deposit::query()
+        $query = Deposit::query()
+            ->select('deposit.*')
             ->with('method:id,name')
-            ->where('user_id', $request->user()->id)
+            ->leftJoin('deposit_method', 'deposit_method.id', '=', 'deposit.deposit_method_id')
+            ->where('deposit.user_id', $request->user()->id)
             ->when(
                 is_string($status) && $status !== '',
-                fn (Builder $query) => $query->where('status', $status)
-            )
-            ->orderByDesc('id')
+                fn (Builder $query) => $query->where('deposit.status', $status)
+            );
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'deposit', [
+            'deposit_method_name' => 'deposit_method.name',
+        ]);
+
+        $deposits = $query
             ->paginate(15)
             ->withQueryString()
             ->through(fn (Deposit $deposit): array => $this->safeDeposit($deposit));

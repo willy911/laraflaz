@@ -53,10 +53,9 @@ class StaffController extends Controller
             abort(403);
         }
 
-        $staff = UserRefferal::query()
+        $query = UserRefferal::query()
             ->join('user', 'user.id', '=', 'user_refferal.user_refferal_id')
             ->where('user_refferal.user_id', $user->id)
-            ->orderByDesc('user_refferal.id')
             ->select([
                 'user_refferal.id as referral_id',
                 'user_refferal.created_at',
@@ -64,7 +63,15 @@ class StaffController extends Controller
                 'user.username',
                 'user.full_name',
                 'user.level',
-            ])
+            ]);
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'user_refferal', [
+            'username' => 'user.username',
+            'full_name' => 'user.full_name',
+            'level' => 'user.level',
+        ]);
+
+        $staff = $query
             ->paginate(15)
             ->withQueryString()
             ->through(static fn ($row): array => [
@@ -340,7 +347,7 @@ class StaffController extends Controller
         $endDate = $this->validDate($request->query('end_date')) ?? now()->endOfMonth()->toDateString();
         $search = is_string($request->query('search')) ? trim($request->query('search')) : '';
 
-        $referrals = UserRefferal::query()
+        $query = UserRefferal::query()
             ->join('user', 'user.id', '=', 'user_refferal.user_refferal_id')
             ->where('user_refferal.user_id', $user->id)
             ->whereDate('user_refferal.created_at', '>=', $startDate)
@@ -350,14 +357,20 @@ class StaffController extends Controller
                     ->where('user.username', 'like', '%'.$search.'%')
                     ->orWhere('user.full_name', 'like', '%'.$search.'%')
             ))
-            ->orderByDesc('user_refferal.id')
             ->select([
                 'user_refferal.id as referral_id',
                 'user_refferal.created_at',
                 'user.id',
                 'user.username',
                 'user.full_name',
-            ])
+            ]);
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'user_refferal', [
+            'username' => 'user.username',
+            'full_name' => 'user.full_name',
+        ]);
+
+        $referrals = $query
             ->paginate($rows)
             ->withQueryString()
             ->through(static fn ($row): array => [

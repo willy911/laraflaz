@@ -92,9 +92,13 @@ class ServiceController extends Controller
             'categories' => ServiceCategory::query()->count(),
         ];
 
-        $services = (clone $baseQuery)
-            ->when($status !== null && $status !== '' && in_array((string) $status, ['0', '1'], true), fn ($query) => $query->where('service.status', (int) $status))
-            ->orderByDesc('service.id')
+        $servicesQuery = (clone $baseQuery)
+            ->when($status !== null && $status !== '' && in_array((string) $status, ['0', '1'], true), fn ($query) => $query->where('service.status', (int) $status));
+
+        $services = $this->applyTableSort($servicesQuery, $request, 'id', 'desc', 'service', [
+            'service_category_name' => 'sc.name',
+            'api_name' => 'a.name',
+        ])
             ->paginate($perPage)
             ->appends($request->except(['detail', 'edit', 'page']));
 

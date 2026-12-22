@@ -154,6 +154,11 @@ class PageController extends Controller
             ->leftJoin('service_stats_cache', 'service_stats_cache.service_id', '=', 'service.id')
             ->where('service.status', 1);
 
+        $this->applyTableSort($query, request(), '', 'asc', 'service', [
+            'category' => 'service_category.name',
+            'average_time' => 'service_stats_cache.average_time_text',
+        ]);
+
         if (! ServiceCategoryOrder::applyToQuery($query, 'service.service_category_id')) {
             $query->orderBy('service_category.name');
         }
@@ -236,9 +241,12 @@ class PageController extends Controller
      */
     public function info(): Response
     {
-        $infos = Info::query()
-            ->select(['id', 'category', 'content', 'created_at'])
-            ->orderByDesc('id')
+        $query = Info::query()
+            ->select(['id', 'category', 'content', 'created_at']);
+
+        $this->applyTableSort($query, request(), 'id', 'desc', 'info');
+
+        $infos = $query
             ->paginate(20)
             ->withQueryString();
 

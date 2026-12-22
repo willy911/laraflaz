@@ -43,7 +43,7 @@ class ServiceRecommendedController extends Controller
 
         $search = trim((string) $request->query('search', ''));
 
-        $recommendations = ServiceRecommended::query()
+        $query = ServiceRecommended::query()
             ->select([
                 'service_recommended.id',
                 'service_recommended.service_id',
@@ -51,8 +51,11 @@ class ServiceRecommendedController extends Controller
                 'service.name as service_name',
             ])
             ->leftJoin('service', 'service.id', '=', 'service_recommended.service_id')
-            ->when($search !== '', fn ($query) => $query->where('service.name', 'like', '%'.$search.'%'))
-            ->orderByDesc('service_recommended.id')
+            ->when($search !== '', fn ($query) => $query->where('service.name', 'like', '%'.$search.'%'));
+
+        $recommendations = $this->applyTableSort($query, $request, 'id', 'desc', 'service_recommended', [
+            'service_name' => 'service.name',
+        ])
             ->paginate(15)
             ->withQueryString()
             ->through(fn ($row): array => [

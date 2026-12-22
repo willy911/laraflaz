@@ -36,7 +36,7 @@ class LogRegisterUserController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
-        $logs = LogRegisterUser::query()
+        $logsQuery = LogRegisterUser::query()
             ->leftJoin('user as u', 'u.id', '=', 'log_register_user.user_id')
             ->when($userId !== '' && ctype_digit($userId), fn ($query) => $query->where('log_register_user.user_id', (int) $userId))
             ->when($search !== '', function ($query) use ($search) {
@@ -46,8 +46,12 @@ class LogRegisterUserController extends Controller
                 });
             })
             ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom) === 1, fn ($query) => $query->where('log_register_user.created_at', '>=', $dateFrom.' 00:00:00'))
-            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('log_register_user.created_at', '<=', $dateTo.' 23:59:59'))
-            ->orderByDesc('log_register_user.id')
+            ->when(preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) === 1, fn ($query) => $query->where('log_register_user.created_at', '<=', $dateTo.' 23:59:59'));
+
+        $logs = $this->applyTableSort($logsQuery, $request, 'id', 'desc', 'log_register_user', [
+            'pengguna' => 'u.username',
+            'username' => 'u.username',
+        ])
             ->select([
                 'log_register_user.id', 'log_register_user.user_id', 'u.username',
                 'log_register_user.ip_address', 'log_register_user.user_agent',

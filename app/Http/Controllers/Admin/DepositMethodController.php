@@ -63,12 +63,13 @@ class DepositMethodController extends Controller
         $type = (string) $request->query('type', '');
         $category = (string) $request->query('category', '');
 
-        $methods = DepositMethod::query()
+        $query = DepositMethod::query()
             ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))
             ->when(in_array($status, ['0', '1'], true), fn ($query) => $query->where('status', (int) $status))
             ->when(in_array($type, self::TYPES, true), fn ($query) => $query->where('type', $type))
-            ->when(in_array($category, self::CATEGORIES, true), fn ($query) => $query->where('category', $category))
-            ->orderByDesc('id')
+            ->when(in_array($category, self::CATEGORIES, true), fn ($query) => $query->where('category', $category));
+
+        $methods = $this->applyTableSort($query, $request, 'id', 'desc', 'deposit_method')
             ->paginate(15)
             ->withQueryString()
             ->through(fn (DepositMethod $method): array => $this->safeMethod($method));

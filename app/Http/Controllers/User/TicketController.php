@@ -17,9 +17,13 @@ class TicketController extends Controller
     {
         $userId = $this->userId($request);
 
-        $tickets = Ticket::where('user_id', $userId)
-            ->orderByDesc('id')
+        $query = Ticket::where('user_id', $userId);
+
+        $this->applyTableSort($query, $request, 'id', 'desc', 'ticket');
+
+        $tickets = $query
             ->paginate(15)
+            ->withQueryString()
             ->through(fn (Ticket $ticket) => [
                 'id' => (int) $ticket->id,
                 'subject' => $ticket->subject,

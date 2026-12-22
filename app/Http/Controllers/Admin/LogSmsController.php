@@ -52,7 +52,7 @@ class LogSmsController extends Controller
         $operator = trim((string) $request->query('operator', ''));
         $status = (string) $request->query('status', '');
 
-        $logs = LogSms::query()
+        $logsQuery = LogSms::query()
             ->when(in_array($status, ['0', '1'], true), fn ($query) => $query->where('status', (int) $status))
             ->when($operator !== '', fn ($query) => $query->where('operator', 'like', '%'.$operator.'%'))
             ->when($search !== '', function ($query) use ($search) {
@@ -61,8 +61,11 @@ class LogSmsController extends Controller
                         ->orWhere('phone_number', 'like', '%'.$search.'%')
                         ->orWhere('msg', 'like', '%'.$search.'%');
                 });
-            })
-            ->orderByDesc('id')
+            });
+
+        $logs = $this->applyTableSort($logsQuery, $request, 'id', 'desc', 'log_sms', [
+            'phone_number_masked' => 'phone_number',
+        ])
             ->select(['id', 'code', 'operator', 'phone_number', 'msg', 'status'])
             ->paginate(15)
             ->withQueryString()
