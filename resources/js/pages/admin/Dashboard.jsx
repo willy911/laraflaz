@@ -416,12 +416,6 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                         iconClassName="bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-400"
                     />
                     <StatCard
-                        label="Profit Bulan Ini"
-                        value={formatRupiah(stats.profitMonth)}
-                        icon={TrendingUp}
-                        iconClassName="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
-                    />
-                    <StatCard
                         label="Deposit Pending"
                         value={formatNumber(stats.depositPending)}
                         hint={`Total ${formatRupiah(stats.depositPendingAmount)} menunggu konfirmasi`}
