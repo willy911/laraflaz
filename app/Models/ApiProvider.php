@@ -12,7 +12,25 @@ class ApiProvider extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal (`id` diatur database).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'name',
+        'api_id',
+        'api_key',
+        'secret_key',
+        'currency',
+        'kurs',
+        'profit_type',
+        'profit',
+        'is_auto_update',
+        'balance',
+        'status',
+        'is_manual',
+    ];
 
     protected $casts = [
         'kurs' => 'float',

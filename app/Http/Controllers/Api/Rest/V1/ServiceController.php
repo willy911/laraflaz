@@ -13,6 +13,7 @@ class ServiceController extends Controller
     {
         $query = Service::query()
             ->where('status', 1)
+            ->where('api', 1)
             ->with('category')
             ->orderBy('id', 'asc');
 
@@ -46,6 +47,7 @@ class ServiceController extends Controller
     {
         $service = Service::query()
             ->where('status', 1)
+            ->where('api', 1)
             ->with('category')
             ->whereKey((int) $id)
             ->first();

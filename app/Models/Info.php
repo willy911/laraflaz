@@ -12,7 +12,18 @@ class Info extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal (`id` diatur database).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'category',
+        'content',
+        'created_at',
+        'updated_at',
+        'is_popup',
+    ];
 
     protected $casts = [
         'is_popup' => 'integer',

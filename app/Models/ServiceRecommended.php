@@ -14,7 +14,11 @@ class ServiceRecommended extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'service_id',
+        'created_at',
+    ];
 
     /**
      * Alias hasil join `service.name as service_name`.

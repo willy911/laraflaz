@@ -289,6 +289,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/order/{id}', [AdminOrderController::class, 'show'])->whereNumber('id')->name('order.show');
         Route::middleware('admin.owner')->group(function () {
             Route::post('/order/{id}/status', [AdminOrderController::class, 'updateStatus'])->whereNumber('id')->name('order.status');
+            Route::post('/order/{id}/refund', [AdminOrderController::class, 'refund'])->whereNumber('id')->name('order.refund');
             Route::post('/order/{id}/force-refill', [AdminOrderController::class, 'forceRefill'])->whereNumber('id')->name('order.force-refill');
             Route::post('/order/{id}/force-cancel', [AdminOrderController::class, 'forceCancel'])->whereNumber('id')->name('order.force-cancel');
             Route::delete('/order/{id}', [AdminOrderController::class, 'destroy'])->whereNumber('id')->name('order.destroy');
@@ -510,8 +511,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
 // Dokumentasi API (CI Api::documentation/documentationv2) — Inertia, butuh sesi untuk menampilkan kredensial pemilik.
 Route::get('/api/documentation', [LegacyApiExtraController::class, 'documentation'])->name('api.documentation');
 Route::get('/api/documentationv2', [LegacyApiExtraController::class, 'documentationv2'])->name('api.documentationv2');
-// Regenerate api key: menerima secret_key (klien API) atau sesi login (tombol di halaman dokumentasi).
-Route::match(['get', 'post'], '/api/regenerate', [LegacyApiExtraController::class, 'regenerate'])->name('api.regenerate');
+// Regenerate api key: hanya POST + sesi login web (tombol di halaman dokumentasi).
+Route::post('/api/regenerate', [LegacyApiExtraController::class, 'regenerate'])
+    ->middleware('auth')
+    ->name('api.regenerate');
 
 // FlazPay create (CI request/Deposit::new cabang FlazPay) — user membuat/melanjutkan transaksi.
 Route::post('/flazpay/create', [FlazpayCreateController::class, 'create'])
@@ -543,10 +546,10 @@ Route::middleware(['user.active', 'throttle:legacy-request'])->group(function ()
     Route::post('/request/auth/pin', [LegacyAuthAjaxController::class, 'pin'])
         ->middleware('throttle:pin')
         ->name('ajax.auth.pin');
-    Route::match(['get', 'post'], '/request/auth/register', [LegacyAuthAjaxController::class, 'register'])
+    Route::post('/request/auth/register', [LegacyAuthAjaxController::class, 'register'])
         ->middleware('throttle:register')
         ->name('ajax.auth.register');
-    Route::match(['get', 'post'], '/request/auth/register/{refferal}', [LegacyAuthAjaxController::class, 'register'])
+    Route::post('/request/auth/register/{refferal}', [LegacyAuthAjaxController::class, 'register'])
         ->middleware('throttle:register');
     Route::post('/request/auth/forgot_password', [LegacyAuthAjaxController::class, 'forgotPassword'])
         ->middleware('throttle:password-forgot')

@@ -131,6 +131,52 @@ class SharedPropsSecurityTest extends TestCase
         'token',
         'remember_token',
         'log_token',
+        'whitelist_ip',
+    ];
+
+    /**
+     * Allowlist exact field auth.user yang boleh dikirim ke browser.
+     *
+     * @var list<string>
+     */
+    private const SHARED_USER_FIELDS = [
+        'id',
+        'username',
+        'full_name',
+        'email',
+        'whatsapp_number',
+        'balance',
+        'level',
+        'status',
+        'is_verif',
+        'is_read_popup',
+        'mode',
+        'layout',
+        'created_at',
+        'updated_at',
+    ];
+
+    /**
+     * Allowlist exact field auth.admin yang boleh dikirim ke browser.
+     *
+     * @var list<string>
+     */
+    private const SHARED_ADMIN_FIELDS = [
+        'id',
+        'username',
+        'full_name',
+        'level',
+    ];
+
+    /**
+     * Kolom admin yang tidak boleh ikut shared props.
+     *
+     * @var list<string>
+     */
+    private const SENSITIVE_ADMIN_KEYS = [
+        'password',
+        'access',
+        'remember_token',
     ];
 
     /**
@@ -191,6 +237,11 @@ class SharedPropsSecurityTest extends TestCase
                 $authUser = $this->normalize($authUser);
                 $this->assertIsArray($authUser);
                 $this->assertSame((int) $user->getKey(), (int) ($authUser['id'] ?? 0));
+                $this->assertSame(
+                    $this->sortedKeys(self::SHARED_USER_FIELDS),
+                    $this->sortedKeys(array_keys($authUser)),
+                    'auth.user harus berupa array allowlist exact (bukan model penuh).'
+                );
 
                 foreach (self::SENSITIVE_USER_KEYS as $sensitiveKey) {
                     $this->assertArrayNotHasKey(
@@ -199,6 +250,8 @@ class SharedPropsSecurityTest extends TestCase
                         "auth.user tidak boleh memuat key sensitif {$sensitiveKey}."
                     );
                 }
+
+                $this->assertArrayNotHasKey('whitelist_ip', $authUser, 'whitelist_ip tidak boleh bocor lewat auth.user.');
 
                 return true;
             })
@@ -215,6 +268,11 @@ class SharedPropsSecurityTest extends TestCase
 
         $content = (string) $response->getContent();
 
+        $this->assertStringNotContainsString(
+            'whitelist_ip',
+            $content,
+            'Response tidak boleh memuat key whitelist_ip.'
+        );
         $this->assertResponseDoesNotContain((string) $admin->username, $content, 'username admin');
 
         if ($rawUser !== null
@@ -246,6 +304,7 @@ class SharedPropsSecurityTest extends TestCase
 
         $response->assertInertia(fn (Assert $page) => $page
             ->component('guest/Landing')
+            ->where('auth.user', null)
             ->where('auth.admin', null)
             ->missing('unreadTicketsCountAdmin')
             ->whereType('unread_ticket', 'integer')
@@ -273,11 +332,25 @@ class SharedPropsSecurityTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/Dashboard')
+                ->where('auth.user', null)
                 ->where('auth.admin', function ($authAdmin) use ($admin): bool {
                     $authAdmin = $this->normalize($authAdmin);
                     $this->assertIsArray($authAdmin);
                     $this->assertSame((int) $admin->getKey(), (int) ($authAdmin['id'] ?? 0));
                     $this->assertSame((string) $admin->username, (string) ($authAdmin['username'] ?? ''));
+                    $this->assertSame(
+                        $this->sortedKeys(self::SHARED_ADMIN_FIELDS),
+                        $this->sortedKeys(array_keys($authAdmin)),
+                        'auth.admin harus berupa array allowlist exact (bukan model penuh).'
+                    );
+
+                    foreach (self::SENSITIVE_ADMIN_KEYS as $sensitiveKey) {
+                        $this->assertArrayNotHasKey(
+                            $sensitiveKey,
+                            $authAdmin,
+                            "auth.admin tidak boleh memuat key sensitif {$sensitiveKey}."
+                        );
+                    }
 
                     return true;
                 })
@@ -287,6 +360,88 @@ class SharedPropsSecurityTest extends TestCase
                     fn ($count): bool => is_int($count) && $count >= 0
                 )
                 ->etc());
+    }
+
+    public function test_user_and_admin_models_hide_whitelist_ip_and_use_fillable_allowlists(): void
+    {
+        $user = new User;
+        $this->assertContains('whitelist_ip', $user->getHidden(), 'User::$hidden harus memuat whitelist_ip.');
+
+        $expectedUserFillable = [
+            'username',
+            'password',
+            'full_name',
+            'email',
+            'balance',
+            'level',
+            'status',
+            'api_key',
+            'whatsapp_number',
+            'pin',
+            'verification_key',
+            'is_verif',
+            'log_token',
+            'token',
+            'created_at',
+            'updated_at',
+            'is_read_popup',
+            'mode',
+            'layout',
+            'whitelist_ip',
+        ];
+
+        $userFillable = $user->getFillable();
+        $this->assertNotContains('id', $userFillable, 'id tidak boleh mass-assignable.');
+        $this->assertNotContains('remember_token', $userFillable, 'remember_token tidak boleh mass-assignable.');
+        $this->assertSame(
+            $this->sortedKeys($expectedUserFillable),
+            $this->sortedKeys($userFillable),
+            'User::$fillable harus allowlist kolom nyata.'
+        );
+
+        // Kolom di luar allowlist dibuang saat mass assignment.
+        $probeUser = new User(['id' => 999999, 'remember_token' => 'zz-probe-token']);
+        $this->assertNull($probeUser->getKey());
+        $this->assertNull($probeUser->getAttribute('remember_token'));
+
+        $admin = new Admin;
+        $this->assertContains('password', $admin->getHidden());
+        $this->assertContains('remember_token', $admin->getHidden());
+
+        $expectedAdminFillable = [
+            'username',
+            'password',
+            'full_name',
+            'level',
+            'access',
+        ];
+
+        $adminFillable = $admin->getFillable();
+        $this->assertNotContains('id', $adminFillable, 'id tidak boleh mass-assignable.');
+        $this->assertNotContains('remember_token', $adminFillable, 'remember_token tidak boleh mass-assignable.');
+        $this->assertSame(
+            $this->sortedKeys($expectedAdminFillable),
+            $this->sortedKeys($adminFillable),
+            'Admin::$fillable harus allowlist kolom nyata.'
+        );
+
+        $probeAdmin = new Admin(['id' => 999999, 'remember_token' => 'zz-probe-token']);
+        $this->assertNull($probeAdmin->getKey());
+        $this->assertNull($probeAdmin->getAttribute('remember_token'));
+    }
+
+    /**
+     * Urutkan key secara deterministik untuk perbandingan allowlist exact.
+     *
+     * @param  array<int, int|string>  $keys
+     * @return list<string>
+     */
+    private function sortedKeys(array $keys): array
+    {
+        $normalized = array_map('strval', array_values($keys));
+        sort($normalized, SORT_STRING);
+
+        return $normalized;
     }
 
     /**

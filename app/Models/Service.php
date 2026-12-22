@@ -16,7 +16,27 @@ class Service extends Model
     // Tabel service hanya punya updated_at (NOT NULL), tanpa created_at.
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'service_category_id',
+        'api_id',
+        'api_service_id',
+        'name',
+        'description',
+        'price',
+        'profit',
+        'custom_profit',
+        'min',
+        'max',
+        'status',
+        'api',
+        'is_refill',
+        'is_cancel',
+        'is_auto_update',
+        'type',
+        'time',
+        'updated_at',
+    ];
 
     protected $casts = [
         'price' => 'float',

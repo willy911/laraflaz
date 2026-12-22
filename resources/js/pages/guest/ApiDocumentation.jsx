@@ -627,17 +627,39 @@ export default function ApiDocumentation({ version, secretKey, apiKey, apiUrl, a
         setBusy(true);
         setMessage('');
         try {
+            const csrfToken =
+                typeof document !== 'undefined'
+                    ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+                    : null;
+            const xsrfCookie =
+                typeof document !== 'undefined'
+                    ? document.cookie
+                          .split('; ')
+                          .find((cookie) => cookie.startsWith('XSRF-TOKEN='))
+                          ?.slice('XSRF-TOKEN='.length)
+                    : null;
+            const headers = {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+
+            if (csrfToken) {
+                headers['X-CSRF-TOKEN'] = csrfToken;
+            } else if (xsrfCookie) {
+                headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfCookie);
+            }
+
             const response = await fetch(regenerateUrl, {
-                method: 'GET',
+                method: 'POST',
                 credentials: 'same-origin',
-                headers: { Accept: 'application/json' },
+                headers,
             });
             const data = await response.json();
-            if (typeof data?.result === 'string' && data.result !== '') {
+            if (response.ok && typeof data?.result === 'string' && data.result !== '') {
                 setCurrentApiKey(data.result);
                 setMessage(data.msg || 'API Key berhasil dibuat ulang.');
             } else {
-                setMessage(data?.data || 'Gagal membuat ulang API Key.');
+                setMessage(data?.data || data?.message || 'Gagal membuat ulang API Key.');
             }
         } catch {
             setMessage('Gagal membuat ulang API Key.');

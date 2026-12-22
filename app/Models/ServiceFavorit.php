@@ -14,7 +14,13 @@ class ServiceFavorit extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'category_id',
+        'service_id',
+        'user_id',
+        'created_at',
+    ];
 
     /**
      * Alias hasil join `service.name as service_name`.

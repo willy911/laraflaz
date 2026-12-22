@@ -91,9 +91,11 @@ class DepositCreationService
             ? (float) $data['amount']
             : 0.0;
 
-        $minDeposit = (float) $method->min_deposit;
+        // Minimum efektif minimal 1 agar min_deposit 0/negatif tidak membuka
+        // celah amount nol/negatif/non-finite (mencegah bypass legacy).
+        $minDeposit = max(1.0, (float) $method->min_deposit);
 
-        if ($amountInput < $minDeposit) {
+        if (! is_finite($amountInput) || $amountInput <= 0 || $amountInput < $minDeposit) {
             // Helper currency() CI: number_format 0 desimal gaya id
             // (codew_helper.php), di sini dengan awalan 'Rp '.
             throw new DepositCreationException(

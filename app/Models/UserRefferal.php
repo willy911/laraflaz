@@ -12,5 +12,11 @@ class UserRefferal extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'user_id',
+        'user_refferal_id',
+        'created_at',
+        'updated_at',
+    ];
 }

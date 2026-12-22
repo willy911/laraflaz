@@ -46,6 +46,8 @@ use Throwable;
  */
 class OrderPlacementService
 {
+    private const MAX_QUANTITY = 1000000000;
+
     public function __construct(private readonly CustomPriceCalculator $customPriceCalculator) {}
 
     /**
@@ -91,9 +93,21 @@ class OrderPlacementService
         $customLink = $this->cleanNullableString($data['custom_link'] ?? null);
 
         // CHECK SERVICE TYPE (quantity turunan) //
-        $quantity = isset($data['quantity']) && is_numeric($data['quantity'])
-            ? (int) $data['quantity']
-            : 0;
+        $min = (int) $service->min;
+        $max = (int) $service->max;
+
+        // Layanan dengan max <= 0 ditolak (bukan dianggap tanpa batas).
+        if ($max <= 0) {
+            throw new OrderPlacementException('Jumlah pesanan tidak sesuai.');
+        }
+
+        $isDerivedQuantity = $service->type === 'Custom Comments'
+            || (! $isApiChannel && in_array($service->type, ['Package', 'Mentions Custom List'], true));
+
+        // Input quantity non-turunan diparse ketat: hanya bilangan bulat
+        // positif (int atau string digit); float/desimal/teks/negatif/nol
+        // menjadi 0 dan ditolak pemeriksaan batas di bawah.
+        $quantity = $isDerivedQuantity ? 0 : $this->parseStrictQuantity($data['quantity'] ?? null);
 
         if ($service->type === 'Custom Comments') {
             // CI memakai explode('\r\n', ...) (literal single-quote); maksudnya
@@ -104,7 +118,7 @@ class OrderPlacementService
         }
 
         if (! $isApiChannel && $service->type === 'Package') {
-            $quantity = (int) $service->max;
+            $quantity = $max;
         }
 
         if (! $isApiChannel && $service->type === 'Mentions Custom List') {
@@ -115,14 +129,11 @@ class OrderPlacementService
         // END CHECK SERVICE TYPE //
 
         // CHECK ORDER DETAIL //
-        $min = (int) $service->min;
-        $max = (int) $service->max;
-
-        if ($quantity < $min) {
+        if ($quantity < 1 || $quantity > self::MAX_QUANTITY) {
             throw new OrderPlacementException('Jumlah pesanan tidak sesuai.');
         }
 
-        if ($max > 0 && $quantity > $max) {
+        if ($quantity < $min || $quantity > $max) {
             throw new OrderPlacementException('Jumlah pesanan tidak sesuai.');
         }
         // END CHECK ORDER DETAIL //
@@ -698,6 +709,28 @@ class OrderPlacementService
         $cleaned = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $name);
 
         return is_string($cleaned) ? trim($cleaned) : $name;
+    }
+
+    /**
+     * Parse quantity secara ketat: hanya bilangan bulat (int atau string
+     * digit, tanpa tanda/desimal/eksponen). Nilai lain -> 0 agar ditolak
+     * pemeriksaan batas.
+     */
+    private function parseStrictQuantity(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_string($value)) {
+            $trimmed = trim($value);
+
+            if ($trimmed !== '' && preg_match('/^[0-9]+$/', $trimmed) === 1) {
+                return (int) $trimmed;
+            }
+        }
+
+        return 0;
     }
 
     private function countNonEmptyLines(?string $value): int

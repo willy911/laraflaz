@@ -155,7 +155,7 @@ class LegacyServiceAjaxController extends Controller
         $detail .= '<b> Harga : Rp. '.$this->currency($price).' '.$notes.' </b>';
         $detail .= '<hr>';
         $detail .= '<b>Deskripsi : </b></br>';
-        $detail .= nl2br((string) $service->description).'</br>';
+        $detail .= nl2br(e((string) $service->description)).'</br>';
         $detail .= '<hr>';
         $detail .= '<b>Waktu rata-rata : </b></br>';
         $detail .= $avgTime.'</br>';
@@ -264,7 +264,11 @@ class LegacyServiceAjaxController extends Controller
             return response()->json('Not found');
         }
 
-        $description = str_replace('\r\nd', '<br/>', (string) $service->description);
+        // Escape konten layanan sebelum disusun menjadi HTML; konversi
+        // penanda baris CI dilakukan setelah escape agar tag <br/> yang
+        // dihasilkan tetap HTML, bukan ikut ter-escape.
+        $description = e((string) $service->description);
+        $description = str_replace('\r\nd', '<br/>', $description);
         $description = str_replace('\\r\\n', '<br/>', $description);
         $refill = $service->is_refill == '1' ? 'Ya' : 'Tidak';
         $cancel = $service->is_cancel == '1' ? 'Ya' : 'Tidak';
@@ -278,7 +282,7 @@ class LegacyServiceAjaxController extends Controller
         $html .= '        </tr>';
         $html .= '        <tr>';
         $html .= '            <th style="background-color: rgba(var(--bs-primary-rgb), 0.2);">Service</th>';
-        $html .= '            <td>'.$service->name.'</td>';
+        $html .= '            <td>'.e((string) $service->name).'</td>';
         $html .= '        </tr>';
         $html .= '        <tr>';
         $html .= '            <th style="background-color: rgba(var(--bs-primary-rgb), 0.2);">Min / Max</th>';
@@ -294,7 +298,7 @@ class LegacyServiceAjaxController extends Controller
         $html .= '        </tr>';
         $html .= '        <tr>';
         $html .= '            <th style="background-color: rgba(var(--bs-primary-rgb), 0.2);">Type</th>';
-        $html .= '            <td>'.$service->type.'</td>';
+        $html .= '            <td>'.e((string) $service->type).'</td>';
         $html .= '        </tr>';
         $html .= '        <tr>';
         $html .= '            <th style="background-color: rgba(var(--bs-primary-rgb), 0.2);">Refill</th>';
@@ -483,7 +487,7 @@ class LegacyServiceAjaxController extends Controller
         $detail .= htmlspecialchars((string) $service->name, ENT_QUOTES, 'UTF-8').'<br />';
         $detail .= '<b> Harga : Rp. '.$this->currency($price).' '.$notes.'</b>';
         $detail .= '<hr>';
-        $detail .= '<b>Deskripsi : </b><br />'.nl2br($description).'<br />';
+        $detail .= '<b>Deskripsi : </b><br />'.nl2br(e($description)).'<br />';
         $detail .= '<hr>';
         $detail .= '<b>Waktu rata-rata : </b><br />'.$avgTime.'<br />';
         $detail .= $statsHtml;

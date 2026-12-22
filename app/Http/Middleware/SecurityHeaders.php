@@ -8,17 +8,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Header keamanan global (T13): Content-Security-Policy + pertahanan dasar
- * (anti MIME sniffing, referrer policy, clickjacking).
+ * (anti MIME sniffing, referrer policy, clickjacking, HSTS).
  *
  * CSP disesuaikan dengan aset app saat ini:
  *  - inline <style> dan script Inertia/Vite (@routes, @viteReactRefresh, @vite)
  *    membutuhkan 'unsafe-inline' pada style-src/script-src.
  *  - font brand dimuat dari https://fonts.bunny.net.
+ * HSTS dikirim untuk request secure atau environment production.
  * Header yang sudah ada pada response tidak ditimpa.
  */
 class SecurityHeaders
 {
     public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.bunny.net; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+
+    public const HSTS = 'max-age=31536000; includeSubDomains';
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -30,6 +33,10 @@ class SecurityHeaders
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'X-Frame-Options' => 'SAMEORIGIN',
         ];
+
+        if ($request->secure() || app()->environment('production')) {
+            $headers['Strict-Transport-Security'] = self::HSTS;
+        }
 
         foreach ($headers as $name => $value) {
             if (! $response->headers->has($name)) {

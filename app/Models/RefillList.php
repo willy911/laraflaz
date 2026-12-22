@@ -14,7 +14,19 @@ class RefillList extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'api_id',
+        'user_id',
+        'order_id',
+        'service',
+        'target',
+        'status',
+        'api_refill_id',
+        'api_log_refill',
+        'created_at',
+        'updated_at',
+    ];
 
     /**
      * Snapshot nama layanan dibersihkan saat dibaca (mojibake + entitas HTML legacy).

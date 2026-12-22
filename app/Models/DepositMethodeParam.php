@@ -12,7 +12,14 @@ class DepositMethodeParam extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'pertama',
+        'kedua',
+        'rate_key',
+        'methode_id',
+        'type',
+    ];
 
     protected $casts = [
         'rate_key' => 'float',

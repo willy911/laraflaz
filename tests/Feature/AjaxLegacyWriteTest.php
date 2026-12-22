@@ -213,6 +213,43 @@ class AjaxLegacyWriteTest extends TestCase
         );
     }
 
+    public function test_register_route_is_post_only_and_post_still_works(): void
+    {
+        // GET ke endpoint register legacy tidak lagi diizinkan (route hanya POST).
+        $this->get('/request/auth/register')->assertStatus(405);
+        $this->get('/request/auth/register/zzajwref')->assertStatus(405);
+
+        $register = function (string $suffix, ?string $referral = null): void {
+            // Maks 12 karakter sesuai validasi username register legacy.
+            $username = 'zzajw'.$suffix.Str::lower(Str::random(3));
+            $payload = [
+                'email' => $username.'@example.test',
+                'full_name' => 'ZZ Route Register',
+                'username' => $username,
+                'password' => 'rahasia123',
+                'confirm_password' => 'rahasia123',
+                'whatsapp_number' => '62'.random_int(1000000000, 9999999999),
+                'terms' => '1',
+            ];
+
+            $url = $referral === null
+                ? '/request/auth/register'
+                : '/request/auth/register/'.$referral;
+
+            $response = $this->postJson($url, $payload);
+
+            $response->assertOk()->assertJsonPath('result', true);
+            $this->assertSame('alert', $response->json('type'));
+
+            $created = User::query()->where('username', $username)->first();
+            $this->assertNotNull($created, 'POST register harus tetap membuat user.');
+            $this->createdUserIds[] = $created->id;
+        };
+
+        $register('rp');
+        $register('rr', 'zzajwref');
+    }
+
     public function test_forgot_password_unknown_email_returns_generic_success_without_token(): void
     {
         $controller = app(LegacyAuthAjaxController::class);

@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsureAdminOwner;
 use App\Http\Middleware\EnsureUserActive;
 use App\Http\Middleware\EnsureWebsiteNotUnderMaintenance;
+use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\VerifyManiStatusAccess;
@@ -26,8 +27,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'mani.access' => VerifyManiStatusAccess::class,
         ]);
 
-        // Header keamanan global (CSP, nosniff, referrer, clickjacking).
+        // Header keamanan global (CSP, nosniff, referrer, clickjacking, HSTS).
         $middleware->append(SecurityHeaders::class);
+        // Redirect HTTP -> HTTPS (301) saat production (menghormati trusted proxy).
+        $middleware->append(ForceHttps::class);
 
         // Rate limiter bernama "api" untuk seluruh grup route API (legacy + REST v1).
         $middleware->throttleApi('api');

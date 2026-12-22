@@ -12,7 +12,17 @@ class LogBalanceUsage extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'user_id',
+        'type',
+        'category',
+        'amount',
+        'beginning_balance',
+        'last_balance',
+        'description',
+        'created_at',
+    ];
 
     protected $casts = [
         'amount' => 'float',

@@ -12,7 +12,19 @@ class DepositMethod extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'image',
+        'name',
+        'type',
+        'category',
+        'rate',
+        'description',
+        'min_deposit',
+        'payment_gateway',
+        'payment_gateway_code',
+        'status',
+    ];
 
     protected $casts = [
         'rate' => 'float',

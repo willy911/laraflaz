@@ -14,7 +14,17 @@ class CustomPrice extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal (`id` diatur database).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'user_id',
+        'service_id',
+        'price',
+        'profit',
+    ];
 
     protected $casts = [
         'price' => 'float',

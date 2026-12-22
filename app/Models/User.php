@@ -16,7 +16,35 @@ class User extends Authenticatable
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal. `id` dan
+     * `remember_token` sengaja tidak termasuk (diatur internal Laravel
+     * atau lewat forceFill).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'username',
+        'password',
+        'full_name',
+        'email',
+        'balance',
+        'level',
+        'status',
+        'api_key',
+        'whatsapp_number',
+        'pin',
+        'verification_key',
+        'is_verif',
+        'log_token',
+        'token',
+        'created_at',
+        'updated_at',
+        'is_read_popup',
+        'mode',
+        'layout',
+        'whitelist_ip',
+    ];
 
     protected $hidden = [
         'password',
@@ -26,6 +54,7 @@ class User extends Authenticatable
         'log_token',
         'remember_token',
         'verification_key',
+        'whitelist_ip',
     ];
 
     protected $casts = [

@@ -14,7 +14,15 @@ class ServiceLog extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'service_id',
+        'name',
+        'type',
+        'note',
+        'update_type',
+        'updated_at',
+    ];
 
     /**
      * Nama layanan pada log dibersihkan saat dibaca (mojibake + entitas HTML legacy)

@@ -15,7 +15,35 @@ class OrderList extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'user_id',
+        'service_id',
+        'service',
+        'target',
+        'quantity',
+        'price',
+        'profit',
+        'status',
+        'is_api',
+        'is_refund',
+        'is_refill',
+        'is_cancel',
+        'total_refund',
+        'api_id',
+        'api_order_id',
+        'api_log_order',
+        'api_log_status',
+        'start_count',
+        'remains',
+        'ip_address',
+        'custom_comments',
+        'custom_link',
+        'next_refill',
+        'next_cancel',
+        'created_at',
+        'updated_at',
+    ];
 
     protected $casts = [
         'price' => 'float',

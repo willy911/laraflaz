@@ -15,5 +15,18 @@ class ServiceStatsCache extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'service_id',
+        'average_time_text',
+        'total_orders',
+        'pending_count',
+        'in_progress_count',
+        'processing_count',
+        'success_count',
+        'partial_count',
+        'error_count',
+        'recent_success_json',
+        'updated_at',
+    ];
 }

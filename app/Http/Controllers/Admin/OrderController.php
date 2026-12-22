@@ -11,6 +11,7 @@ use App\Models\ServiceCategory;
 use App\Models\User;
 use App\Services\Legacy\LegacyOrderActionException;
 use App\Services\Legacy\OrderActionService;
+use App\Services\Order\OrderRefundService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -355,6 +356,13 @@ class OrderController extends Controller
             'status.in' => 'Status tidak valid.',
         ]);
 
+        // Error/Partial memicu refund otomatis cron; hanya boleh lewat aksi
+        // Refund eksplisit (refund()) yang mencatat aktor admin.
+        if (in_array($validated['status'], ['Error', 'Partial'], true)) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Status Error/Partial hanya dapat diubah melalui aksi Refund eksplisit.');
+        }
+
         // CI Order::status(): hanya kolom status (+ updated_at) yang diubah.
         $order->forceFill([
             'status' => $validated['status'],
@@ -363,6 +371,88 @@ class OrderController extends Controller
 
         return back(fallback: self::INDEX_PATH)
             ->with('responseSuccess', 'Data #'.$order->id.' berhasil diubah.');
+    }
+
+    /**
+     * Aksi refund eksplisit admin: ubah status order ke Error/Partial, lalu
+     * kredit saldo user lewat OrderRefundService dalam satu transaksi.
+     * is_refund dikunci 1 sehingga cron tidak memproses ulang order ini;
+     * log saldo mencatat ID admin pelaku.
+     */
+    public function refund(Request $request, $id): RedirectResponse
+    {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
+        $order = OrderList::query()->findOrFail($id);
+
+        if (! User::query()->whereKey($order->user_id)->exists()) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Pengguna pemilik pesanan tidak ditemukan.');
+        }
+
+        if ((int) $order->is_refund !== 0) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Pesanan sudah direfund.');
+        }
+
+        $validated = $request->validate([
+            'status' => ['nullable', 'string', Rule::in(['Error', 'Partial'])],
+            'remains' => ['nullable', 'integer', 'min:0'],
+        ], [
+            'status.in' => 'Status refund hanya boleh Error atau Partial.',
+            'remains.integer' => 'Jumlah akhir harus berupa angka bulat.',
+            'remains.min' => 'Jumlah akhir tidak boleh negatif.',
+        ]);
+
+        $targetStatus = (string) ($validated['status'] ?? 'Error');
+        $remains = array_key_exists('remains', $validated) && $validated['remains'] !== null
+            ? (int) $validated['remains']
+            : null;
+
+        if ($targetStatus === 'Partial') {
+            $quantity = (int) $order->quantity;
+
+            // Partial wajib punya remains bermakna agar nominal refund tidak
+            // nol; status Partial dengan remains 0 akan mengunci is_refund=1
+            // tanpa mengkredit apa pun.
+            if ($remains === null || $remains < 1 || $remains > $quantity) {
+                throw ValidationException::withMessages([
+                    'remains' => 'Jumlah akhir (remains) untuk refund Partial harus antara 1 dan '.$quantity.'.',
+                ]);
+            }
+        }
+
+        $admin = $request->user('admin') ?? Auth::guard('admin')->user();
+        $adminId = $admin !== null ? (int) $admin->id : null;
+
+        try {
+            DB::transaction(function () use ($order, $targetStatus, $remains, $adminId): void {
+                $attributes = [
+                    'status' => $targetStatus,
+                    'updated_at' => now()->toDateTimeString(),
+                ];
+
+                if ($remains !== null) {
+                    $attributes['remains'] = $remains;
+                }
+
+                $order->forceFill($attributes)->save();
+
+                $fresh = OrderList::query()->findOrFail($order->id);
+
+                if (! app(OrderRefundService::class)->refundOrder($fresh, $adminId)) {
+                    throw new \RuntimeException('Refund order gagal diproses.');
+                }
+            });
+        } catch (\Throwable) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Refund order gagal diproses.');
+        }
+
+        return back(fallback: self::INDEX_PATH)
+            ->with('responseSuccess', 'Refund order #'.$order->id.' berhasil diproses.');
     }
 
     /**
@@ -455,6 +545,8 @@ class OrderController extends Controller
         $canForceRefill = (int) $order->is_refill === 1 && $normalizedStatus === 'success';
         $canForceCancel = (int) $order->is_cancel === 1
             && ! in_array($normalizedStatus, ['success', 'partial', 'error', 'canceled'], true);
+        $canRefund = (int) $order->is_refund === 0
+            && ! in_array($normalizedStatus, ['success', 'canceled'], true);
 
         $data = [
             'id' => (int) $order->id,
@@ -477,6 +569,7 @@ class OrderController extends Controller
             'is_cancel' => (int) $order->is_cancel,
             'can_force_refill' => $canForceRefill,
             'can_force_cancel' => $canForceCancel,
+            'can_refund' => $canRefund,
             'created_at' => $order->created_at,
             'updated_at' => $order->updated_at,
         ];

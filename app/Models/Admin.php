@@ -13,7 +13,19 @@ class Admin extends Authenticatable
     // Tabel admin tidak memiliki kolom created_at/updated_at.
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal. `id` dan
+     * `remember_token` sengaja tidak termasuk.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'username',
+        'password',
+        'full_name',
+        'level',
+        'access',
+    ];
 
     protected $hidden = [
         'password',

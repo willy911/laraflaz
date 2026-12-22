@@ -14,7 +14,17 @@ class Ticket extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'user_id',
+        'type',
+        'subject',
+        'status',
+        'is_read_admin',
+        'is_read_user',
+        'created_at',
+        'updated_at',
+    ];
 
     protected $casts = [
         'is_read_admin' => 'integer',

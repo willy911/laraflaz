@@ -15,7 +15,11 @@ class ServiceCategory extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'slug',
+        'name',
+    ];
 
     /**
      * Nama kategori dibersihkan saat dibaca (mojibake + entitas HTML legacy)

@@ -1,0 +1,35 @@
+# Root .htaccess — pengaman tambahan bila document root server mengarah ke
+# root proyek (bukan ke public/). Deploy yang disarankan tetap: document root
+# = public/. File ini tidak mengubah public/.htaccess.
+
+<IfModule mod_autoindex.c>
+    Options -Indexes
+</IfModule>
+
+<IfModule mod_dir.c>
+    DirectoryIndex index.php
+</IfModule>
+
+# Tolak dotfile dan file konfigurasi sensitif (mis. .env, .git, .htaccess).
+<FilesMatch "^(\.env(\..*)?|\.git.*|\.ht.*)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Tolak akses segmen dotfile (.env, .git, ...) kecuali ACME .well-known.
+    RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L]
+
+    # Bila docroot salah (root proyek), arahkan request ke public/.
+    # Hindari loop untuk request yang sudah diawali /public/.
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

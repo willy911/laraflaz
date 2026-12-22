@@ -36,15 +36,12 @@ use Inertia\Response;
  * - regenerate(): CI memakai user sesi login tanpa parameter dan selalu
  *   membalas {"result": <api_key BARU>, "type": "alert", "msg": ...}
  *   (kunci `result` ditulis dua kali di CI, nilai terakhir yang menang).
- *   Di sini user juga boleh diautentikasi lewat secret_key + api_key
- *   (pola LegacyApiController) agar endpoint bisa dipakai tanpa sesi;
- *   bila secret_key diisi, kredensial wajib valid dan dicek lebih dulu.
+ *   Hanya sesi login web yang diterima (route: POST + middleware auth);
+ *   kredensial secret_key/api_key tidak lagi mengautentikasi regenerate.
  */
 class LegacyApiExtraController extends Controller
 {
     private const SECRET_MESSAGE = 'Secret key salah';
-
-    private const API_KEY_MESSAGE = 'Api key salah';
 
     public function __construct(
         private OrderPlacementService $orderPlacementService,
@@ -82,12 +79,14 @@ class LegacyApiExtraController extends Controller
      * Lib::generate_api_key(): md5(...) = 32 karakter heksadesimal kecil.
      * Kunci lama otomatis tidak valid karena nilai di DB diganti.
      */
-    public function regenerate(Request $request): JsonResponse
+    public function regenerate(): JsonResponse
     {
-        $user = $this->resolveRegenerateUser($request);
+        // Hanya sesi login web (route dijaga middleware auth); kredensial
+        // query string tidak pernah dipakai untuk merotasi api_key.
+        $user = Auth::user();
 
         if (! $user instanceof User) {
-            return response()->json(['status' => false, 'data' => $user]);
+            return response()->json(['status' => false, 'data' => self::SECRET_MESSAGE]);
         }
 
         $newApiKey = $this->generateApiKey((string) $user->api_key);
@@ -100,47 +99,6 @@ class LegacyApiExtraController extends Controller
             'type' => 'alert',
             'msg' => 'API Key berhasil dibuat ulang.',
         ]);
-    }
-
-    /**
-     * @return User|string User terpilih, atau pesan error ala CI.
-     */
-    private function resolveRegenerateUser(Request $request): User|string
-    {
-        // Jalur kredensial API: secret_key terenkripsi berisi id user.
-        if ($request->filled('secret_key')) {
-            $userId = LegacyCrypto::decrypt((string) $request->input('secret_key'));
-
-            if ($userId === null || $userId === '' || ! ctype_digit($userId)) {
-                return self::SECRET_MESSAGE;
-            }
-
-            $user = User::query()
-                ->where('id', $userId)
-                ->where('status', 1)
-                ->first();
-
-            if (! $user) {
-                return self::SECRET_MESSAGE;
-            }
-
-            $expectedApiKey = (string) $user->api_key;
-            $providedApiKey = (string) $request->input('api_key');
-            if ($expectedApiKey === '' || $providedApiKey === ''
-                || ! hash_equals($expectedApiKey, $providedApiKey)) {
-                return self::API_KEY_MESSAGE;
-            }
-
-            return $user;
-        }
-
-        // Jalur sesi login (persis perilaku CI regenerate()).
-        $user = Auth::user();
-        if ($user instanceof User) {
-            return $user;
-        }
-
-        return self::SECRET_MESSAGE;
     }
 
     private function generateApiKey(string $currentApiKey): string

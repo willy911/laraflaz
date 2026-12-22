@@ -170,8 +170,10 @@ class LegacyApiWriteController extends Controller
 
         $validator = Validator::make($request->all(), [
             'method' => ['required', 'numeric'],
-            'amount' => ['required', 'numeric'],
+            'amount' => ['required', 'numeric', 'gt:0'],
             'phone_number' => ['nullable', 'numeric'],
+        ], [
+            'amount.gt' => 'Jumlah deposit harus lebih dari 0',
         ]);
 
         if ($validator->fails()) {

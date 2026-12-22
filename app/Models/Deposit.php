@@ -13,7 +13,21 @@ class Deposit extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'user_id',
+        'deposit_method_id',
+        'amount',
+        'balance',
+        'status',
+        'phone_number',
+        'payment_gateway',
+        'payment_gateway_response',
+        'payment_gateway_callback',
+        'reference',
+        'created_at',
+        'updated_at',
+    ];
 
     protected $casts = [
         'amount' => 'float',

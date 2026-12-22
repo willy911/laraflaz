@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Notifications\ResetPasswordMail;
 use App\Services\Captcha\CaptchaVerifier;
 use App\Services\Mail\WebsiteConfigSmtp;
+use App\Support\UserSessionRevoker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -143,10 +144,12 @@ class PasswordResetController extends Controller
         ], function (User $user, string $password): void {
             $user->forceFill([
                 'password' => Hash::make($password),
-                'remember_token' => Str::random(60),
                 'token' => '',
                 'log_token' => '',
-            ])->save();
+            ]);
+
+            // Rotasi remember_token (satu kali save) + cabut semua sesi user.
+            app(UserSessionRevoker::class)->revoke($user);
         });
 
         if ($status === Password::PASSWORD_RESET) {

@@ -20,22 +20,34 @@ use Illuminate\Support\Facades\DB;
  *  3. Kurangi order.price & order.profit sebesar nominal tsb, dan tambahkan
  *     nominal price ke order.total_refund.
  *  4. Kredit saldo user + log_balance_usage kategori 'refund order'
- *     (type plus, deskripsi 'Pengembalian dana pesanan #<id>.').
+ *     (type plus, deskripsi 'Pengembalian dana pesanan #<id>.'; bila
+ *     dipicu admin manual, deskripsi memuat ID admin pelaku).
  *
- * Aman diulang: flag is_refund mencegah refund ganda.
+ * Hanya order berstatus Error/Partial yang boleh direfund; status lain
+ * ditolak tanpa menyentuh data. Aman diulang: flag is_refund mencegah
+ * refund ganda.
  */
 class OrderRefundService
 {
     /**
-     * Refund order bila belum pernah direfund.
+     * Refund order bila berstatus Error/Partial dan belum pernah direfund.
      *
-     * @return bool true bila refund berhasil, false bila order sudah direfund.
+     * @param  int|null  $adminId  ID admin pemicu refund manual; null untuk cron otomatis.
+     * @return bool true bila refund berhasil, false bila order sudah direfund
+     *              atau statusnya bukan Error/Partial.
      */
-    public function refundOrder(OrderList $value): bool
+    public function refundOrder(OrderList $value, ?int $adminId = null): bool
     {
-        $now = now()->format('Y-m-d H:i:s');
+        if (! in_array((string) $value->status, ['Error', 'Partial'], true)) {
+            return false;
+        }
 
-        return DB::transaction(function () use ($value, $now): bool {
+        $now = now()->format('Y-m-d H:i:s');
+        $description = $adminId !== null
+            ? 'Pengembalian dana pesanan #'.$value->id.' (refund manual admin #'.$adminId.').'
+            : 'Pengembalian dana pesanan #'.$value->id.'.';
+
+        return DB::transaction(function () use ($value, $now, $description): bool {
             // Lock ala CI: hanya proses yang berhasil "mengambil" flag
             // is_refund 0->1 yang boleh melanjutkan.
             $affected = OrderList::query()
@@ -88,7 +100,7 @@ class OrderRefundService
                     'amount' => $price,
                     'beginning_balance' => $beginningBalance,
                     'last_balance' => $lastBalance,
-                    'description' => 'Pengembalian dana pesanan #'.$value->id.'.',
+                    'description' => $description,
                     'created_at' => $now,
                 ]);
             }

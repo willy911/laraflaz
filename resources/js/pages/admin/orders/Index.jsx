@@ -10,6 +10,7 @@ import {
     RefreshCw,
     RotateCcw,
     Trash2,
+    Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
@@ -73,6 +74,9 @@ function statusButtonVariant(status) {
     return STATUS_BUTTON_VARIANTS[status] ?? 'secondary';
 }
 
+// Error/Partial memicu refund otomatis cron; hanya boleh lewat aksi Refund eksplisit.
+const REFUND_ONLY_STATUSES = ['Error', 'Partial'];
+
 // Status yang trigger-nya menampilkan progress bar biru di belakang label.
 const PROGRESS_STATUSES = ['In progress', 'Processing'];
 
@@ -114,6 +118,7 @@ function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
         ? `Progres ${Math.round(progress)}% (sisa ${formatInteger(order.remains)} dari ${formatInteger(order.quantity)})`
         : '';
     const statusText = displayValue(order.status);
+    const selectableStatuses = statuses.filter((status) => !REFUND_ONLY_STATUSES.includes(status));
     const statusIcon = updating ? (
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
     ) : (
@@ -164,7 +169,7 @@ function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-40">
-                {statuses.map((status) => (
+                {selectableStatuses.map((status) => (
                     <DropdownMenuItem
                         key={status}
                         disabled={updating || status === order.status}
@@ -397,6 +402,33 @@ export default function OrderIndex({
             confirmVariant: 'warning',
             onConfirm: () => {
                 router.post(`/admin/order/${order.id}/force-cancel`, {}, { preserveScroll: true });
+            },
+        });
+    };
+
+    const handleRefund = (order) => {
+        confirm({
+            title: 'Refund Order',
+            description: `Refund order #${order.id} ke saldo pengguna? Status order akan diubah menjadi Error dan saldo langsung dikreditkan.`,
+            confirmLabel: 'Refund',
+            confirmVariant: 'warning',
+            onConfirm: () => {
+                router.post(
+                    `/admin/order/${order.id}/refund`,
+                    { status: 'Error' },
+                    {
+                        preserveScroll: true,
+                        preserveState: true,
+                        onError: (errors) => {
+                            const firstError =
+                                errors && typeof errors === 'object'
+                                    ? Object.values(errors).find((value) => typeof value === 'string' && value !== '')
+                                    : null;
+
+                            toast.error(firstError || 'Gagal memproses refund order.');
+                        },
+                    },
+                );
             },
         });
     };
@@ -669,6 +701,18 @@ export default function OrderIndex({
                                 <Ban className="h-4 w-4" aria-hidden="true" />
                             </Button>
                         )}
+                        {order.can_refund === true && (
+                            <Button
+                                type="button"
+                                variant="warning"
+                                size="icon"
+                                onClick={() => handleRefund(order)}
+                                title="Refund"
+                                aria-label={`Refund order #${order.id}`}
+                            >
+                                <Undo2 className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        )}
                         <Button
                             type="button"
                             variant="destructive"
@@ -682,7 +726,7 @@ export default function OrderIndex({
                     </div>
                 );
             },
-            width: '180px',
+            width: '220px',
         },
     ];
 

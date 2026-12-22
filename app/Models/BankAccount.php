@@ -12,5 +12,19 @@ class BankAccount extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal (`id` diatur database).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'type',
+        'name',
+        'username',
+        'pin',
+        'otp',
+        'token',
+        'access_token',
+        'payment_gateway',
+    ];
 }

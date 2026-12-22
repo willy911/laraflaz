@@ -12,5 +12,11 @@ class TicketReply extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'ticket_id',
+        'sender',
+        'msg',
+        'created_at',
+    ];
 }

@@ -552,7 +552,7 @@ class LegacyWriteAjaxController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'msg' => ['required', 'string'],
+            'msg' => ['required', 'string', 'min:1', 'max:5000'],
         ]);
 
         if ($validator->fails()) {
@@ -570,24 +570,63 @@ class LegacyWriteAjaxController extends Controller
             return $this->json(false, 'alert', 'Tiket tidak tersedia');
         }
 
-        DB::transaction(function () use ($ticket, $request): void {
+        if ($this->isTicketClosed($ticket->status)) {
+            return $this->json(false, 'alert', 'Tiket sudah ditutup dan tidak dapat dibalas.');
+        }
+
+        $failure = null;
+
+        DB::transaction(function () use ($ticket, $request, &$failure): void {
+            // Kunci baris tiket agar status tidak berubah menjadi Closed di
+            // antara pengecekan dan penulisan balasan.
+            $locked = Ticket::query()
+                ->whereKey($ticket->id)
+                ->where('user_id', $ticket->user_id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $locked) {
+                $failure = 'not_found';
+
+                return;
+            }
+
+            if ($this->isTicketClosed($locked->status)) {
+                $failure = 'closed';
+
+                return;
+            }
+
             $now = now();
 
             TicketReply::query()->create([
-                'ticket_id' => $ticket->id,
+                'ticket_id' => $locked->id,
                 'sender' => 'user',
                 'msg' => $this->stripTags((string) $request->input('msg')),
                 'created_at' => $now,
             ]);
 
-            $ticket->forceFill([
+            $locked->forceFill([
                 'is_read_admin' => 0,
                 'status' => 'User Reply',
                 'updated_at' => $now,
             ])->save();
         });
 
+        if ($failure === 'not_found') {
+            return $this->json(false, 'alert', 'Tiket tidak tersedia');
+        }
+
+        if ($failure === 'closed') {
+            return $this->json(false, 'alert', 'Tiket sudah ditutup dan tidak dapat dibalas.');
+        }
+
         return $this->json(true, 'alert', 'Balasan berhasil dikirim!', url('/ticket/history'));
+    }
+
+    private function isTicketClosed(?string $status): bool
+    {
+        return in_array(strtolower(trim((string) $status)), ['closed', 'close'], true);
     }
 
     /**

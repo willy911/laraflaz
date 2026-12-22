@@ -56,7 +56,7 @@ class OrderController extends Controller
         $validated = $request->validate([
             'service_id' => ['required', 'numeric'],
             'target' => ['required', 'string'],
-            'quantity' => ['nullable', 'numeric'],
+            'quantity' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
             'comments' => ['nullable', 'string'],
             'custom_comments' => ['nullable', 'string'],
             'custom_link' => ['nullable', 'string'],
@@ -115,7 +115,7 @@ class OrderController extends Controller
     {
         $request->validate([
             'service_id' => ['required', 'numeric'],
-            'quantity' => ['nullable', 'numeric'],
+            'quantity' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
             'targets' => ['nullable', 'array'],
             'data_order' => ['nullable', 'string'],
         ]);

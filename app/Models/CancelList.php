@@ -14,7 +14,22 @@ class CancelList extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal (`id` diatur database).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'api_id',
+        'user_id',
+        'order_id',
+        'service',
+        'target',
+        'api_cancel_id',
+        'api_log_cancel',
+        'created_at',
+        'updated_at',
+    ];
 
     /**
      * Snapshot nama layanan dibersihkan saat dibaca (mojibake + entitas HTML legacy).

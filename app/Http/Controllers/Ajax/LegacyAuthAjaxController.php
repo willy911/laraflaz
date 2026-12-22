@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\UserRefferal;
 use App\Notifications\ResetPasswordMail;
 use App\Services\Captcha\CaptchaVerifier;
+use App\Support\UserSessionRevoker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -344,12 +345,7 @@ class LegacyAuthAjaxController extends Controller
                 'password' => $password,
                 'token' => $token,
             ], function (User $user, string $password): void {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                    'remember_token' => Str::random(60),
-                    'token' => '',
-                    'log_token' => '',
-                ])->save();
+                $this->applyBrokerReset($user, $password);
             });
 
             if ($status === Password::PASSWORD_RESET) {
@@ -375,12 +371,7 @@ class LegacyAuthAjaxController extends Controller
                     'password' => $password,
                     'token' => $token,
                 ], function (User $user, string $password): void {
-                    $user->forceFill([
-                        'password' => Hash::make($password),
-                        'remember_token' => Str::random(60),
-                        'token' => '',
-                        'log_token' => '',
-                    ])->save();
+                    $this->applyBrokerReset($user, $password);
                 });
 
                 if ($status === Password::PASSWORD_RESET) {
@@ -392,6 +383,21 @@ class LegacyAuthAjaxController extends Controller
         }
 
         return $this->json(false, 'alert', 'Request permintaan reset password tidak ditemukan.');
+    }
+
+    /**
+     * Callback broker reset legacy: simpan password baru, kosongkan token
+     * legacy, rotasi remember_token, dan cabut semua sesi user.
+     */
+    private function applyBrokerReset(User $user, string $password): void
+    {
+        $user->forceFill([
+            'password' => Hash::make($password),
+            'token' => '',
+            'log_token' => '',
+        ]);
+
+        app(UserSessionRevoker::class)->revoke($user);
     }
 
     private function forgotPasswordSuccess(): JsonResponse

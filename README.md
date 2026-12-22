@@ -61,6 +61,18 @@ In order to ensure that the Laravel community is welcoming to all, please review
 
 If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
 
+## Deployment Security
+
+Default di `.env.example` sudah production-safe: `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://example.com`, `LOG_LEVEL=warning`, `SESSION_ENCRYPT=true`, `SESSION_SECURE_COOKIE=true`, dan pengiriman email lewat SMTP (`MAIL_MAILER=smtp`, port `587`, `MAIL_SCHEME=tls`). Untuk pengembangan lokal, salin `.env.example` ke `.env` lalu override nilai yang diperlukan (mis. `APP_ENV=local`, `APP_DEBUG=true`, `APP_URL=http://localhost:8002`, `LOG_LEVEL=debug`, `SESSION_SECURE_COOKIE=false`, `MAIL_MAILER=log`).
+
+Checklist produksi:
+
+- Arahkan document root web server ke folder `public/`, bukan root proyek. Root `.htaccess` (Apache) dan `web.config` (IIS) hanya guard tambahan: menolak akses dotfile seperti `.env`/`.git` dan me-rewrite request ke `public/` bila docroot salah. Jangan menimpa `public/.htaccess`.
+- Isi `APP_KEY`, kredensial database, SMTP, dan secret lain hanya di `.env` server; jangan commit nilai asli. Batasi permission `.env` (mis. `600`) dan pastikan tidak berada di bawah document root.
+- Set `APP_URL` ke URL HTTPS final. Saat `APP_ENV=production`, middleware `ForceHttps` mengarahkan request HTTP ke HTTPS dengan `301`; redirect ini menghormati `X-Forwarded-Proto` melalui `TRUSTED_PROXIES`, jadi isi `TRUSTED_PROXIES` dengan IP/CIDR reverse proxy Anda bila TLS diterminasi di proxy. Set `FORCE_HTTPS=false` hanya bila redirect ditangani sepenuhnya di lapisan lain.
+- `SecurityHeaders` mengirim CSP, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, dan `Strict-Transport-Security` (`max-age=31536000; includeSubDomains`) untuk request HTTPS atau environment production. Pastikan seluruh subdomain memang dilayani HTTPS sebelum mengaktifkan HSTS.
+- Session dienkripsi secara default (`SESSION_ENCRYPT=true`) dan cookie hanya dikirim lewat HTTPS saat production (`SESSION_SECURE_COOKIE=true`). `config/session.php` tetap membolehkan override lokal lewat `.env`.
+
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).

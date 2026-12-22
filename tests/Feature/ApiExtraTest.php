@@ -59,20 +59,16 @@ class ApiExtraTest extends TestCase
         }
     }
 
-    public function test_regenerate_with_valid_credentials_rotates_the_api_key(): void
+    public function test_regenerate_with_session_rotates_the_api_key(): void
     {
         $user = $this->makeTestUser();
         $secretKey = LegacyCrypto::encrypt((string) $user->id);
 
-        $response = app(LegacyApiExtraController::class)->regenerate(
-            Request::create('/api/regenerate', 'GET', [
-                'secret_key' => $secretKey,
-                'api_key' => self::OLD_API_KEY,
-            ])
-        );
+        Auth::login($user);
+        $response = $this->postJson('/api/regenerate');
 
-        $this->assertInstanceOf(JsonResponse::class, $response);
-        $data = $response->getData(true);
+        $response->assertOk();
+        $data = $response->json();
 
         $this->assertSame('alert', $data['type'] ?? null);
         $this->assertSame('API Key berhasil dibuat ulang.', $data['msg'] ?? null);
@@ -107,40 +103,37 @@ class ApiExtraTest extends TestCase
         $this->assertSame(self::TEST_USERNAME, $newProfileData['data']['username'] ?? null);
     }
 
-    public function test_regenerate_with_wrong_secret_does_not_change_the_api_key(): void
+    public function test_regenerate_rejects_get_and_guest_credentials_only(): void
     {
         $user = $this->makeTestUser();
-        $wrongSecret = LegacyCrypto::encrypt('999999999');
+        $secretKey = LegacyCrypto::encrypt((string) $user->id);
+        $query = http_build_query([
+            'secret_key' => $secretKey,
+            'api_key' => self::OLD_API_KEY,
+        ]);
 
-        $response = app(LegacyApiExtraController::class)->regenerate(
-            Request::create('/api/regenerate', 'GET', [
-                'secret_key' => $wrongSecret,
-                'api_key' => self::OLD_API_KEY,
-            ])
-        );
+        // GET tidak lagi diizinkan (route hanya POST).
+        $this->get('/api/regenerate?'.$query)->assertStatus(405);
 
-        $this->assertSame(
-            ['status' => false, 'data' => 'Secret key salah'],
-            $response->getData(true)
-        );
+        // Guest dengan kredensial api_key/secret_key saja tidak boleh merotasi.
+        $guestPost = $this->postJson('/api/regenerate?'.$query, [
+            'secret_key' => $secretKey,
+            'api_key' => self::OLD_API_KEY,
+        ]);
+        $guestPost->assertUnauthorized();
         $this->assertSame(
             self::OLD_API_KEY,
             DB::table('user')->where('id', $user->id)->value('api_key'),
-            'api_key TIDAK boleh berubah bila secret salah.'
+            'api_key TIDAK boleh berubah tanpa sesi login.'
         );
 
-        // Secret benar tetapi api_key salah juga tidak boleh mengubah kunci.
-        $response = app(LegacyApiExtraController::class)->regenerate(
-            Request::create('/api/regenerate', 'GET', [
-                'secret_key' => LegacyCrypto::encrypt((string) $user->id),
-                'api_key' => 'invalid-api-key-for-test',
-            ])
-        );
-
-        $this->assertSame(
-            ['status' => false, 'data' => 'Api key salah'],
-            $response->getData(true)
-        );
+        // Kredensial salah sekalipun tetap ditolak tanpa sesi.
+        Auth::logout();
+        $wrongPost = $this->postJson('/api/regenerate', [
+            'secret_key' => LegacyCrypto::encrypt('999999999'),
+            'api_key' => 'invalid-api-key-for-test',
+        ]);
+        $wrongPost->assertUnauthorized();
         $this->assertSame(
             self::OLD_API_KEY,
             DB::table('user')->where('id', $user->id)->value('api_key')

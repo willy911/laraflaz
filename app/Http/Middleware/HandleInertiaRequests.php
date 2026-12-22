@@ -3,6 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\Admin\WebsiteConfigController;
+use App\Models\Admin;
+use App\Models\User;
 use App\Support\LegacyText;
 use App\Support\SafeHtml;
 use Illuminate\Http\Request;
@@ -81,6 +83,42 @@ class HandleInertiaRequests extends Middleware
     ];
 
     /**
+     * Allowlist field auth.user yang aman dibagikan ke browser.
+     * Kolom sensitif/rahasia (password, pin, api_key, token, log_token,
+     * verification_key, remember_token) dan whitelist_ip tidak pernah ikut.
+     *
+     * @var list<string>
+     */
+    protected const SHARED_USER_FIELDS = [
+        'id',
+        'username',
+        'full_name',
+        'email',
+        'whatsapp_number',
+        'balance',
+        'level',
+        'status',
+        'is_verif',
+        'is_read_popup',
+        'mode',
+        'layout',
+        'created_at',
+        'updated_at',
+    ];
+
+    /**
+     * Allowlist field auth.admin: tanpa password, access, remember_token.
+     *
+     * @var list<string>
+     */
+    protected const SHARED_ADMIN_FIELDS = [
+        'id',
+        'username',
+        'full_name',
+        'level',
+    ];
+
+    /**
      * Determines the current asset version.
      *
      * @see https://inertiajs.com/asset-versioning
@@ -154,8 +192,8 @@ class HandleInertiaRequests extends Middleware
         $pageProps = [
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user('web'),
-                'admin' => $onAdminArea ? $request->user('admin') : null,
+                'user' => $this->sharedUser($request->user('web')),
+                'admin' => $onAdminArea ? $this->sharedAdmin($request->user('admin')) : null,
             ],
             'flash' => [
                 'responseSuccess' => $request->session()->get('responseSuccess'),
@@ -230,6 +268,36 @@ class HandleInertiaRequests extends Middleware
         }
 
         return array_merge(parent::share($request), $pageProps);
+    }
+
+    /**
+     * Bentuk auth.user sebagai array allowlist eksplisit (bukan model
+     * penuh) agar kolom sensitif tidak ikut terserialisasi ke browser.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function sharedUser(mixed $user): ?array
+    {
+        if (! $user instanceof User) {
+            return null;
+        }
+
+        return $user->only(self::SHARED_USER_FIELDS);
+    }
+
+    /**
+     * Bentuk auth.admin sebagai array allowlist eksplisit (bukan model
+     * penuh) tanpa password/access/remember_token.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function sharedAdmin(mixed $admin): ?array
+    {
+        if (! $admin instanceof Admin) {
+            return null;
+        }
+
+        return $admin->only(self::SHARED_ADMIN_FIELDS);
     }
 
     /**

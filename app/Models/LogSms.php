@@ -12,7 +12,15 @@ class LogSms extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'code',
+        'operator',
+        'phone_number',
+        'msg',
+        'sms_id',
+        'status',
+    ];
 
     protected $casts = [
         'status' => 'integer',

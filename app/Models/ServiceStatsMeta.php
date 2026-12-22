@@ -17,5 +17,10 @@ class ServiceStatsMeta extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /** @var list<string> */
+    protected $fillable = [
+        'meta_key',
+        'meta_value',
+        'updated_at',
+    ];
 }

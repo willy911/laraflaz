@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LogBalanceUsage;
 use App\Models\LogLoginUser;
 use App\Models\User;
+use App\Support\UserSessionRevoker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -184,6 +185,10 @@ class ProfileController extends Controller
         if (Schema::hasTable('password_reset_tokens')) {
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();
         }
+
+        // Rotasi remember_token dan cabut sesi lain; sesi saat ini tetap.
+        $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
+        app(UserSessionRevoker::class)->revoke($user, $currentSessionId);
 
         return back()->with('responseSuccess', 'Password berhasil diubah.');
     }

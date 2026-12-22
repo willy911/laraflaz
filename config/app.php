@@ -69,6 +69,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Force HTTPS
+    |--------------------------------------------------------------------------
+    |
+    | Saat production, request non-secure diarahkan ke HTTPS dengan 301.
+    | Set FORCE_HTTPS=false bila redirect ditangani sepenuhnya oleh lapisan lain.
+    |
+    */
+
+    'force_https' => (bool) env('FORCE_HTTPS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

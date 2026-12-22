@@ -261,7 +261,7 @@ class DepositMethodController extends Controller
             'category' => ['required', 'string', 'in:'.implode(',', self::CATEGORIES)],
             'rate' => ['required', 'numeric'],
             'description' => ['required', 'string'],
-            'min_deposit' => ['required', 'numeric'],
+            'min_deposit' => ['required', 'numeric', 'gt:0'],
             'payment_gateway' => ['nullable', 'string', 'in:'.implode(',', array_keys(self::GATEWAYS))],
             'payment_gateway_code' => ['nullable', 'string'],
             'status' => ['nullable', 'in:0,1'],

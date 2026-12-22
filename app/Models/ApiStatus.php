@@ -12,5 +12,18 @@ class ApiStatus extends Model
 
     public $timestamps = false;
 
-    protected $guarded = [];
+    /**
+     * Allowlist kolom nyata yang boleh diisi massal (`id` diatur database).
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'api_id',
+        'end_point',
+        'success_response',
+        'method',
+        'status_key',
+        'start_count_key',
+        'remains_key',
+    ];
 }

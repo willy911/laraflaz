@@ -72,9 +72,8 @@ class OrderController extends Controller
             }
         }
 
-        $data['ip_address'] = $request->filled('ip_address')
-            ? $request->input('ip_address')
-            : $request->ip();
+        // IP selalu dari request (abaikan input klien).
+        $data['ip_address'] = $request->ip();
 
         try {
             $order = $this->orderPlacementService->place($user, $data, 'api');
