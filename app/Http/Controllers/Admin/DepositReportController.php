@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -19,6 +22,8 @@ use Inertia\Response as InertiaResponse;
  */
 class DepositReportController extends Controller
 {
+    use AuthorizesAdminOwner;
+
     private const DATE_FORMAT = 'Y-m-d';
 
     /**
@@ -126,6 +131,118 @@ class DepositReportController extends Controller
             'chart' => $chart,
             'start' => $start,
             'end' => $end,
+        ]);
+    }
+
+    /**
+     * Laporan deposit gaya wuzzuser: ringkasan per status + maks. 500
+     * transaksi terbaru. Filter tanggal `from`/`to` (alias `start`/`end`),
+     * tanpa filter = semua waktu. Hanya admin level owner yang boleh.
+     */
+    public function report(Request $request): InertiaResponse|JsonResponse|RedirectResponse
+    {
+        if ($denied = $this->ownerDenied($request)) {
+            return $denied;
+        }
+
+        $from = $this->parseDate($request->query('from')) ?? $this->parseDate($request->query('start'));
+        $to = $this->parseDate($request->query('to')) ?? $this->parseDate($request->query('end'));
+
+        if ($from !== null && $to !== null && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        // Filter akhir tanggal saja diabaikan (mengikuti laporan wuzzuser).
+        if ($from === null) {
+            $to = null;
+        }
+
+        $baseQuery = DB::table('deposit');
+
+        if ($from !== null) {
+            $endDate = $to ?? $from;
+            $endExclusive = Carbon::createFromFormat('!'.self::DATE_FORMAT, $endDate)
+                ->addDay()
+                ->format(self::DATE_FORMAT).' 00:00:00';
+
+            $baseQuery->where('deposit.created_at', '>=', $from.' 00:00:00')
+                ->where('deposit.created_at', '<', $endExclusive);
+        }
+
+        $summary = (clone $baseQuery)
+            ->selectRaw('COUNT(*) AS total_count')
+            ->selectRaw('COALESCE(SUM(amount), 0) AS total_amount')
+            ->selectRaw("COUNT(CASE WHEN LOWER(TRIM(status)) = 'pending' THEN 1 END) AS pending_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN LOWER(TRIM(status)) = 'pending' THEN amount ELSE 0 END), 0) AS pending_amount")
+            ->selectRaw("COUNT(CASE WHEN LOWER(TRIM(status)) = 'success' THEN 1 END) AS success_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN LOWER(TRIM(status)) = 'success' THEN amount ELSE 0 END), 0) AS success_amount")
+            ->selectRaw("COUNT(CASE WHEN LOWER(TRIM(status)) IN ('expired', 'canceled', 'cancelled') THEN 1 END) AS failed_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN LOWER(TRIM(status)) IN ('expired', 'canceled', 'cancelled') THEN amount ELSE 0 END), 0) AS failed_amount")
+            ->first();
+
+        $report = [
+            'total' => [
+                'total' => (int) ($summary->total_count ?? 0),
+                'amount' => round((float) ($summary->total_amount ?? 0), 2),
+            ],
+            'pending' => [
+                'total' => (int) ($summary->pending_count ?? 0),
+                'amount' => round((float) ($summary->pending_amount ?? 0), 2),
+            ],
+            'success' => [
+                'total' => (int) ($summary->success_count ?? 0),
+                'amount' => round((float) ($summary->success_amount ?? 0), 2),
+            ],
+            'failed' => [
+                'total' => (int) ($summary->failed_count ?? 0),
+                'amount' => round((float) ($summary->failed_amount ?? 0), 2),
+            ],
+        ];
+
+        $rows = (clone $baseQuery)
+            ->leftJoin('user as u', 'u.id', '=', 'deposit.user_id')
+            ->leftJoin('deposit_method as m', 'm.id', '=', 'deposit.deposit_method_id')
+            ->orderByDesc('deposit.created_at')
+            ->orderByDesc('deposit.id')
+            ->limit(500)
+            ->get([
+                'deposit.id',
+                'deposit.user_id',
+                'u.username',
+                'm.name as payment_method_name',
+                'deposit.amount',
+                'deposit.status',
+                'deposit.created_at',
+            ])
+            ->map(fn ($row): array => [
+                'id' => (int) $row->id,
+                'created_at' => (string) $row->created_at,
+                'user' => [
+                    'id' => (int) $row->user_id,
+                    'username' => $row->username ?? null,
+                ],
+                'payment_method_name' => $row->payment_method_name ?? null,
+                'amount' => round((float) $row->amount, 2),
+                'status' => (string) $row->status,
+            ])
+            ->values()
+            ->all();
+
+        $isInertia = (bool) $request->header('X-Inertia');
+
+        if ($request->has('page') || ($request->expectsJson() && ! $isInertia)) {
+            return response()->json([
+                'status' => true,
+                'report' => $report,
+                'data' => $rows,
+            ]);
+        }
+
+        return Inertia::render('admin/reports/DepositsReport', [
+            'report' => $report,
+            'rows' => $rows,
+            'from' => $from,
+            'to' => $to,
         ]);
     }
 

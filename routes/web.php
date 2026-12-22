@@ -32,6 +32,7 @@ use App\Http\Controllers\Admin\LogSmsController as AdminLogSmsController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\OrderReportController as AdminOrderReportController;
 use App\Http\Controllers\Admin\PageController as AdminPageController;
+use App\Http\Controllers\Admin\ProfitLossController as AdminProfitLossController;
 use App\Http\Controllers\Admin\ReferralController as AdminReferralController;
 use App\Http\Controllers\Admin\RefillController as AdminRefillController;
 use App\Http\Controllers\Admin\ReplaceKeywordController as AdminReplaceKeywordController;
@@ -291,6 +292,14 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // Laporan deposit tetap boleh non-owner (perilaku legacy yang dipertahankan test).
         Route::get('/deposit/report', [AdminDepositReportController::class, 'index'])->name('deposit.report');
+
+        // Laporan gaya wuzzuser: owner-only.
+        Route::middleware('admin.owner')->group(function () {
+            Route::get('/profit-loss', [AdminProfitLossController::class, 'index'])->name('profit-loss.index');
+            Route::get('/profit-loss/export', [AdminProfitLossController::class, 'export'])->name('profit-loss.export');
+            Route::get('/orders/report', [AdminOrderReportController::class, 'report'])->name('orders.report');
+            Route::get('/deposits/report', [AdminDepositReportController::class, 'report'])->name('deposits.report');
+        });
 
         // Deposits & deposit methods — owner-only (legacy CI).
         Route::middleware('admin.owner')->group(function () {

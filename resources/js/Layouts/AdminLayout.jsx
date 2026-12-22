@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    ChartLine,
     ChevronRight,
     Cpu,
     CreditCard,
@@ -112,7 +113,6 @@ const NAV_MENU = [
         children: [
             { label: 'Pesanan', href: '/admin/order' },
             { label: 'Refill', href: '/admin/refill' },
-            { label: 'Laporan', href: '/admin/order/report' },
         ],
     },
     {
@@ -122,7 +122,15 @@ const NAV_MENU = [
             { label: 'Kirim Saldo', href: '/admin/deposit/direct' },
             { label: 'Metode Deposit', href: '/admin/deposit-method' },
             { label: 'Deposit', href: '/admin/deposit' },
-            { label: 'Laporan', href: '/admin/deposit/report' },
+        ],
+    },
+    {
+        label: 'Laporan',
+        icon: ChartLine,
+        children: [
+            { label: 'Laba Rugi', href: '/admin/profit-loss' },
+            { label: 'Laporan Pesanan', href: '/admin/orders/report' },
+            { label: 'Laporan Deposit', href: '/admin/deposits/report' },
         ],
     },
     { label: 'Tiket', href: '/admin/ticket', icon: Ticket, badge: true },
