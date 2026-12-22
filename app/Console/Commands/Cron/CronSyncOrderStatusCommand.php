@@ -6,6 +6,7 @@ use App\Models\ApiStatus;
 use App\Models\OrderList;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Order\OrderPlacementService;
+use App\Services\Order\OrderRefundService;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
@@ -36,6 +37,12 @@ use Throwable;
  *    SELALU memakai kunci order lokal (whereKey($value->id)) untuk semua
  *    status. api_order_id dari provider bisa bentrok/predictable sehingga
  *    tidak aman dijadikan kunci update.
+ *  - Setelah status berhasil diubah menjadi Error/Partial, order langsung
+ *    direfund lewat OrderRefundService (pola CI: status + refund dalam satu
+ *    cron). Refund tetap idempoten lewat flag is_refund; kegagalan refund
+ *    dilog tanpa melempar ulang agar status yang sudah terupdate tidak
+ *    hilang. CronRefundOrdersCommand tetap dipertahankan sebagai sweeper
+ *    untuk order Error/Partial yang belum ter-refund.
  *
  * Memanggil API provider secara normal (perilaku CI). Bila
  * api_status/endpoint/param hilang atau HTTP gagal: item dilog &
@@ -47,7 +54,7 @@ class CronSyncOrderStatusCommand extends Command
 
     protected $description = 'Sinkron status order dari provider (port cronjob/Order::status)';
 
-    public function handle(OrderPlacementService $orderPlacement, ProviderParamBuilder $paramBuilder): int
+    public function handle(OrderPlacementService $orderPlacement, ProviderParamBuilder $paramBuilder, OrderRefundService $refundService): int
     {
         $this->info('CHECKING ORDER');
 
@@ -67,7 +74,7 @@ class CronSyncOrderStatusCommand extends Command
 
         foreach ($orderList as $value) {
             try {
-                $this->processOne($value, $orderPlacement, $paramBuilder, $statusCache);
+                $this->processOne($value, $orderPlacement, $paramBuilder, $statusCache, $refundService);
             } catch (Throwable $e) {
                 $this->error('Order #'.$value->id.' gagal cek status: '.$e->getMessage());
 
@@ -81,7 +88,7 @@ class CronSyncOrderStatusCommand extends Command
     /**
      * @param  array<int, ApiStatus|null>  $statusCache  cache api_status per api_id
      */
-    private function processOne(OrderList $value, OrderPlacementService $orderPlacement, ProviderParamBuilder $paramBuilder, array &$statusCache): void
+    private function processOne(OrderList $value, OrderPlacementService $orderPlacement, ProviderParamBuilder $paramBuilder, array &$statusCache, ?OrderRefundService $refundService = null): void
     {
         $apiId = (int) $value->api_id;
 
@@ -200,6 +207,26 @@ class CronSyncOrderStatusCommand extends Command
             // Selalu update per id lokal order (bukan api_order_id provider
             // yang bisa bentrok/predictable) untuk semua status.
             OrderList::query()->whereKey($value->id)->update($update);
+
+            $fresh = OrderList::query()->find($value->id);
+
+            if (
+                $fresh
+                && in_array($fresh->status, ['Error', 'Partial'], true)
+                && (int) $fresh->is_refund === 0
+            ) {
+                $refundService ??= app(OrderRefundService::class);
+
+                try {
+                    if ($refundService->refundOrder($fresh)) {
+                        $this->info('SUKSES REFUND ORDER ID: '.$fresh->id);
+                    }
+                } catch (Throwable $e) {
+                    // Status sudah terupdate; sweeper flaz:cron-refund-orders
+                    // bisa mencoba refund lagi pada run berikutnya.
+                    $this->error('Order #'.$value->id.' gagal refund otomatis: '.$e->getMessage());
+                }
+            }
         }
 
         $this->info('ID : '.$value->id.' | Status: '.$status);

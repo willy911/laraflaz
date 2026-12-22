@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Services\Order;
+
+use App\Models\LogBalanceUsage;
+use App\Models\OrderList;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Refund satu order Error/Partial ke saldo user — port cronjob/Order.php::refund().
+ *
+ * Logika per order dalam satu transaksi:
+ *  1. Kunci idempoten: UPDATE is_refund=1 WHERE id=? AND is_refund=0;
+ *     affected 0 => order sudah direfund proses lain, return false.
+ *  2. Hitung nominal refund. Partial + remains <= quantity (dan quantity > 0):
+ *     price/profit proporsional terhadap remains/quantity; selain itu full.
+ *  3. Kurangi order.price & order.profit sebesar nominal tsb.
+ *  4. Kredit saldo user + log_balance_usage kategori 'refund order'
+ *     (type plus, deskripsi 'Pengembalian dana pesanan #<id>.').
+ *
+ * Aman diulang: flag is_refund mencegah refund ganda.
+ */
+class OrderRefundService
+{
+    /**
+     * Refund order bila belum pernah direfund.
+     *
+     * @return bool true bila refund berhasil, false bila order sudah direfund.
+     */
+    public function refundOrder(OrderList $value): bool
+    {
+        $now = now()->format('Y-m-d H:i:s');
+
+        return DB::transaction(function () use ($value, $now): bool {
+            // Lock ala CI: hanya proses yang berhasil "mengambil" flag
+            // is_refund 0->1 yang boleh melanjutkan.
+            $affected = OrderList::query()
+                ->whereKey($value->id)
+                ->where('is_refund', 0)
+                ->update([
+                    'is_refund' => 1,
+                    'updated_at' => $now,
+                ]);
+
+            if ($affected === 0) {
+                return false;
+            }
+
+            $price = (float) $value->price;
+            $profit = (float) $value->profit;
+
+            $quantity = (int) $value->quantity;
+            $remains = $value->remains === null ? 0 : (int) $value->remains;
+
+            if ($value->status === 'Partial' && $remains <= $quantity && $quantity > 0) {
+                $price = $remains * ((float) $value->price / $quantity);
+                $profit = $remains * ((float) $value->profit / $quantity);
+            }
+
+            OrderList::query()->whereKey($value->id)->update([
+                'price' => (float) $value->price - $price,
+                'profit' => (float) $value->profit - $profit,
+                'updated_at' => $now,
+            ]);
+
+            $user = User::query()->whereKey($value->user_id)->lockForUpdate()->first();
+
+            if ($user) {
+                $beginningBalance = (float) $user->balance;
+                $lastBalance = $beginningBalance + $price;
+
+                $user->forceFill(['balance' => $lastBalance])->save();
+
+                LogBalanceUsage::query()->create([
+                    'user_id' => $value->user_id,
+                    'type' => 'plus',
+                    'category' => 'refund order',
+                    'amount' => $price,
+                    'beginning_balance' => $beginningBalance,
+                    'last_balance' => $lastBalance,
+                    'description' => 'Pengembalian dana pesanan #'.$value->id.'.',
+                    'created_at' => $now,
+                ]);
+            }
+
+            return true;
+        });
+    }
+}

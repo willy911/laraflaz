@@ -411,6 +411,131 @@ class CronCommandsTest extends TestCase
         }
     }
 
+    public function test_sync_order_status_refunds_error_order_once(): void
+    {
+        $this->makeStatusProviderFixture();
+
+        $order = $this->makeOrder([
+            'status' => 'Pending',
+            'api_id' => self::STATUS_API_ID,
+            'api_order_id' => 'zz-cron-status-'.Str::random(8),
+            'price' => 5000,
+            'profit' => 500,
+            'quantity' => 100,
+            'is_refund' => 0,
+            'remains' => 0,
+        ]);
+
+        Http::fake([
+            self::STATUS_ENDPOINT => Http::response([
+                'status' => 'Error',
+                'start_count' => 0,
+                'remains' => 0,
+            ], 200),
+        ]);
+
+        $command = $this->makeStatusCommand();
+        $method = new \ReflectionMethod(CronSyncOrderStatusCommand::class, 'processOne');
+        $method->setAccessible(true);
+
+        $statusCache = [];
+        $args = [
+            $order,
+            $this->app->make(OrderPlacementService::class),
+            $this->app->make(ProviderParamBuilder::class),
+            &$statusCache,
+        ];
+
+        DB::beginTransaction();
+
+        try {
+            $method->invokeArgs($command, $args);
+            $method->invokeArgs($command, $args);
+
+            $order->refresh();
+
+            $this->assertSame('Error', $order->status);
+            $this->assertSame(1, (int) $order->is_refund);
+            $this->assertSame(0.0, (float) $order->price);
+            $this->assertSame(0.0, (float) $order->profit);
+
+            $this->testUser->refresh();
+            $this->assertSame(6000.0, (float) $this->testUser->balance);
+
+            $logs = LogBalanceUsage::query()
+                ->where('user_id', $this->testUser->id)
+                ->where('category', 'refund order')
+                ->get();
+
+            $this->assertCount(1, $logs, 'Refund tidak boleh dobel saat processOne dipanggil dua kali.');
+            $this->assertSame(5000.0, (float) $logs->first()->amount);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_sync_order_status_refunds_partial_order_proportionally(): void
+    {
+        $this->makeStatusProviderFixture();
+
+        $order = $this->makeOrder([
+            'status' => 'Pending',
+            'api_id' => self::STATUS_API_ID,
+            'api_order_id' => 'zz-cron-status-'.Str::random(8),
+            'price' => 5000,
+            'profit' => 500,
+            'quantity' => 100,
+            'is_refund' => 0,
+        ]);
+
+        Http::fake([
+            self::STATUS_ENDPOINT => Http::response([
+                'status' => 'Partial',
+                'start_count' => 60,
+                'remains' => 40,
+            ], 200),
+        ]);
+
+        $command = $this->makeStatusCommand();
+        $method = new \ReflectionMethod(CronSyncOrderStatusCommand::class, 'processOne');
+        $method->setAccessible(true);
+
+        $statusCache = [];
+        $args = [
+            $order,
+            $this->app->make(OrderPlacementService::class),
+            $this->app->make(ProviderParamBuilder::class),
+            &$statusCache,
+        ];
+
+        DB::beginTransaction();
+
+        try {
+            $method->invokeArgs($command, $args);
+
+            $order->refresh();
+
+            $this->assertSame('Partial', $order->status);
+            $this->assertSame(1, (int) $order->is_refund);
+            // Refund price = 40/100 * 5000 = 2000; profit = 40/100 * 500 = 200.
+            $this->assertSame(3000.0, (float) $order->price);
+            $this->assertSame(300.0, (float) $order->profit);
+
+            $this->testUser->refresh();
+            $this->assertSame(3000.0, (float) $this->testUser->balance);
+
+            $logs = LogBalanceUsage::query()
+                ->where('user_id', $this->testUser->id)
+                ->where('category', 'refund order')
+                ->get();
+
+            $this->assertCount(1, $logs);
+            $this->assertSame(2000.0, (float) $logs->first()->amount);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
     public function test_nullable_int_normalizes_provider_values(): void
     {
         $command = $this->makeStatusCommand();
