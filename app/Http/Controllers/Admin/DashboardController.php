@@ -64,6 +64,27 @@ class DashboardController extends Controller
             )
             ->first();
 
+        // Biaya bonus deposit (definisi CI admin/Auth@index): selisih
+        // SUM(balance) - SUM(amount) deposit Success bulan berjalan, min 0.
+        $depositBonusMonth = DB::table('deposit')
+            ->where('status', 'Success')
+            ->where('created_at', '>=', $monthStart)
+            ->where('created_at', '<', $monthEnd)
+            ->selectRaw('COALESCE(SUM(amount), 0) AS total_amount, COALESCE(SUM(balance), 0) AS total_balance')
+            ->first();
+
+        $depositBonusAmountMonth = (float) ($depositBonusMonth->total_amount ?? 0);
+        $depositBonusBalanceMonth = (float) ($depositBonusMonth->total_balance ?? 0);
+        $depositBonusCostMonth = max(0.0, $depositBonusBalanceMonth - $depositBonusAmountMonth);
+        $depositBonusRateMonth = $depositBonusAmountMonth > 0
+            ? ($depositBonusCostMonth / $depositBonusAmountMonth) * 100
+            : 0.0;
+        $grossProfitMonth = $orderMonth['profit'];
+        $netProfitMonth = $grossProfitMonth - $depositBonusCostMonth;
+        $avgOrderValue = $orderMonth['total'] > 0
+            ? $orderMonth['revenue'] / $orderMonth['total']
+            : 0.0;
+
         $stats = [
             'totalUser' => (int) DB::table('user')->count(),
             'orderToday' => $orderToday['total'],
@@ -71,6 +92,11 @@ class DashboardController extends Controller
             'revenueMonth' => $orderMonth['revenue'],
             'profitToday' => $orderToday['profit'],
             'profitMonth' => $orderMonth['profit'],
+            'grossProfitMonth' => $grossProfitMonth,
+            'depositBonusCostMonth' => $depositBonusCostMonth,
+            'depositBonusRateMonth' => $depositBonusRateMonth,
+            'netProfitMonth' => $netProfitMonth,
+            'avgOrderValue' => $avgOrderValue,
             'depositPending' => (int) ($depositPending->total ?? 0),
             'depositPendingAmount' => (float) ($depositPending->total_amount ?? 0),
             'ticketPending' => (int) ($ticketPending->total ?? 0),

@@ -1,5 +1,5 @@
 import { Head, usePage } from '@inertiajs/react';
-import { CalendarDays, CircleDollarSign, CreditCard, ShoppingCart, Ticket, TrendingUp, Users } from 'lucide-react';
+import { BadgePercent, CalendarDays, CircleDollarSign, CreditCard, Receipt, ShoppingCart, Ticket, TrendingUp, Users, Wallet } from 'lucide-react';
 import AdminLayout from '../../Layouts/AdminLayout.jsx';
 import { DataTable } from '../../components/datatable/data-table.jsx';
 import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
@@ -352,6 +352,34 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                 </div>
 
                 {errorMessage && <Alert variant="destructive">{errorMessage}</Alert>}
+
+                <div className="grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
+                    <StatCard
+                        label="Profit Kotor Bulan Ini"
+                        value={formatRupiah(stats.grossProfitMonth)}
+                        icon={TrendingUp}
+                        iconClassName="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                    />
+                    <StatCard
+                        label="Biaya Bonus Deposit"
+                        value={formatRupiah(stats.depositBonusCostMonth)}
+                        hint={`Rate: ${formatPercent(stats.depositBonusRateMonth)}`}
+                        icon={BadgePercent}
+                        iconClassName="bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+                    />
+                    <StatCard
+                        label="Profit Bersih Bulan Ini"
+                        value={formatRupiah(stats.netProfitMonth)}
+                        icon={Wallet}
+                        iconClassName="bg-primary/10 text-primary"
+                    />
+                    <StatCard
+                        label="Avg Order Value"
+                        value={formatRupiah(stats.avgOrderValue)}
+                        icon={Receipt}
+                        iconClassName="bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400"
+                    />
+                </div>
 
                 <div className="grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
                     <StatCard
