@@ -57,6 +57,11 @@ class RefillController extends Controller
 
     private const INDEX_PATH = '/admin/refill';
 
+    /** Pilihan jumlah baris per halaman yang diizinkan untuk daftar refill. */
+    private const ROWS_OPTIONS = [10, 15, 25, 50, 100];
+
+    private const DEFAULT_ROWS = 15;
+
     public function index(Request $request): InertiaResponse|RedirectResponse
     {
         if ($denied = $this->ownerDenied($request)) {
@@ -71,6 +76,20 @@ class RefillController extends Controller
         $dateFrom = trim((string) $request->query('date_from', ''));
         $dateTo = trim((string) $request->query('date_to', ''));
 
+        $rowsInput = $request->query('rows');
+        $rowsInput = is_int($rowsInput)
+            ? (string) $rowsInput
+            : (is_string($rowsInput) ? trim($rowsInput) : '');
+        $perPage = self::DEFAULT_ROWS;
+
+        if (preg_match('/^[0-9]+$/', $rowsInput) === 1) {
+            $rowsCandidate = (int) $rowsInput;
+
+            if (in_array($rowsCandidate, self::ROWS_OPTIONS, true)) {
+                $perPage = $rowsCandidate;
+            }
+        }
+
         $refillsQuery = RefillList::query()
             ->leftJoin('user as u', 'u.id', '=', 'refill_list.user_id')
             ->leftJoin('api as a', 'a.id', '=', 'refill_list.api_id')
@@ -83,9 +102,12 @@ class RefillController extends Controller
             ->when($service !== '', fn ($query) => $query->where('refill_list.service', 'like', '%'.$service.'%'))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($query) use ($search) {
-                    if (ctype_digit($search)) {
-                        $query->where('refill_list.id', (int) $search)
-                            ->orWhere('refill_list.order_id', (int) $search);
+                    // Dukung awalan '#' (mis. "#123") tanpa mengubah LIKE target/service.
+                    $numericSearch = str_starts_with($search, '#') ? substr($search, 1) : $search;
+
+                    if (ctype_digit($numericSearch)) {
+                        $query->where('refill_list.id', (int) $numericSearch)
+                            ->orWhere('refill_list.order_id', (int) $numericSearch);
                     }
                     $query->orWhere('refill_list.target', 'like', '%'.$search.'%')
                         ->orWhere('refill_list.service', 'like', '%'.$search.'%');
@@ -106,7 +128,7 @@ class RefillController extends Controller
                 'refill_list.target', 'refill_list.status',
                 'refill_list.created_at', 'refill_list.updated_at',
             ])
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString()
             ->through(fn (RefillList $refill): array => $this->safeRefill($refill, false));
 
@@ -120,9 +142,11 @@ class RefillController extends Controller
                 'search' => $search,
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
+                'rows' => (string) $perPage,
             ],
             'statuses' => self::STATUSES,
             'filter_statuses' => self::FILTER_STATUSES,
+            'rowsOptions' => self::ROWS_OPTIONS,
         ]);
     }
 

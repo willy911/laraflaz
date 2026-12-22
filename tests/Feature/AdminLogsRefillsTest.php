@@ -202,6 +202,67 @@ class AdminLogsRefillsTest extends TestCase
         $this->assertSame(0, (int) DB::table('refill_list')->where('id', $this->refillDestroyId)->count());
     }
 
+    public function test_refill_index_search_matches_refill_id_and_order_id(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        // Cari berdasarkan ID refill disposable.
+        $request = $this->inertiaGet('/admin/refill', ['search' => (string) $this->refillId]);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertSame('admin/refills/Index', $payload['component'] ?? null);
+        $this->assertSame((string) $this->refillId, (string) ($payload['props']['filters']['search'] ?? ''));
+
+        $rows = $payload['props']['refills']['data'] ?? [];
+        $this->assertContains($this->refillId, $this->rowIds($payload, 'refills'));
+        $row = collect($rows)->firstWhere('id', $this->refillId);
+        $this->assertNotNull($row, 'Baris refill harus ditemukan lewat pencarian ID refill.');
+        $this->assertSame($this->orderId, (int) ($row['order_id'] ?? 0));
+
+        // Cari berdasarkan ID order disposable: kedua refill milik order itu ikut.
+        $request = $this->inertiaGet('/admin/refill', ['search' => (string) $this->orderId]);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertSame('admin/refills/Index', $payload['component'] ?? null);
+        $this->assertContains($this->refillId, $this->rowIds($payload, 'refills'));
+        $this->assertContains($this->refillDestroyId, $this->rowIds($payload, 'refills'));
+
+        // Dukungan awalan '#': "#123" tetap mencocokkan numeric id/order_id.
+        $request = $this->inertiaGet('/admin/refill', ['search' => '#'.$this->refillId]);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertSame('admin/refills/Index', $payload['component'] ?? null);
+        $this->assertContains($this->refillId, $this->rowIds($payload, 'refills'));
+
+        $request = $this->inertiaGet('/admin/refill', ['search' => '#'.$this->orderId]);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertContains($this->refillId, $this->rowIds($payload, 'refills'));
+        $this->assertContains($this->refillDestroyId, $this->rowIds($payload, 'refills'));
+    }
+
+    public function test_refill_index_rows_whitelist_and_fallback(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $request = $this->inertiaGet('/admin/refill', ['rows' => '10']);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertSame('admin/refills/Index', $payload['component'] ?? null);
+        $this->assertSame('10', (string) ($payload['props']['filters']['rows'] ?? ''));
+        $this->assertSame(10, (int) ($payload['props']['refills']['per_page'] ?? 0));
+        $this->assertSame([10, 15, 25, 50, 100], $payload['props']['rowsOptions'] ?? null);
+
+        // Nilai di luar whitelist fallback ke default 15.
+        $request = $this->inertiaGet('/admin/refill', ['rows' => '999']);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertSame('admin/refills/Index', $payload['component'] ?? null);
+        $this->assertSame('15', (string) ($payload['props']['filters']['rows'] ?? ''));
+        $this->assertSame(15, (int) ($payload['props']['refills']['per_page'] ?? 0));
+        $this->assertSame([10, 15, 25, 50, 100], $payload['props']['rowsOptions'] ?? null);
+
+        // Non-numeric juga fallback 15.
+        $request = $this->inertiaGet('/admin/refill', ['rows' => 'abc']);
+        $payload = app(RefillController::class)->index($request)->toResponse($request)->getData(true);
+        $this->assertSame('15', (string) ($payload['props']['filters']['rows'] ?? ''));
+        $this->assertSame(15, (int) ($payload['props']['refills']['per_page'] ?? 0));
+    }
+
     public function test_referral_index_renders_disposable_row(): void
     {
         $this->actingAs($this->admin, 'admin');

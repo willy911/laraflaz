@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
+import { Eye, RotateCcw, Trash2 } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { DataTable } from '../../../components/datatable/data-table.jsx';
@@ -15,6 +15,12 @@ import { Label } from '../../../components/ui/label.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatInteger } from '../../../lib/utils.js';
 import { RefillDetailContent } from './Show.jsx';
+
+const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
+
+function filterValue(value) {
+    return value === null || value === undefined ? '' : String(value);
+}
 
 function displayValue(value) {
     if (value === null || value === undefined || value === '') {
@@ -44,9 +50,24 @@ function StatusBadge({ status }) {
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
-export default function RefillIndex({ refills, filters = {}, statuses = [], filter_statuses = [] }) {
+export default function RefillIndex({
+    refills,
+    filters = {},
+    statuses = [],
+    filter_statuses = [],
+    rowsOptions = [],
+}) {
     const confirm = useConfirm();
     const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+
+    const resolvedRowsOptions = (Array.isArray(rowsOptions) && rowsOptions.length > 0
+        ? rowsOptions
+        : DEFAULT_ROWS_OPTIONS
+    ).map(String);
+    const selectedRowsPerPage = filterValue(filters.rows ?? '15');
+    const rowsChoices = resolvedRowsOptions.includes(selectedRowsPerPage)
+        ? resolvedRowsOptions
+        : [...resolvedRowsOptions, selectedRowsPerPage];
 
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailId, setDetailId] = useState(null);
@@ -250,9 +271,25 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
                     </CardHeader>
                     <CardContent>
                         <form ref={formRef} onSubmit={onSubmit} onChange={onChange} className="flex flex-wrap items-end gap-3">
+                            <div className="grid min-w-52 flex-1 gap-2">
+                                <Label htmlFor="refill-search">Cari refill</Label>
+                                <Input
+                                    id="refill-search"
+                                    name="search"
+                                    type="text"
+                                    defaultValue={filterValue(filters.search)}
+                                    placeholder="Cari ID refill, ID order, target, atau layanan…"
+                                    autoComplete="off"
+                                />
+                            </div>
                             <div className="grid w-44 gap-2">
                                 <Label htmlFor="refill-status">Status</Label>
-                                <select id="refill-status" name="status" defaultValue={filters.status ?? ''} className={SELECT_CLASS}>
+                                <select
+                                    id="refill-status"
+                                    name="status"
+                                    defaultValue={filterValue(filters.status)}
+                                    className={SELECT_CLASS}
+                                >
                                     <option value="">Semua status</option>
                                     {statuses.map((status) => (
                                         <option key={status} value={status}>
@@ -268,7 +305,7 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
                                     name="user_id"
                                     type="text"
                                     inputMode="numeric"
-                                    defaultValue={filters.user_id ?? ''}
+                                    defaultValue={filterValue(filters.user_id)}
                                     placeholder="Contoh: 12"
                                     autoComplete="off"
                                 />
@@ -280,7 +317,7 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
                                     name="api_id"
                                     type="text"
                                     inputMode="numeric"
-                                    defaultValue={filters.api_id ?? ''}
+                                    defaultValue={filterValue(filters.api_id)}
                                     placeholder="Contoh: 3"
                                     autoComplete="off"
                                 />
@@ -291,40 +328,48 @@ export default function RefillIndex({ refills, filters = {}, statuses = [], filt
                                     id="refill-service"
                                     name="service"
                                     type="text"
-                                    defaultValue={filters.service ?? ''}
+                                    defaultValue={filterValue(filters.service)}
                                     placeholder="Nama layanan"
-                                    autoComplete="off"
-                                />
-                            </div>
-                            <div className="grid w-56 gap-2">
-                                <Label htmlFor="refill-search">Cari (ID / order / target)</Label>
-                                <Input
-                                    id="refill-search"
-                                    name="search"
-                                    type="text"
-                                    defaultValue={filters.search ?? ''}
-                                    placeholder="Kata kunci"
                                     autoComplete="off"
                                 />
                             </div>
                             <div className="grid w-44 gap-2">
                                 <Label htmlFor="refill-date-from">Dari tanggal</Label>
-                                <Input id="refill-date-from" name="date_from" type="date" defaultValue={filters.date_from ?? ''} />
+                                <Input
+                                    id="refill-date-from"
+                                    name="date_from"
+                                    type="date"
+                                    defaultValue={filterValue(filters.date_from)}
+                                />
                             </div>
                             <div className="grid w-44 gap-2">
                                 <Label htmlFor="refill-date-to">Sampai tanggal</Label>
-                                <Input id="refill-date-to" name="date_to" type="date" defaultValue={filters.date_to ?? ''} />
+                                <Input
+                                    id="refill-date-to"
+                                    name="date_to"
+                                    type="date"
+                                    defaultValue={filterValue(filters.date_to)}
+                                />
                             </div>
-                            <Button type="submit" size="sm">
-                                <Filter className="h-4 w-4" aria-hidden="true" />
-                                Filter
-                            </Button>
-                            <Button type="button" variant="outline" size="sm" asChild>
-                                <Link href="/admin/refill">
-                                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                    Reset
-                                </Link>
-                            </Button>
+                            <div className="grid w-32 shrink-0 gap-2">
+                                <Label htmlFor="refill-rows">Baris</Label>
+                                <select id="refill-rows" name="rows" defaultValue={selectedRowsPerPage} className={SELECT_CLASS}>
+                                    {rowsChoices.map((option) => (
+                                        <option key={option} value={option}>
+                                            {option}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <Button type="submit">Filter</Button>
+                                <Button variant="outline" asChild>
+                                    <Link href="/admin/refill">
+                                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                                        Reset
+                                    </Link>
+                                </Button>
+                            </div>
                         </form>
                     </CardContent>
                 </Card>
