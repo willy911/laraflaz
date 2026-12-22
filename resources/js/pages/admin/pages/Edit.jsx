@@ -10,7 +10,7 @@ import RichTextEditor from '../../../components/ui/rich-text-editor.jsx';
 export default function PageEdit({ page: entry }) {
     const page = usePage();
     const pathname = (page.url ?? '').split('?')[0];
-    const basePath = pathname.replace(/\/edit$/, '');
+    const basePath = pathname.replace(/\/\d+\/edit$/, '');
 
 
     const { data, setData, patch, processing, errors } = useForm({

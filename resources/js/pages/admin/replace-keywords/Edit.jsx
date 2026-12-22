@@ -9,7 +9,7 @@ import { Label } from '../../../components/ui/label.jsx';
 export default function ReplaceKeywordEdit({ replaceKeyword }) {
     const page = usePage();
     const pathname = (page.url ?? '').split('?')[0];
-    const basePath = pathname.replace(/\/edit$/, '');
+    const basePath = pathname.replace(/\/\d+\/edit$/, '');
 
 
     const { data, setData, patch, processing, errors } = useForm({

@@ -12,7 +12,7 @@ const SELECT_CLASS =
 export default function AdminEdit({ admin }) {
     const page = usePage();
     const pathname = (page.url ?? '').split('?')[0];
-    const basePath = pathname.replace(/\/edit$/, '');
+    const basePath = pathname.replace(/\/\d+\/edit$/, '');
 
     const { data, setData, patch, processing, errors } = useForm({
         username: admin?.username ?? '',

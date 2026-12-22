@@ -10,7 +10,7 @@ import { Textarea } from '../../../components/ui/textarea.jsx';
 export default function AutoDescEdit({ autoDesc }) {
     const page = usePage();
     const pathname = (page.url ?? '').split('?')[0];
-    const basePath = pathname.replace(/\/edit$/, '');
+    const basePath = pathname.replace(/\/\d+\/edit$/, '');
 
     const { data, setData, patch, processing, errors } = useForm({
         name: autoDesc?.name ?? '',

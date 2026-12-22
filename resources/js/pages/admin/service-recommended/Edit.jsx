@@ -12,7 +12,7 @@ const SELECT_CLASS =
 export default function ServiceRecommendedEdit({ recommendation, serviceCategories = [], services = [] }) {
     const page = usePage();
     const pathname = (page.url ?? '').split('?')[0];
-    const basePath = pathname.replace(/\/edit$/, '');
+    const basePath = pathname.replace(/\/\d+\/edit$/, '');
 
 
     const currentService = services.find((service) => String(service.id) === String(recommendation?.service_id ?? ''));
