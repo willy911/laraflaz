@@ -91,16 +91,20 @@ Route::get('/page/{slug}', [GuestPageController::class, 'site'])
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [UserAuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [UserAuthController::class, 'login']);
+    Route::post('/login', [UserAuthController::class, 'login'])->middleware('throttle:login');
     Route::get('/register', [UserAuthController::class, 'showRegister'])->name('register');
-    Route::post('/register', [UserAuthController::class, 'register']);
+    Route::post('/register', [UserAuthController::class, 'register'])->middleware('throttle:register');
     // Link referral legacy /register/{username} (CI Auth::register($refferal)).
     Route::get('/register/{refferal}', [UserAuthController::class, 'showRegister'])->name('register.referral');
-    Route::post('/register/{refferal}', [UserAuthController::class, 'register']);
+    Route::post('/register/{refferal}', [UserAuthController::class, 'register'])->middleware('throttle:register');
     Route::get('/forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.request');
-    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->name('password.email');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])
+        ->middleware('throttle:password-forgot')
+        ->name('password.email');
     Route::get('/reset-password', [PasswordResetController::class, 'showReset'])->name('password.reset');
-    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])
+        ->middleware('throttle:password-reset')
+        ->name('password.update');
 });
 
 Route::post('/logout', [UserAuthController::class, 'logout'])
@@ -204,7 +208,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         ->middleware('guest:admin')
         ->name('login');
     Route::post('/login', [AdminAuthController::class, 'login'])
-        ->middleware('guest:admin');
+        ->middleware(['guest:admin', 'throttle:admin-login']);
     Route::post('/logout', [AdminAuthController::class, 'logout'])
         ->middleware('auth:admin')
         ->name('logout');
@@ -517,7 +521,7 @@ Route::post('/flazpay/create', [FlazpayCreateController::class, 'create'])
 // Polling status order (CI Mani::status) — dilindungi admin/token internal
 // (fail-closed bila token kosong) dan dibatasi throttling.
 Route::match(['get', 'post'], '/mani/status', [ManiController::class, 'status'])
-    ->middleware(['mani.access', 'throttle:10,1'])
+    ->middleware(['mani.access', 'throttle:mani-status'])
     ->name('mani.status');
 
 /*
@@ -531,15 +535,27 @@ Route::match(['get', 'post'], '/mani/status', [ManiController::class, 'status'])
 
 // User nonaktif yang masih membawa sesi lama ditolak/di-logout middleware;
 // guest tetap lolos ke controller auth masing-masing.
-Route::middleware('user.active')->group(function () {
+Route::middleware(['user.active', 'throttle:legacy-request'])->group(function () {
     // Auth AJAX (CI request/Auth)
-    Route::post('/request/auth/login', [LegacyAuthAjaxController::class, 'login'])->name('ajax.auth.login');
-    Route::post('/request/auth/pin', [LegacyAuthAjaxController::class, 'pin'])->name('ajax.auth.pin');
-    Route::match(['get', 'post'], '/request/auth/register', [LegacyAuthAjaxController::class, 'register'])->name('ajax.auth.register');
-    Route::match(['get', 'post'], '/request/auth/register/{refferal}', [LegacyAuthAjaxController::class, 'register']);
-    Route::post('/request/auth/forgot_password', [LegacyAuthAjaxController::class, 'forgotPassword'])->name('ajax.auth.forgot-password');
-    Route::post('/request/auth/reset_password', [LegacyAuthAjaxController::class, 'resetPassword'])->name('ajax.auth.reset-password');
-    Route::post('/request/auth/reset_password/{token}', [LegacyAuthAjaxController::class, 'resetPassword']);
+    Route::post('/request/auth/login', [LegacyAuthAjaxController::class, 'login'])
+        ->middleware('throttle:login')
+        ->name('ajax.auth.login');
+    Route::post('/request/auth/pin', [LegacyAuthAjaxController::class, 'pin'])
+        ->middleware('throttle:pin')
+        ->name('ajax.auth.pin');
+    Route::match(['get', 'post'], '/request/auth/register', [LegacyAuthAjaxController::class, 'register'])
+        ->middleware('throttle:register')
+        ->name('ajax.auth.register');
+    Route::match(['get', 'post'], '/request/auth/register/{refferal}', [LegacyAuthAjaxController::class, 'register'])
+        ->middleware('throttle:register');
+    Route::post('/request/auth/forgot_password', [LegacyAuthAjaxController::class, 'forgotPassword'])
+        ->middleware('throttle:password-forgot')
+        ->name('ajax.auth.forgot-password');
+    Route::post('/request/auth/reset_password', [LegacyAuthAjaxController::class, 'resetPassword'])
+        ->middleware('throttle:password-reset')
+        ->name('ajax.auth.reset-password');
+    Route::post('/request/auth/reset_password/{token}', [LegacyAuthAjaxController::class, 'resetPassword'])
+        ->middleware('throttle:password-reset');
 
     // Kategori & layanan AJAX (CI request/Category, request/Service) — publik seperti CI.
     Route::match(['get', 'post'], '/request/category/list', [LegacyServiceAjaxController::class, 'categoryList'])->name('ajax.categories.list');
@@ -557,13 +573,27 @@ Route::middleware('user.active')->group(function () {
     Route::match(['get', 'post'], '/request/methode_deposit/get_balance', [LegacyDepositMethodAjaxController::class, 'getBalance'])->name('ajax.deposit-methods.balance');
 
     // Tulis AJAX (CI request/Deposit, request/Order, request/Staff, request/Ticket).
-    Route::post('/request/deposit/new', [LegacyWriteAjaxController::class, 'depositNew'])->name('ajax.deposits.new');
-    Route::post('/request/order/single', [LegacyWriteAjaxController::class, 'orderSingle'])->name('ajax.orders.single');
-    Route::post('/request/order/massal', [LegacyWriteAjaxController::class, 'orderMassal'])->name('ajax.orders.massal');
-    Route::post('/request/staff/add_user', [LegacyWriteAjaxController::class, 'staffAddUser'])->name('ajax.staff.add-user');
-    Route::post('/request/staff/balance_transfer', [LegacyWriteAjaxController::class, 'staffBalanceTransfer'])->name('ajax.staff.balance-transfer');
-    Route::post('/request/ticket/new', [LegacyWriteAjaxController::class, 'ticketNew'])->name('ajax.tickets.new');
-    Route::post('/request/ticket/reply', [LegacyWriteAjaxController::class, 'ticketReply'])->name('ajax.tickets.reply');
+    Route::post('/request/deposit/new', [LegacyWriteAjaxController::class, 'depositNew'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.deposits.new');
+    Route::post('/request/order/single', [LegacyWriteAjaxController::class, 'orderSingle'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.orders.single');
+    Route::post('/request/order/massal', [LegacyWriteAjaxController::class, 'orderMassal'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.orders.massal');
+    Route::post('/request/staff/add_user', [LegacyWriteAjaxController::class, 'staffAddUser'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.staff.add-user');
+    Route::post('/request/staff/balance_transfer', [LegacyWriteAjaxController::class, 'staffBalanceTransfer'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.staff.balance-transfer');
+    Route::post('/request/ticket/new', [LegacyWriteAjaxController::class, 'ticketNew'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.tickets.new');
+    Route::post('/request/ticket/reply', [LegacyWriteAjaxController::class, 'ticketReply'])
+        ->middleware('throttle:legacy-write')
+        ->name('ajax.tickets.reply');
 });
 
 // Callback gateway pembayaran (URL dibekukan dari CI lama; CSRF exception di bootstrap/app.php).

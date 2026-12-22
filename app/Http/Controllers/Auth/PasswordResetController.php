@@ -51,45 +51,40 @@ class PasswordResetController extends Controller
 
         $email = Str::lower(trim($validated['email']));
 
-        $user = User::where('email', $email)->first();
-
-        // CI (request/Auth::forgot_password) TIDAK anti-enumerasi: username
-        // tak dikenal dibalas error form-validation 'Username tidak ditemukan
-        // !!.'. Mirror CI untuk email: error yang sama, tanpa mengirim email.
-        if (! $user) {
-            return back()
-                ->withErrors(['email' => 'Email tidak ditemukan !!.'])
-                ->with('responseError', 'Email tidak ditemukan !!.')
-                ->withInput($request->only('email'));
-        }
-
         // Kirim lewat SMTP yang dikonfigurasi admin di website_config,
         // seperti CI MY_Controller::send_mail(). Bila smtp_host kosong,
         // konfigurasi mail default (mis. MAIL_MAILER log/array saat dev)
         // dibiarkan apa adanya.
         app(WebsiteConfigSmtp::class)->apply();
 
-        $broker = Password::broker('users');
-        $token = $broker->createToken($user);
+        // Anti-enumerasi: email dikenal maupun tidak dikenal dibalas
+        // persis sama. Broker menangani lookup user, throttle 60 detik,
+        // dan pembuatan token; email tak dikenal/ter-throttle tidak
+        // membuat token maupun mengirim notifikasi.
+        Password::broker('users')->sendResetLink(
+            ['email' => $email],
+            function (User $user, string $token): void {
+                $resetUrl = route('password.reset', [
+                    'token' => $token,
+                    'email' => (string) $user->getEmailForPasswordReset(),
+                ], true);
 
-        $resetUrl = route('password.reset', [
-            'token' => $token,
-            'email' => (string) $user->getEmailForPasswordReset(),
-        ], true);
+                $notification = new ResetPasswordMail($token, $resetUrl);
 
-        $notification = new ResetPasswordMail($token, $resetUrl);
-
-        // App\Models\User belum memakai trait Notifiable (model di luar scope
-        // tugas ini), sehingga pada pengiriman nyata MailChannel melempar
-        // BadMethodCallException dari routeNotificationFor(). Jalur utama
-        // Notification::send tetap dipakai (tercatat sentTo user di bawah
-        // Notification::fake); bila gagal karena trait itu, kirim on-demand
-        // ke alamat email user agar email sungguhan tetap terkirim.
-        try {
-            Notification::send($user, $notification);
-        } catch (\BadMethodCallException) {
-            Notification::route('mail', $user->email)->notify($notification);
-        }
+                // App\Models\User belum memakai trait Notifiable (model di luar
+                // scope tugas ini), sehingga pada pengiriman nyata MailChannel
+                // melempar BadMethodCallException dari routeNotificationFor().
+                // Jalur utama Notification::send tetap dipakai (tercatat
+                // sentTo user di bawah Notification::fake); bila gagal karena
+                // trait itu, kirim on-demand ke alamat email user agar email
+                // sungguhan tetap terkirim.
+                try {
+                    Notification::send($user, $notification);
+                } catch (\BadMethodCallException) {
+                    Notification::route('mail', $user->email)->notify($notification);
+                }
+            },
+        );
 
         return back()
             ->with('responseSuccess', 'Lupa password berhasil! Silakan cek email anda.')
@@ -139,15 +134,6 @@ class PasswordResetController extends Controller
 
         $email = Str::lower(trim($validated['email']));
 
-        $user = User::where('email', $email)->first();
-
-        if (! $user) {
-            return back()
-                ->withErrors(['email' => 'Email tidak ditemukan !!.'])
-                ->with('responseError', 'Email tidak ditemukan !!.')
-                ->withInput($request->except('password', 'password_confirmation'));
-        }
-
         $broker = Password::broker('users');
 
         $status = $broker->reset([
@@ -168,8 +154,10 @@ class PasswordResetController extends Controller
                 ->with('responseSuccess', 'Reset password berhasil silahkan login.');
         }
 
+        // Anti-enumerasi: email tak dikenal dan token invalid memakai pesan
+        // generik yang sama.
         $message = match ($status) {
-            Password::INVALID_USER => 'Email tidak ditemukan !!.',
+            Password::INVALID_USER,
             Password::INVALID_TOKEN => 'Token Reset Password tidak ditemukan atau sudah kedaluwarsa. Silakan meminta request baru.',
             default => 'Kesalahan tidak terduga.',
         };

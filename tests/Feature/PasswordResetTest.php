@@ -22,10 +22,10 @@ use Tests\TestCase;
  * selalu dibersihkan (password_reset_tokens + user) di tearDown, termasuk
  * bila test gagal.
  *
- * Keputusan anti-enumerasi: CI TIDAK menyembunyikan keberadaan akun
- * ('Username tidak ditemukan !!.'), jadi test ini mengunci perilaku mirror
- * CI untuk email tak dikenal: error 'Email tidak ditemukan !!.', tanpa
- * notification.
+ * Keputusan anti-enumerasi: email dikenal maupun tak dikenal dibalas
+ * respons generik yang sama ('Lupa password berhasil! Silakan cek email
+ * anda.'); email tak dikenal tidak membuat token dan tidak mengirim
+ * notification. Broker password_reset_tokens menghormati throttle 60 detik.
  */
 class PasswordResetTest extends TestCase
 {
@@ -48,7 +48,7 @@ class PasswordResetTest extends TestCase
 
         foreach (['user', 'password_reset_tokens'] as $table) {
             if (! Schema::hasTable($table)) {
-                $this->markTestSkipped('Password reset tests require the fp_test_dev ' . $table . ' table.');
+                $this->markTestSkipped('Password reset tests require the fp_test_dev '.$table.' table.');
             }
         }
 
@@ -101,8 +101,8 @@ class PasswordResetTest extends TestCase
         );
 
         $this->assertNotEmpty($capturedToken);
-        $this->assertStringContainsString('token=' . rawurlencode($capturedToken), (string) $capturedUrl);
-        $this->assertStringContainsString('email=' . rawurlencode($this->testEmail), (string) $capturedUrl);
+        $this->assertStringContainsString('token='.rawurlencode($capturedToken), (string) $capturedUrl);
+        $this->assertStringContainsString('email='.rawurlencode($this->testEmail), (string) $capturedUrl);
 
         // DB hanya menyimpan hash token, bukan token mentah.
         $row = DB::table('password_reset_tokens')->where('email', $this->testEmail)->first();
@@ -119,8 +119,8 @@ class PasswordResetTest extends TestCase
                 'password' => 'ZmBaruKuat123',
                 'password_confirmation' => 'ZmBaruKuat123',
             ],
-            'http://localhost/reset-password?token=' . rawurlencode($capturedToken)
-                . '&email=' . rawurlencode($this->testEmail),
+            'http://localhost/reset-password?token='.rawurlencode($capturedToken)
+                .'&email='.rawurlencode($this->testEmail),
         ));
 
         $this->assertInstanceOf(RedirectResponse::class, $resetResponse);
@@ -149,8 +149,8 @@ class PasswordResetTest extends TestCase
                 'password' => 'KeduaKali123',
                 'password_confirmation' => 'KeduaKali123',
             ],
-            'http://localhost/reset-password?token=' . rawurlencode($capturedToken)
-                . '&email=' . rawurlencode($this->testEmail),
+            'http://localhost/reset-password?token='.rawurlencode($capturedToken)
+                .'&email='.rawurlencode($this->testEmail),
         ));
 
         $this->assertInstanceOf(RedirectResponse::class, $secondResponse);
@@ -168,11 +168,11 @@ class PasswordResetTest extends TestCase
         $this->assertFalse(Hash::check('KeduaKali123', $freshAfterSecond->password));
     }
 
-    public function test_unknown_email_sends_nothing_and_mirrors_ci_error(): void
+    public function test_unknown_email_returns_generic_success_without_token(): void
     {
         $controller = app(PasswordResetController::class);
 
-        $unknownEmail = 'zz_forgot_unknown_' . Str::lower(Str::random(8)) . '@example.test';
+        $unknownEmail = 'zz_forgot_unknown_'.Str::lower(Str::random(8)).'@example.test';
 
         $response = $controller->sendResetLink($this->postRequest(
             '/forgot-password',
@@ -182,16 +182,74 @@ class PasswordResetTest extends TestCase
 
         $this->assertInstanceOf(RedirectResponse::class, $response);
         $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
 
         Notification::assertNothingSent();
 
-        $errors = session('errors');
-        $this->assertNotNull($errors, 'Email tak dikenal harus menghasilkan session errors (mirror CI).');
-        $this->assertSame('Email tidak ditemukan !!.', $errors->getBag('default')->first('email'));
-        $this->assertSame('Email tidak ditemukan !!.', session('responseError'));
-        $this->assertNull(session('responseSuccess'));
-
+        $this->assertNull(session('errors'), 'Email tak dikenal tidak boleh membocorkan error.');
+        $this->assertNull(session('responseError'));
         $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $unknownEmail)->count());
+    }
+
+    public function test_known_and_unknown_email_receive_the_same_generic_response(): void
+    {
+        $controller = app(PasswordResetController::class);
+        $unknownEmail = 'zz_forgot_unknown_'.Str::lower(Str::random(8)).'@example.test';
+
+        $knownResponse = $controller->sendResetLink($this->postRequest(
+            '/forgot-password',
+            ['email' => $this->testEmail],
+            'http://localhost/forgot-password',
+        ));
+
+        $this->assertSame(302, $knownResponse->getStatusCode());
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
+        $this->assertNull(session('errors'));
+        $this->assertNull(session('responseError'));
+
+        $unknownResponse = $controller->sendResetLink($this->postRequest(
+            '/forgot-password',
+            ['email' => $unknownEmail],
+            'http://localhost/forgot-password',
+        ));
+
+        $this->assertSame(302, $unknownResponse->getStatusCode());
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
+        $this->assertNull(session('errors'));
+        $this->assertNull(session('responseError'));
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $unknownEmail)->count());
+    }
+
+    public function test_consecutive_forgot_within_broker_cooldown_does_not_create_new_token(): void
+    {
+        $controller = app(PasswordResetController::class);
+
+        $first = $controller->sendResetLink($this->postRequest(
+            '/forgot-password',
+            ['email' => $this->testEmail],
+            'http://localhost/forgot-password',
+        ));
+
+        $this->assertSame(302, $first->getStatusCode());
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
+
+        $tokenRowBefore = DB::table('password_reset_tokens')->where('email', $this->testEmail)->first();
+        $this->assertNotNull($tokenRowBefore, 'Forgot pertama harus membuat token broker.');
+
+        $second = $controller->sendResetLink($this->postRequest(
+            '/forgot-password',
+            ['email' => $this->testEmail],
+            'http://localhost/forgot-password',
+        ));
+
+        $this->assertSame(302, $second->getStatusCode());
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
+        $this->assertNull(session('errors'));
+
+        $this->assertSame(1, DB::table('password_reset_tokens')->where('email', $this->testEmail)->count());
+        $tokenRowAfter = DB::table('password_reset_tokens')->where('email', $this->testEmail)->first();
+        $this->assertSame((string) $tokenRowBefore->token, (string) $tokenRowAfter->token);
+        $this->assertCount(1, Notification::sent($this->testUser, ResetPasswordMail::class));
     }
 
     public function test_reset_link_uses_configured_app_url_even_with_evil_host_headers(): void
@@ -230,8 +288,35 @@ class PasswordResetTest extends TestCase
         $base = rtrim((string) config('app.url'), '/');
         $this->assertStringStartsWith($base, (string) $capturedUrl);
         $this->assertStringNotContainsString('evil.tld', (string) $capturedUrl);
-        $this->assertStringContainsString('token=' . rawurlencode((string) $capturedToken), (string) $capturedUrl);
-        $this->assertStringContainsString('email=' . rawurlencode($this->testEmail), (string) $capturedUrl);
+        $this->assertStringContainsString('token='.rawurlencode((string) $capturedToken), (string) $capturedUrl);
+        $this->assertStringContainsString('email='.rawurlencode($this->testEmail), (string) $capturedUrl);
+    }
+
+    public function test_reset_with_unknown_email_uses_generic_token_error(): void
+    {
+        $controller = app(PasswordResetController::class);
+        $unknownEmail = 'zz_forgot_unknown_'.Str::lower(Str::random(8)).'@example.test';
+
+        $response = $controller->reset($this->postRequest(
+            '/reset-password',
+            [
+                'token' => 'zz-any-token',
+                'email' => $unknownEmail,
+                'password' => 'PasswordBaru123',
+                'password_confirmation' => 'PasswordBaru123',
+            ],
+            'http://localhost/reset-password?token=zz-any-token&email='.rawurlencode($unknownEmail),
+        ));
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertSame(302, $response->getStatusCode());
+
+        $generic = 'Token Reset Password tidak ditemukan atau sudah kedaluwarsa. Silakan meminta request baru.';
+        $errors = session('errors');
+        $this->assertNotNull($errors);
+        $this->assertSame($generic, $errors->getBag('default')->first('email'));
+        $this->assertSame($generic, session('responseError'));
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $unknownEmail)->count());
     }
 
     /**
@@ -258,8 +343,8 @@ class PasswordResetTest extends TestCase
     private function makeTestUser(): User
     {
         $now = now()->toDateTimeString();
-        $username = self::USERNAME_PREFIX . '_' . Str::lower(Str::random(8));
-        $this->testEmail = $username . '@example.test';
+        $username = self::USERNAME_PREFIX.'_'.Str::lower(Str::random(8));
+        $this->testEmail = $username.'@example.test';
 
         $user = new User;
         $user->forceFill([
@@ -296,7 +381,7 @@ class PasswordResetTest extends TestCase
         }
 
         $rows = DB::table('user')
-            ->where('username', 'like', self::USERNAME_PREFIX . '%')
+            ->where('username', 'like', self::USERNAME_PREFIX.'%')
             ->get(['id', 'email']);
 
         if ($rows->isNotEmpty()) {

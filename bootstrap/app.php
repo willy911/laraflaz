@@ -29,6 +29,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Header keamanan global (CSP, nosniff, referrer, clickjacking).
         $middleware->append(SecurityHeaders::class);
 
+        // Rate limiter bernama "api" untuk seluruh grup route API (legacy + REST v1).
+        $middleware->throttleApi('api');
+
         // Proxy tepercaya hanya dari daftar IP/CIDR eksplisit (TRUSTED_PROXIES).
         // Wildcard '*' / '**' selalu ditolak; bila daftar kosong, trustProxies(at)
         // tidak dipanggil sehingga TrustProxies mereset trusted proxies ke [] dan

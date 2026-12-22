@@ -14,7 +14,9 @@ use Throwable;
  *
  * Konfigurasi dibaca langsung dari website_config tanpa cache agar perubahan
  * admin langsung berlaku. Bila captcha nonaktif semua verifikasi lolos tanpa
- * memanggil HTTP.
+ * memanggil HTTP. Bila konfigurasi gagal dibaca (query error), verifikasi
+ * fail-closed: verify() mengembalikan false alih-alih menganggap captcha
+ * nonaktif.
  */
 class CaptchaVerifier
 {
@@ -35,7 +37,13 @@ class CaptchaVerifier
     /** @return 'recaptcha'|'turnstile'|null */
     public function type(): ?string
     {
-        return $this->resolveType($this->config());
+        $config = $this->config();
+
+        if ($config === null) {
+            return null;
+        }
+
+        return $this->resolveType($config);
     }
 
     public function isEnabled(): bool
@@ -46,6 +54,11 @@ class CaptchaVerifier
     public function siteKey(): ?string
     {
         $config = $this->config();
+
+        if ($config === null) {
+            return null;
+        }
+
         $type = $this->resolveType($config);
 
         if ($type === 'recaptcha') {
@@ -62,6 +75,13 @@ class CaptchaVerifier
     public function verify(?string $token, ?string $ip = null): bool
     {
         $config = $this->config();
+
+        // Fail-closed: konfigurasi tidak tersedia berarti captcha tidak bisa
+        // dipastikan nonaktif, jadi tolak alih-alih meloloskan.
+        if ($config === null) {
+            return false;
+        }
+
         $type = $this->resolveType($config);
 
         if ($type === null) {
@@ -109,8 +129,10 @@ class CaptchaVerifier
         }
     }
 
-    /** @return array<string, mixed> */
-    private function config(): array
+    /**
+     * @return array<string, mixed>|null null bila query konfigurasi gagal.
+     */
+    private function config(): ?array
     {
         try {
             return DB::table('website_config')
@@ -118,7 +140,11 @@ class CaptchaVerifier
                 ->pluck('value', 'name')
                 ->all();
         } catch (Throwable $e) {
-            return [];
+            Log::warning('Captcha configuration could not be loaded; failing closed.', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
         }
     }
 

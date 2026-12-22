@@ -131,14 +131,15 @@ class AjaxLegacyWriteTest extends TestCase
         $this->assertSame('alert', $wrongPassword->getData(true)['type']);
         $this->assertSame('Username atau password tidak sesuai !!.', $wrongPassword->getData(true)['msg']);
 
-        // Username tak dikenal: form-validation pada field username (CI).
+        // Username tak dikenal: respons generik identik dengan password salah.
         $unknown = $controller->login($this->makeRequest('POST', '/request/Auth/login', [
             'username' => 'zzajwtidakada',
             'password' => 'apa-saja',
         ]));
         $this->assertFalse($unknown->getData(true)['result']);
-        $this->assertSame('form-validation', $unknown->getData(true)['type']);
-        $this->assertSame('Username tidak tersedia.', $unknown->getData(true)['msg']['username']);
+        $this->assertSame('alert', $unknown->getData(true)['type']);
+        $this->assertSame('Username atau password tidak sesuai !!.', $unknown->getData(true)['msg']);
+        $this->assertSame($wrongPassword->getData(true), $unknown->getData(true));
 
         // Akun nonaktif ditolak.
         DB::table('user')->where('id', $user->id)->update(['status' => 0]);
@@ -212,7 +213,7 @@ class AjaxLegacyWriteTest extends TestCase
         );
     }
 
-    public function test_forgot_password_unknown_email_errors_without_token(): void
+    public function test_forgot_password_unknown_email_returns_generic_success_without_token(): void
     {
         $controller = app(LegacyAuthAjaxController::class);
         $email = 'zzajwunknown'.Str::lower(Str::random(6)).'@example.test';
@@ -221,10 +222,22 @@ class AjaxLegacyWriteTest extends TestCase
             'email' => $email,
         ]));
 
-        $this->assertFalse($response->getData(true)['result']);
-        $this->assertSame('form-validation', $response->getData(true)['type']);
-        $this->assertSame('Email tidak ditemukan !!.', $response->getData(true)['msg']['email']);
+        $this->assertTrue($response->getData(true)['result']);
+        $this->assertSame('alert', $response->getData(true)['type']);
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', $response->getData(true)['msg']);
+        $this->assertSame(url('/auth/forgot-password'), $response->getData(true)['redirect_url']);
         $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $email)->count(), 'No token for unknown email.');
+        Notification::assertNothingSent();
+
+        // Username tak dikenal juga dibalas generik yang sama.
+        $unknownUsername = $controller->forgotPassword($this->makeRequest('POST', '/request/Auth/forgot_password', [
+            'username' => 'zzajwnone',
+        ]));
+
+        $this->assertTrue($unknownUsername->getData(true)['result']);
+        $this->assertSame('alert', $unknownUsername->getData(true)['type']);
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', $unknownUsername->getData(true)['msg']);
+        $this->assertSame(url('/auth/forgot-password'), $unknownUsername->getData(true)['redirect_url']);
         Notification::assertNothingSent();
     }
 
@@ -320,6 +333,22 @@ class AjaxLegacyWriteTest extends TestCase
         $this->assertSame('', (string) $afterTokenOnly->token);
         $this->assertSame('', (string) $afterTokenOnly->log_token);
         $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user->email)->count());
+    }
+
+    public function test_reset_password_unknown_email_returns_generic_error(): void
+    {
+        $response = app(LegacyAuthAjaxController::class)->resetPassword(
+            $this->makeRequest('POST', '/request/Auth/reset_password', [
+                'email' => 'zzajwnone'.Str::lower(Str::random(4)).'@example.test',
+                'token' => 'zz-invalid-reset-token',
+                'password' => 'BaruKuat123',
+                'confirm_password' => 'BaruKuat123',
+            ])
+        );
+
+        $this->assertFalse($response->getData(true)['result']);
+        $this->assertSame('alert', $response->getData(true)['type']);
+        $this->assertSame('Request permintaan reset password tidak ditemukan.', $response->getData(true)['msg']);
     }
 
     public function test_plaintext_user_token_is_not_accepted_for_reset(): void

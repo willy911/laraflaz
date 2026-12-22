@@ -3,10 +3,14 @@
 namespace App\Providers;
 
 use App\Support\LegacyText;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -74,5 +78,142 @@ class AppServiceProvider extends ServiceProvider
                 $model->setRawAttributes($attributes, true);
             }
         });
+
+        $this->configureRateLimiters();
+    }
+
+    /**
+     * Named rate limiter untuk route auth, AJAX legacy, API, dan endpoint berat.
+     *
+     * Key selalu deterministik dan identifier/token di-hash agar nilai sensitif
+     * tidak tersimpan mentah di cache.
+     */
+    private function configureRateLimiters(): void
+    {
+        RateLimiter::for('api', function (Request $request): Limit {
+            $ip = $this->clientIp($request);
+            $isRead = in_array(strtoupper($request->method()), ['GET', 'HEAD', 'OPTIONS'], true);
+
+            return $isRead
+                ? Limit::perMinute(60)->by('read|'.$ip)
+                : Limit::perMinute(20)->by('write|'.$ip);
+        });
+
+        RateLimiter::for('login', function (Request $request): array {
+            $ip = $this->clientIp($request);
+            $username = $this->normalizedInput($request, 'username');
+
+            return [
+                Limit::perMinute(5)->by('user|'.$ip.'|'.$this->hashKey($username)),
+                Limit::perMinute(20)->by('ip|'.$ip),
+            ];
+        });
+
+        RateLimiter::for('admin-login', function (Request $request): array {
+            $ip = $this->clientIp($request);
+            $username = $this->normalizedInput($request, 'username');
+
+            return [
+                Limit::perMinute(5)->by('user|'.$ip.'|'.$this->hashKey($username)),
+                Limit::perMinute(20)->by('ip|'.$ip),
+            ];
+        });
+
+        RateLimiter::for('register', function (Request $request): array {
+            $ip = $this->clientIp($request);
+            $email = $this->normalizedInput($request, 'email');
+            $identifier = $email !== '-' ? $email : $this->normalizedInput($request, 'username');
+
+            return [
+                Limit::perMinute(5)->by('identifier|'.$ip.'|'.$this->hashKey($identifier)),
+                Limit::perMinute(10)->by('ip|'.$ip),
+            ];
+        });
+
+        RateLimiter::for('password-forgot', function (Request $request): array {
+            $ip = $this->clientIp($request);
+            $email = $this->normalizedInput($request, 'email');
+            $identifier = $email !== '-' ? $email : $this->normalizedInput($request, 'username');
+
+            return [
+                Limit::perMinute(5)->by('identifier|'.$ip.'|'.$this->hashKey($identifier)),
+                Limit::perMinute(10)->by('ip|'.$ip),
+            ];
+        });
+
+        RateLimiter::for('password-reset', function (Request $request): array {
+            $ip = $this->clientIp($request);
+            $email = $this->normalizedInput($request, 'email');
+            $token = $request->input('token');
+
+            if (! is_string($token) || trim($token) === '') {
+                $routeToken = $request->route('token');
+                $token = is_string($routeToken) ? $routeToken : '';
+            }
+
+            $identifier = $email !== '-'
+                ? $email
+                : (trim($token) !== '' ? 'token:'.trim($token) : '-');
+
+            return [
+                Limit::perMinute(5)->by('identifier|'.$ip.'|'.$this->hashKey($identifier)),
+                Limit::perMinute(20)->by('ip|'.$ip),
+            ];
+        });
+
+        RateLimiter::for('pin', function (Request $request): array {
+            $ip = $this->clientIp($request);
+            $userId = $request->user()?->getAuthIdentifier();
+
+            if ($userId === null || $userId === '') {
+                $userId = $this->normalizedInput($request, 'username');
+            }
+
+            if ($userId === '-') {
+                $userId = $ip;
+            }
+
+            return [
+                Limit::perMinute(5)->by('user|'.$ip.'|'.$this->hashKey((string) $userId)),
+                Limit::perMinute(20)->by('ip|'.$ip),
+            ];
+        });
+
+        RateLimiter::for('legacy-request', function (Request $request): Limit {
+            return Limit::perMinute(60)->by('ip|'.$this->clientIp($request));
+        });
+
+        RateLimiter::for('legacy-write', function (Request $request): Limit {
+            return Limit::perMinute(20)->by('ip|'.$this->clientIp($request));
+        });
+
+        RateLimiter::for('mani-status', function (Request $request): Limit {
+            return Limit::perMinute(10)->by('ip|'.$this->clientIp($request));
+        });
+    }
+
+    private function clientIp(Request $request): string
+    {
+        $ip = $request->ip();
+
+        return is_string($ip) && $ip !== '' ? $ip : 'unknown';
+    }
+
+    private function normalizedInput(Request $request, string $field): string
+    {
+        $value = $request->input($field);
+
+        if (is_array($value) || is_object($value)) {
+            return '-';
+        }
+
+        $normalized = Str::lower(trim((string) $value));
+
+        return $normalized === '' ? '-' : $normalized;
+    }
+
+    private function hashKey(string $value): string
+    {
+        return substr(hash('sha256', $value), 0, 32);
     }
 }

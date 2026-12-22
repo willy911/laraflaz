@@ -8,6 +8,7 @@ use App\Models\LogRegisterUser;
 use App\Models\User;
 use App\Models\UserRefferal;
 use App\Notifications\ResetPasswordMail;
+use App\Services\Captcha\CaptchaVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,8 +36,8 @@ use Throwable;
  *  - register: UserAuthController (username/email di-lowercase, referral
  *    hanya bila referrer aktif, is_verif selalu 0).
  *  - forgot/reset: PasswordResetController (broker password_reset_tokens,
- *    error eksplisit untuk email/username tak dikenal persis CI, tanpa
- *    membuat token).
+ *    anti-enumerasi: email/username tak dikenal dibalas sukses generik
+ *    untuk forgot dan pesan generik untuk reset, tanpa membuat token).
  *
  * Adaptasi untuk kontrak legacy:
  *  - forgot menerima `username` (CI) maupun `email` (porting Laravel).
@@ -45,8 +46,11 @@ use Throwable;
  *  - reset menerima token dari route segment `token` atau input `token`,
  *    baik dengan email maupun token saja (dicocokkan ke hash broker),
  *    dan password minimal 8 mengikuti PasswordResetController.
- *  - Captcha CI tidak diterapkan: endpoint ini dilarang memanggil HTTP
- *    eksternal sama sekali (verifikasi reCAPTCHA CI adalah HTTP keluar).
+ *  - Captcha diterapkan pada register, forgot_password, dan reset_password
+ *    lewat CaptchaVerifier (ReCaptcha/Turnstile), sama seperti controller
+ *    web; token diambil dari captcha_token lalu fallback field legacy
+ *    g-recaptcha-response / cf-turnstile-response. Saat captcha nonaktif
+ *    verifikasi lolos tanpa HTTP keluar.
  */
 class LegacyAuthAjaxController extends Controller
 {
@@ -65,13 +69,9 @@ class LegacyAuthAjaxController extends Controller
             ->where('username', trim((string) $request->input('username')))
             ->first();
 
-        if (! $user) {
-            return $this->json(false, 'form-validation', [
-                'username' => 'Username tidak tersedia.',
-            ]);
-        }
-
-        if (! $user->password || ! Hash::check((string) $request->input('password'), (string) $user->password)) {
+        // Anti-enumerasi: username tak dikenal dan password salah dibalas
+        // persis sama.
+        if (! $user || ! $user->password || ! Hash::check((string) $request->input('password'), (string) $user->password)) {
             return $this->json(false, 'alert', 'Username atau password tidak sesuai !!.');
         }
 
@@ -154,6 +154,10 @@ class LegacyAuthAjaxController extends Controller
 
         if ($validator->fails()) {
             return $this->formValidation($validator);
+        }
+
+        if (! $this->captchaPassed($request)) {
+            return $this->captchaFailed();
         }
 
         $username = Str::lower(trim((string) $request->input('username')));
@@ -255,50 +259,51 @@ class LegacyAuthAjaxController extends Controller
             return $this->formValidation($validator);
         }
 
-        // Identitas tak dikenal dibalas error CI eksplisit dan TANPA
-        // membuat token apa pun (mirror PasswordResetController).
+        if (! $this->captchaPassed($request)) {
+            return $this->captchaFailed();
+        }
+
         if ($request->filled('email')) {
             $email = Str::lower(trim((string) $request->input('email')));
             $user = User::query()->where('email', $email)->first();
-
-            if (! $user) {
-                return $this->json(false, 'form-validation', [
-                    'email' => 'Email tidak ditemukan !!.',
-                ]);
-            }
         } else {
             $username = trim((string) $request->input('username'));
             $user = User::query()->where('username', $username)->first();
-
-            if (! $user) {
-                return $this->json(false, 'form-validation', [
-                    'username' => 'Username tidak ditemukan !!.',
-                ]);
-            }
         }
 
-        $token = Password::broker('users')->createToken($user);
-
-        $resetUrl = route('password.reset', [
-            'token' => $token,
-            'email' => (string) $user->getEmailForPasswordReset(),
-        ], true);
-
-        $notification = new ResetPasswordMail($token, $resetUrl);
-
-        try {
-            Notification::send($user, $notification);
-        } catch (Throwable) {
-            // Kegagalan transport email tidak mengubah kontrak JSON;
-            // token tetap bisa dipakai lewat form reset.
-            try {
-                Notification::route('mail', $user->email)->notify($notification);
-            } catch (Throwable) {
-                // Sengaja diabaikan: respons sukses tetap dikembalikan.
-            }
+        // Anti-enumerasi: identitas tak dikenal dibalas sukses generik yang
+        // sama, tanpa membuat token maupun mengirim notifikasi.
+        if (! $user) {
+            return $this->forgotPasswordSuccess();
         }
 
-        return $this->json(true, 'alert', 'Lupa password berhasil! Silakan cek email anda.', url('/auth/forgot-password'));
+        // Broker menangani throttle 60 detik; status throttled tetap dibalas
+        // sukses generik yang sama.
+        Password::broker('users')->sendResetLink(
+            ['email' => $user->email],
+            function (User $user, string $token): void {
+                $resetUrl = route('password.reset', [
+                    'token' => $token,
+                    'email' => (string) $user->getEmailForPasswordReset(),
+                ], true);
+
+                $notification = new ResetPasswordMail($token, $resetUrl);
+
+                try {
+                    Notification::send($user, $notification);
+                } catch (Throwable) {
+                    // Kegagalan transport email tidak mengubah kontrak JSON;
+                    // token tetap bisa dipakai lewat form reset.
+                    try {
+                        Notification::route('mail', $user->email)->notify($notification);
+                    } catch (Throwable) {
+                        // Sengaja diabaikan: respons sukses tetap dikembalikan.
+                    }
+                }
+            },
+        );
+
+        return $this->forgotPasswordSuccess();
     }
 
     public function resetPassword(Request $request): JsonResponse
@@ -324,18 +329,15 @@ class LegacyAuthAjaxController extends Controller
             return $this->formValidation($validator);
         }
 
+        if (! $this->captchaPassed($request)) {
+            return $this->captchaFailed();
+        }
+
         $password = (string) $request->input('password');
 
         // Jalur modern (email + token): persis PasswordResetController.
         if ($request->filled('email')) {
             $email = Str::lower(trim((string) $request->input('email')));
-            $user = User::query()->where('email', $email)->first();
-
-            if (! $user) {
-                return $this->json(false, 'form-validation', [
-                    'email' => 'Email tidak ditemukan !!.',
-                ]);
-            }
 
             $status = Password::broker('users')->reset([
                 'email' => $email,
@@ -354,12 +356,8 @@ class LegacyAuthAjaxController extends Controller
                 return $this->json(true, 'alert', 'Reset password berhasil silahkan login.', url('/auth/login'));
             }
 
-            if ($status === Password::INVALID_USER) {
-                return $this->json(false, 'form-validation', [
-                    'email' => 'Email tidak ditemukan !!.',
-                ]);
-            }
-
+            // Anti-enumerasi: email tak dikenal dan token invalid memakai
+            // pesan generik yang sama.
             return $this->json(false, 'alert', 'Request permintaan reset password tidak ditemukan.');
         }
 
@@ -394,6 +392,40 @@ class LegacyAuthAjaxController extends Controller
         }
 
         return $this->json(false, 'alert', 'Request permintaan reset password tidak ditemukan.');
+    }
+
+    private function forgotPasswordSuccess(): JsonResponse
+    {
+        return $this->json(true, 'alert', 'Lupa password berhasil! Silakan cek email anda.', url('/auth/forgot-password'));
+    }
+
+    private function captchaPassed(Request $request): bool
+    {
+        return app(CaptchaVerifier::class)->verify($this->captchaToken($request), $request->ip());
+    }
+
+    private function captchaFailed(): JsonResponse
+    {
+        return $this->json(false, 'form-validation', [
+            'captcha_token' => 'Harap mengisi captha dengan benar !!.',
+        ]);
+    }
+
+    /**
+     * Token captcha dari form Laravel baru, fallback nama field legacy
+     * reCAPTCHA / Turnstile (sama seperti controller web).
+     */
+    private function captchaToken(Request $request): ?string
+    {
+        foreach (['captcha_token', 'g-recaptcha-response', 'cf-turnstile-response'] as $field) {
+            $value = $request->input($field);
+
+            if (is_string($value) && trim($value) !== '') {
+                return $value;
+            }
+        }
+
+        return null;
     }
 
     private function referralInput(Request $request): ?string

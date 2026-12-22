@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Ajax\LegacyAuthAjaxController;
 use App\Models\User;
+use App\Notifications\ResetPasswordMail;
 use App\Services\Captcha\CaptchaVerifier;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -138,6 +141,42 @@ class AuthCaptchaTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_verifier_fails_closed_when_config_query_fails(): void
+    {
+        $original = DB::getFacadeRoot();
+
+        $failing = new class($original)
+        {
+            public function __construct(private object $original) {}
+
+            public function __call(string $name, array $arguments)
+            {
+                if ($name === 'table' && ($arguments[0] ?? null) === 'website_config') {
+                    throw new \RuntimeException('Simulated website_config query failure.');
+                }
+
+                return $this->original->{$name}(...$arguments);
+            }
+        };
+
+        DB::swap($failing);
+        Http::fake();
+
+        try {
+            $verifier = app(CaptchaVerifier::class);
+
+            $this->assertNull($verifier->type());
+            $this->assertFalse($verifier->isEnabled());
+            $this->assertNull($verifier->siteKey());
+            $this->assertFalse($verifier->verify('zz-any-token'), 'Config gagal harus fail-closed.');
+            $this->assertFalse($verifier->verify(null), 'Config gagal harus fail-closed.');
+        } finally {
+            DB::swap($original);
+        }
+
+        Http::assertNothingSent();
+    }
+
     public function test_register_with_recaptcha_success_creates_user_and_sends_secret_and_response(): void
     {
         $this->enableRecaptcha('zz-recaptcha-site', 'zz-recaptcha-secret');
@@ -190,7 +229,7 @@ class AuthCaptchaTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_forgot_password_with_turnstile_success_passes_to_email_lookup_error(): void
+    public function test_forgot_password_with_turnstile_success_returns_generic_success_for_unknown_email(): void
     {
         $this->enableTurnstile('zz-turnstile-site', 'zz-turnstile-secret');
         Http::fake([
@@ -207,12 +246,12 @@ class AuthCaptchaTest extends TestCase
 
         $response->assertRedirect();
 
-        $errors = session('errors');
-        $this->assertNotNull($errors);
-        $this->assertFalse($errors->has('captcha_token'), 'Captcha harus lolos saat fake success.');
-        $this->assertSame('Email tidak ditemukan !!.', $errors->first('email'));
-        $this->assertSame('Email tidak ditemukan !!.', session('responseError'));
+        // Anti-enumerasi: email tak dikenal dibalas sukses generik.
+        $this->assertNull(session('errors'), 'Captcha dan email tak dikenal tidak boleh membocorkan error.');
+        $this->assertNull(session('responseError'));
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', session('responseSuccess'));
         Notification::assertNothingSent();
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $unknownEmail)->count());
 
         Http::assertSent(function (ClientRequest $request): bool {
             $data = $request->data();
@@ -431,6 +470,178 @@ class AuthCaptchaTest extends TestCase
         ));
     }
 
+    public function test_legacy_register_requires_captcha_before_user_creation(): void
+    {
+        $this->enableRecaptcha('zz-recaptcha-site', 'zz-recaptcha-secret');
+        $success = false;
+        Http::fake(function () use (&$success) {
+            return Http::response(['success' => $success]);
+        });
+
+        $controller = app(LegacyAuthAjaxController::class);
+        $username = $this->newUsername();
+        $payload = [
+            'email' => $username.'@example.test',
+            'full_name' => 'Captcha Legacy Register',
+            'username' => $username,
+            'whatsapp_number' => '6281200001234',
+            'password' => 'CaptchaPass123',
+            'password_confirmation' => 'CaptchaPass123',
+            'terms' => '1',
+        ];
+
+        // Tanpa token captcha: gagal sebelum HTTP dan tanpa membuat user.
+        $empty = $controller->register($this->legacyRequest('POST', '/request/auth/register', $payload));
+        $this->assertSame(200, $empty->getStatusCode());
+        $this->assertFalse($empty->getData(true)['result']);
+        $this->assertSame('form-validation', $empty->getData(true)['type']);
+        $this->assertSame(self::CAPTCHA_ERROR, $empty->getData(true)['msg']['captcha_token']);
+        $this->assertDatabaseMissing('user', ['username' => $username]);
+        Http::assertNothingSent();
+
+        // Token salah (fake HTTP failure): gagal sebelum cek duplikat/penulisan.
+        $wrong = $controller->register($this->legacyRequest('POST', '/request/auth/register', $payload + [
+            'captcha_token' => 'zz-invalid-token',
+        ]));
+        $this->assertFalse($wrong->getData(true)['result']);
+        $this->assertSame('form-validation', $wrong->getData(true)['type']);
+        $this->assertSame(self::CAPTCHA_ERROR, $wrong->getData(true)['msg']['captcha_token']);
+        $this->assertDatabaseMissing('user', ['username' => $username]);
+        Http::assertSentCount(1);
+
+        // Token valid + fake HTTP success: lolos dan user dibuat.
+        $success = true;
+        $ok = $controller->register($this->legacyRequest('POST', '/request/auth/register', $payload + [
+            'captcha_token' => 'zz-valid-token',
+        ]));
+        $this->assertTrue($ok->getData(true)['result'], (string) $ok->getContent());
+        $this->assertSame('alert', $ok->getData(true)['type']);
+        $this->assertDatabaseHas('user', [
+            'username' => $username,
+            'email' => $username.'@example.test',
+        ]);
+    }
+
+    public function test_legacy_forgot_password_requires_captcha_before_lookup_or_token(): void
+    {
+        $this->enableTurnstile('zz-turnstile-site', 'zz-turnstile-secret');
+        $success = false;
+        Http::fake(function () use (&$success) {
+            return Http::response(['success' => $success]);
+        });
+
+        $user = $this->makeDisposableUser();
+        $controller = app(LegacyAuthAjaxController::class);
+
+        // Token kosong: gagal tanpa HTTP, tanpa token/notifikasi.
+        $missing = $controller->forgotPassword($this->legacyRequest('POST', '/request/auth/forgot_password', [
+            'email' => $user['email'],
+        ]));
+        $this->assertFalse($missing->getData(true)['result']);
+        $this->assertSame('form-validation', $missing->getData(true)['type']);
+        $this->assertSame(self::CAPTCHA_ERROR, $missing->getData(true)['msg']['captcha_token']);
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user['email'])->count());
+        Notification::assertNothingSent();
+        Http::assertNothingSent();
+
+        // Token salah: gagal sebelum lookup user/pembuatan token.
+        $wrong = $controller->forgotPassword($this->legacyRequest('POST', '/request/auth/forgot_password', [
+            'email' => $user['email'],
+            'captcha_token' => 'zz-bad-turnstile-token',
+        ]));
+        $this->assertFalse($wrong->getData(true)['result']);
+        $this->assertSame('form-validation', $wrong->getData(true)['type']);
+        $this->assertSame(self::CAPTCHA_ERROR, $wrong->getData(true)['msg']['captcha_token']);
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user['email'])->count());
+        Notification::assertNothingSent();
+        Http::assertSentCount(1);
+
+        // Token valid + fake success (fallback cf-turnstile-response): lolos.
+        $success = true;
+        $ok = $controller->forgotPassword($this->legacyRequest('POST', '/request/auth/forgot_password', [
+            'email' => $user['email'],
+            'cf-turnstile-response' => 'zz-good-turnstile-token',
+        ]));
+        $this->assertTrue($ok->getData(true)['result'], (string) $ok->getContent());
+        $this->assertSame('alert', $ok->getData(true)['type']);
+        $this->assertSame('Lupa password berhasil! Silakan cek email anda.', $ok->getData(true)['msg']);
+        $this->assertSame(1, DB::table('password_reset_tokens')->where('email', $user['email'])->count());
+        Notification::assertSentTo($user['model'], ResetPasswordMail::class);
+    }
+
+    public function test_legacy_reset_password_requires_captcha_before_changing_password(): void
+    {
+        $this->enableRecaptcha('zz-recaptcha-site', 'zz-recaptcha-secret');
+        $success = false;
+        Http::fake(function () use (&$success) {
+            return Http::response(['success' => $success]);
+        });
+
+        $user = $this->makeDisposableUser();
+        $token = Password::broker('users')->createToken($user['model']);
+        $controller = app(LegacyAuthAjaxController::class);
+
+        // Token captcha salah: gagal sebelum reset, password & token utuh.
+        $wrong = $controller->resetPassword($this->legacyRequest('POST', '/request/auth/reset_password', [
+            'email' => $user['email'],
+            'token' => $token,
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+            'captcha_token' => 'zz-bad-token',
+        ]));
+        $this->assertFalse($wrong->getData(true)['result']);
+        $this->assertSame('form-validation', $wrong->getData(true)['type']);
+        $this->assertSame(self::CAPTCHA_ERROR, $wrong->getData(true)['msg']['captcha_token']);
+        $fresh = User::query()->find($user['id']);
+        $this->assertTrue(Hash::check('old-password-zz', (string) $fresh->password));
+        $this->assertFalse(Hash::check('NewPassword123', (string) $fresh->password));
+        $this->assertSame(1, DB::table('password_reset_tokens')->where('email', $user['email'])->count());
+        Http::assertSentCount(1);
+
+        // Token captcha kosong juga ditolak tanpa HTTP.
+        $empty = $controller->resetPassword($this->legacyRequest('POST', '/request/auth/reset_password', [
+            'email' => $user['email'],
+            'token' => $token,
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ]));
+        $this->assertFalse($empty->getData(true)['result']);
+        $this->assertSame('form-validation', $empty->getData(true)['type']);
+        $this->assertSame(self::CAPTCHA_ERROR, $empty->getData(true)['msg']['captcha_token']);
+        Http::assertSentCount(1);
+
+        // Captcha valid + fake success: password berubah, token broker terpakai.
+        $success = true;
+        $ok = $controller->resetPassword($this->legacyRequest('POST', '/request/auth/reset_password', [
+            'email' => $user['email'],
+            'token' => $token,
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+            'captcha_token' => 'zz-good-token',
+        ]));
+        $this->assertTrue($ok->getData(true)['result'], (string) $ok->getContent());
+        $this->assertSame('Reset password berhasil silahkan login.', $ok->getData(true)['msg']);
+        $freshAfter = User::query()->find($user['id']);
+        $this->assertTrue(Hash::check('NewPassword123', (string) $freshAfter->password));
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $user['email'])->count());
+    }
+
+    private function legacyRequest(string $method, string $uri, array $parameters = []): Request
+    {
+        $request = Request::create($uri, $method, $parameters);
+
+        $session = $this->app['session.store'];
+
+        if (! $session->isStarted()) {
+            $session->start();
+        }
+
+        $request->setLaravelSession($session);
+        $this->app->instance('request', $request);
+
+        return $request;
+    }
+
     /** @return array<string, mixed> */
     private function registerPayload(string $username, ?string $captchaToken = null): array
     {
@@ -579,8 +790,19 @@ class AuthCaptchaTest extends TestCase
             : DB::table('user')->whereIn('username', array_values(array_unique($usernames)))->pluck('id')->all();
 
         if ($ids !== []) {
-            DB::table('user_refferal')->whereIn('user_id', $ids)->delete();
-            DB::table('user_refferal')->whereIn('user_refferal_id', $ids)->delete();
+            if (Schema::hasTable('user_refferal')) {
+                DB::table('user_refferal')->whereIn('user_id', $ids)->delete();
+                DB::table('user_refferal')->whereIn('user_refferal_id', $ids)->delete();
+            }
+
+            if (Schema::hasTable('log_register_user')) {
+                DB::table('log_register_user')->whereIn('user_id', $ids)->delete();
+            }
+
+            if (Schema::hasTable('log_login_user')) {
+                DB::table('log_login_user')->whereIn('user_id', $ids)->delete();
+            }
+
             DB::table('user')->whereIn('id', $ids)->delete();
         }
 
