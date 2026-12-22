@@ -30,7 +30,7 @@
     {{-- Placeholder loading sebelum React me-render (digantikan createRoot).
          Murni inline/head style, tanpa dependensi CSS eksternal. --}}
     <style>
-        .flz-boot { text-align: center; padding: 24px 16px 0; }
+        .flz-boot { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
         .flz-boot__icon { width: 56px; height: 56px; margin: 0 auto; display: block; object-fit: contain; animation: flz-boot-pulse 1.2s ease-in-out infinite; }
         @keyframes flz-boot-pulse {
             0%, 100% { transform: scale(0.88); opacity: 0.65; }
