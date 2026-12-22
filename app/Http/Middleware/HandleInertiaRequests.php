@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Http\Controllers\Admin\WebsiteConfigController;
 use App\Support\LegacyText;
+use App\Support\SafeHtml;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -140,6 +141,13 @@ class HandleInertiaRequests extends Middleware
             $websiteConfig,
             array_flip(self::PUBLIC_WEBSITE_CONFIG_KEYS)
         );
+
+        // Field HTML publik disanitasi sebelum dikirim ke browser.
+        foreach (['order_info', 'deposit_info', 'register_tos'] as $htmlKey) {
+            if (isset($websiteConfig[$htmlKey]) && is_string($websiteConfig[$htmlKey])) {
+                $websiteConfig[$htmlKey] = SafeHtml::sanitize($websiteConfig[$htmlKey]);
+            }
+        }
 
         $onAdminArea = $request->is('admin') || $request->is('admin/*');
 
@@ -313,7 +321,7 @@ class HandleInertiaRequests extends Middleware
     protected function websiteNews(): array
     {
         try {
-            return Cache::remember('website_news', now()->addHours(6), function (): array {
+            $rows = Cache::remember('website_news', now()->addHours(6), function (): array {
                 try {
                     if (! Schema::hasTable('info')
                         || ! Schema::hasColumn('info', 'category')
@@ -333,6 +341,18 @@ class HandleInertiaRequests extends Middleware
                     return [];
                 }
             });
+
+            // Sanitasi di luar cache agar entri cache lama (HTML mentah)
+            // ikut tersaring tanpa mengubah tipe field lain.
+            return array_map(static function ($row): array {
+                $data = is_array($row) ? $row : (array) $row;
+
+                if (is_string($data['content'] ?? null)) {
+                    $data['content'] = SafeHtml::sanitize($data['content']);
+                }
+
+                return $data;
+            }, is_array($rows) ? $rows : []);
         } catch (\Throwable $e) {
             return [];
         }
@@ -504,7 +524,9 @@ class HandleInertiaRequests extends Middleware
                     }
 
                     if (is_string($data['content'] ?? null)) {
-                        $data['content'] = LegacyText::repairMojibake($data['content']);
+                        $data['content'] = SafeHtml::sanitize(
+                            LegacyText::repairMojibake($data['content'])
+                        );
                     }
 
                     return $data;

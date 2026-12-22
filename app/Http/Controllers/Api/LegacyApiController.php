@@ -12,7 +12,11 @@ use Illuminate\Http\Request;
 
 class LegacyApiController extends Controller
 {
-    private ?string $authError = null;
+    /**
+     * Pesan tunggal untuk semua kegagalan autentikasi agar tidak membocorkan
+     * oracle mana yang salah (secret key, user, atau api key).
+     */
+    private const AUTH_ERROR = 'Secret key atau API key salah';
 
     public function profile(Request $request): JsonResponse
     {
@@ -26,7 +30,7 @@ class LegacyApiController extends Controller
 
         $user = $this->authenticate($request);
         if (! $user) {
-            return $this->respond(false, $this->authError ?? 'Secret key salah');
+            return $this->respond(false, self::AUTH_ERROR);
         }
 
         return $this->respond(true, [
@@ -48,7 +52,7 @@ class LegacyApiController extends Controller
 
         $user = $this->authenticate($request);
         if (! $user) {
-            return $this->respond(false, $this->authError ?? 'Secret key salah');
+            return $this->respond(false, self::AUTH_ERROR);
         }
 
         $services = Service::query()
@@ -91,7 +95,7 @@ class LegacyApiController extends Controller
 
         $user = $this->authenticate($request);
         if (! $user) {
-            return $this->respond(false, $this->authError ?? 'Secret key salah');
+            return $this->respond(false, self::AUTH_ERROR);
         }
 
         $order = OrderList::query()
@@ -112,12 +116,8 @@ class LegacyApiController extends Controller
 
     private function authenticate(Request $request): ?User
     {
-        $this->authError = null;
-
         $userId = LegacyCrypto::decrypt((string) $request->input('secret_key'));
         if ($userId === null || $userId === '' || ! ctype_digit($userId)) {
-            $this->authError = 'Secret key salah';
-
             return null;
         }
 
@@ -127,16 +127,12 @@ class LegacyApiController extends Controller
             ->first();
 
         if (! $user) {
-            $this->authError = 'Secret key salah';
-
             return null;
         }
 
         $expectedApiKey = (string) $user->api_key;
         $providedApiKey = (string) $request->input('api_key');
         if ($expectedApiKey === '' || ! hash_equals($expectedApiKey, $providedApiKey)) {
-            $this->authError = 'Api key salah';
-
             return null;
         }
 

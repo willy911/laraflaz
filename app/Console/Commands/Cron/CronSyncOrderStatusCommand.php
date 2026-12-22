@@ -235,17 +235,19 @@ class CronSyncOrderStatusCommand extends Command
     /**
      * Normalisasi nilai numerik opsional dari provider (start_count/remains):
      * int, float finite, atau string angka (termasuk pemisah ribuan koma yang
-     * wajar) -> int; string kosong, bool, null, array, objek, atau non-numerik
-     * -> null. Mencegah string '' dikirim mentah ke kolom int MySQL strict.
+     * wajar) -> int; string kosong, bool, null, array, objek, non-numerik,
+     * atau nilai negatif -> null. Nilai negatif dari provider ditolak agar
+     * tidak tersimpan negatif di kolom start_count/remains. Mencegah string ''
+     * dikirim mentah ke kolom int MySQL strict.
      */
     private function nullableInt(mixed $value): ?int
     {
         if (is_int($value)) {
-            return $value;
+            return $value < 0 ? null : $value;
         }
 
         if (is_float($value)) {
-            return is_finite($value) ? (int) $value : null;
+            return is_finite($value) && $value >= 0 ? (int) $value : null;
         }
 
         if (is_string($value)) {
@@ -266,7 +268,7 @@ class CronSyncOrderStatusCommand extends Command
 
             $number = (float) $trimmed;
 
-            return is_finite($number) ? (int) $number : null;
+            return is_finite($number) && $number >= 0 ? (int) $number : null;
         }
 
         return null;

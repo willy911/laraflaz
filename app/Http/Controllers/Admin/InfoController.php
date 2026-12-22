@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Info;
+use App\Support\SafeHtml;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -160,6 +161,7 @@ class InfoController extends Controller
         ]);
 
         $validated['is_popup'] = ! empty($validated['is_popup']) ? 1 : 0;
+        $validated['content'] = SafeHtml::sanitize((string) $validated['content']);
 
         return $validated;
     }
@@ -186,7 +188,7 @@ class InfoController extends Controller
         return [
             'id' => (int) $info->id,
             'category' => $info->category,
-            'content' => $info->content,
+            'content' => SafeHtml::sanitize($info->content !== null ? (string) $info->content : ''),
             'is_popup' => (int) $info->is_popup,
             'created_at' => $info->created_at,
             'updated_at' => $info->updated_at,

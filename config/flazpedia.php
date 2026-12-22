@@ -66,4 +66,20 @@ return [
     */
 
     'provider_description_scrape' => [],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Secret LegacyCrypto (API v1)
+    |--------------------------------------------------------------------------
+    |
+    | Wajib string acak minimal 32 byte untuk masing-masing nilai. Secret hanya
+    | boleh berada di environment (jangan ditulis di kode maupun di-commit).
+    | Nilai kosong/pendek = fail-closed: encrypt() melempar RuntimeException
+    | dan decrypt() mengembalikan null.
+    |
+    */
+
+    'legacy_secret_key' => env('FLAZ_LEGACY_SECRET_KEY'),
+
+    'legacy_secret_iv' => env('FLAZ_LEGACY_SECRET_IV'),
 ];

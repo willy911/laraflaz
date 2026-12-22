@@ -64,7 +64,7 @@ class LegacyApiReadTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('status', false)
-            ->assertJsonPath('data', 'Api key salah');
+            ->assertJsonPath('data', 'Secret key atau API key salah');
     }
 
     public function test_services_returns_service_list(): void

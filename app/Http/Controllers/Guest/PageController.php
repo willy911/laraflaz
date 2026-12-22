@@ -11,6 +11,7 @@ use App\Models\ServiceFavorit;
 use App\Models\ServiceStatsCache;
 use App\Models\WebsiteConfig;
 use App\Support\LegacyText;
+use App\Support\SafeHtml;
 use App\Support\ServiceAverage;
 use App\Support\ServiceCategoryOrder;
 use Illuminate\Http\JsonResponse;
@@ -254,7 +255,7 @@ class PageController extends Controller
             'id' => (int) $info->id,
             'category' => $info->category,
             'category_label' => ucfirst((string) $info->category),
-            'content' => $info->content,
+            'content' => SafeHtml::sanitize($info->content !== null ? (string) $info->content : ''),
             // `Info` memakai $timestamps=false sehingga created_at berupa
             // string mentah dari DB (bukan Carbon), kembalikan apa adanya.
             'created_at' => $info->created_at !== null ? (string) $info->created_at : null,

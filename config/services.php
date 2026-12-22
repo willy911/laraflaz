@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'mani_status' => [
+        'token' => env('FLAZ_MANI_STATUS_TOKEN'),
+    ],
+
 ];

@@ -92,7 +92,7 @@ class ApiExtraTest extends TestCase
             ])
         );
         $this->assertSame(
-            ['status' => false, 'data' => 'Api key salah'],
+            ['status' => false, 'data' => 'Secret key atau API key salah'],
             $oldProfile->getData(true)
         );
 

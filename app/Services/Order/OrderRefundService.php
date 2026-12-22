@@ -13,9 +13,12 @@ use Illuminate\Support\Facades\DB;
  * Logika per order dalam satu transaksi:
  *  1. Kunci idempoten: UPDATE is_refund=1 WHERE id=? AND is_refund=0;
  *     affected 0 => order sudah direfund proses lain, return false.
- *  2. Hitung nominal refund. Partial + remains <= quantity (dan quantity > 0):
- *     price/profit proporsional terhadap remains/quantity; selain itu full.
- *  3. Kurangi order.price & order.profit sebesar nominal tsb.
+ *  2. Hitung nominal refund. Partial + quantity > 0:
+ *     remains di-clamp ke [0, quantity], price/profit proporsional terhadap
+ *     remains/quantity (price tidak boleh negatif); selain itu full refund
+ *     dengan price minimal 0.
+ *  3. Kurangi order.price & order.profit sebesar nominal tsb, dan tambahkan
+ *     nominal price ke order.total_refund.
  *  4. Kredit saldo user + log_balance_usage kategori 'refund order'
  *     (type plus, deskripsi 'Pengembalian dana pesanan #<id>.').
  *
@@ -50,17 +53,23 @@ class OrderRefundService
             $price = (float) $value->price;
             $profit = (float) $value->profit;
 
-            $quantity = (int) $value->quantity;
-            $remains = $value->remains === null ? 0 : (int) $value->remains;
+            $quantity = max(0, (int) $value->quantity);
+            $rawRemains = $value->remains === null ? 0 : (int) $value->remains;
+            $remains = max(0, min($rawRemains, $quantity));
 
-            if ($value->status === 'Partial' && $remains <= $quantity && $quantity > 0) {
-                $price = $remains * ((float) $value->price / $quantity);
+            if ($value->status === 'Partial' && $quantity > 0) {
+                $price = max(0, $remains * ((float) $value->price / $quantity));
                 $profit = $remains * ((float) $value->profit / $quantity);
+            } else {
+                $price = max(0, $price);
             }
+
+            $totalRefund = max(0, (float) ($value->total_refund ?? 0)) + $price;
 
             OrderList::query()->whereKey($value->id)->update([
                 'price' => (float) $value->price - $price,
                 'profit' => (float) $value->profit - $profit,
+                'total_refund' => $totalRefund,
                 'updated_at' => $now,
             ]);
 

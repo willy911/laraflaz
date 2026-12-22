@@ -36,8 +36,9 @@ use Throwable;
  *    khusus status final (Success/Error/Partial) ditambah next_cancel
  *    (+8760 jam). Respons CI berupa baris teks "ID : <id> | Status: <status>"
  *    diakhiri <br> — di port ini diterjemahkan menjadi JSON terstruktur
- *    {id, status, api_order_id, start_count, remains, updated} agar
- *    kompatibel pemanggil JSON.
+ *    {id, status, start_count, remains, updated} agar kompatibel
+ *    pemanggil JSON. `api_order_id` sengaja TIDAK dibocorkan di payload
+ *    karena nilainya predictable/bisa bentrok antar provider.
  *  - Helper global json_search_key() direplikasi sebagai jsonSearchKey()
  *    privat di bawah (pola sama seperti CronSyncOrderStatusCommand yang
  *    memakai OrderPlacementService::searchKey — di sini direplikasi lokal
@@ -163,14 +164,15 @@ class ManiController extends Controller
     }
 
     /**
-     * @return array{id: int, status: mixed, api_order_id: mixed, start_count: mixed, remains: mixed}
+     * Payload publik order; `api_order_id` tidak pernah disertakan.
+     *
+     * @return array{id: int, status: mixed, start_count: mixed, remains: mixed}
      */
     private function orderPayload(OrderList $order): array
     {
         return [
             'id' => (int) $order->id,
             'status' => $order->status,
-            'api_order_id' => $order->api_order_id,
             'start_count' => $order->start_count,
             'remains' => $order->remains,
         ];
@@ -269,8 +271,8 @@ class ManiController extends Controller
 
             $update = [
                 'status' => $mapped,
-                'start_count' => is_scalar($startCount) ? $startCount : null,
-                'remains' => is_scalar($remains) ? $remains : null,
+                'start_count' => $this->normalizeNonNegativeInt($startCount),
+                'remains' => $this->normalizeNonNegativeInt($remains),
                 'api_log_status' => $body,
                 'updated_at' => $now,
                 'next_refill' => now()->addDay()->format('Y-m-d H:i:s'),
@@ -293,6 +295,59 @@ class ManiController extends Controller
 
             return false;
         }
+    }
+
+    /**
+     * Normalisasi nilai numerik non-negatif dari provider (start_count/remains):
+     * int, float finite, atau string angka (termasuk pemisah ribuan koma yang
+     * wajar) -> int >= 0; nilai negatif, string kosong, bool, null, array,
+     * objek, atau non-numerik -> null. Mencegah nilai negatif/string mentah
+     * masuk ke kolom int MySQL strict.
+     */
+    private function normalizeNonNegativeInt(mixed $value): ?int
+    {
+        if (is_bool($value)) {
+            return null;
+        }
+
+        if (is_int($value)) {
+            return $value >= 0 ? $value : null;
+        }
+
+        if (is_float($value)) {
+            if (! is_finite($value) || $value < 0) {
+                return null;
+            }
+
+            return (int) $value;
+        }
+
+        if (is_string($value)) {
+            $trimmed = trim($value);
+
+            if ($trimmed === '') {
+                return null;
+            }
+
+            // Format ribuan wajar, mis. "1,234" atau "-12,345.67".
+            if (preg_match('/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/', $trimmed) === 1) {
+                $trimmed = str_replace(',', '', $trimmed);
+            }
+
+            if (! is_numeric($trimmed)) {
+                return null;
+            }
+
+            $number = (float) $trimmed;
+
+            if (! is_finite($number) || $number < 0) {
+                return null;
+            }
+
+            return (int) $number;
+        }
+
+        return null;
     }
 
     /**

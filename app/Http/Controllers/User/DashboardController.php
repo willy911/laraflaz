@@ -4,6 +4,7 @@ namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Support\LegacyText;
+use App\Support\SafeHtml;
 use App\Support\ServiceAverage;
 use App\Support\UsernameMask;
 use Illuminate\Http\Request;
@@ -193,7 +194,7 @@ class DashboardController extends Controller
                 ->get(['category', 'content', 'created_at'])
                 ->map(fn ($row): array => [
                     'category' => $row->category !== null ? (string) $row->category : null,
-                    'content' => $row->content !== null ? (string) $row->content : null,
+                    'content' => $row->content !== null ? SafeHtml::sanitize((string) $row->content) : null,
                     'created_at' => $row->created_at !== null ? (string) $row->created_at : null,
                 ])
                 ->all(),

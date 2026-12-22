@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Services\Mail\WebsiteConfigSmtp;
 use App\Services\Media\ImageUploadService;
+use App\Support\SafeHtml;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -127,6 +128,18 @@ class WebsiteConfigController extends Controller
         'favicon',
         'meta_tags_image',
         'landing_header_img',
+    ];
+
+    /**
+     * Field website_config berisi HTML yang dirender di frontend: wajib
+     * disanitasi allowlist sebelum ditulis ke database.
+     *
+     * @var list<string>
+     */
+    private const HTML_CONTENT_KEYS = [
+        'order_info',
+        'deposit_info',
+        'register_tos',
     ];
 
     /**
@@ -692,7 +705,7 @@ class WebsiteConfigController extends Controller
 
             $validator = Validator::make(
                 ['file' => $file],
-                ['file' => ['required', 'file', 'mimes:jpg,jpeg,png,gif,ico,svg,webp', 'max:10000']]
+                ['file' => ['required', 'file', 'mimes:jpg,jpeg,png,gif,ico,webp', 'max:10000']]
             );
 
             if ($validator->fails()) {
@@ -753,6 +766,10 @@ class WebsiteConfigController extends Controller
 
                     if ($stringValue === null) {
                         continue;
+                    }
+
+                    if (in_array($key, self::HTML_CONTENT_KEYS, true)) {
+                        $stringValue = SafeHtml::sanitize($stringValue);
                     }
 
                     // Secret: kosong / placeholder / tidak berubah tidak

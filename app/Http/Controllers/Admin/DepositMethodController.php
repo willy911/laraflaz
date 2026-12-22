@@ -265,7 +265,7 @@ class DepositMethodController extends Controller
             'payment_gateway' => ['nullable', 'string', 'in:'.implode(',', array_keys(self::GATEWAYS))],
             'payment_gateway_code' => ['nullable', 'string'],
             'status' => ['nullable', 'in:0,1'],
-            'image' => ['nullable', 'image', 'max:10240'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,gif,webp', 'max:10240'],
             'pertama' => ['nullable', 'array'],
             'pertama.*' => ['nullable', 'numeric'],
             'kedua' => ['nullable', 'array'],

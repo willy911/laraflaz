@@ -292,6 +292,10 @@ class UserController extends Controller
 
         $user->forceFill($data)->save();
 
+        if ((int) $user->status !== 1) {
+            $this->revokeUserSessions($user);
+        }
+
         if ($passwordChanged && Schema::hasTable('password_reset_tokens')) {
             $emails = array_values(array_unique(array_filter(
                 [$originalEmail, (string) $user->email],
@@ -344,6 +348,10 @@ class UserController extends Controller
             'updated_at' => now(),
         ])->save();
 
+        if ((int) $user->status !== 1) {
+            $this->revokeUserSessions($user);
+        }
+
         return $this->respond($request, 'Status berhasil diubah.');
     }
 
@@ -380,6 +388,22 @@ class UserController extends Controller
         // Key baru tidak ditampilkan di mana pun (props/flash/response):
         // admin hanya diberi tahu bahwa pembuatan ulang berhasil.
         return $this->respond($request, 'API key berhasil dibuat ulang.');
+    }
+
+    /**
+     * Cabut akses user nonaktif: rotasi remember_token (membatalkan cookie
+     * "remember me") dan hapus semua sesi database milik user. Pengecekan
+     * schema defensif agar tetap aman bila tabel/kolom tidak tersedia.
+     */
+    private function revokeUserSessions(User $user): void
+    {
+        if (Schema::hasTable('user') && Schema::hasColumn('user', 'remember_token')) {
+            $user->forceFill(['remember_token' => Str::random(60)])->save();
+        }
+
+        if (Schema::hasTable('sessions') && Schema::hasColumn('sessions', 'user_id')) {
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+        }
     }
 
     private function generateUniqueApiKey(): string

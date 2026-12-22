@@ -43,6 +43,12 @@ class ImageUploadService
      */
     public function upload(UploadedFile $file, string $directory): ?string
     {
+        // Pertahanan berlapis: tolak SVG sebelum menyentuh konfigurasi/CDN,
+        // karena SVG bisa membawa script aktif (XSS tersimpan).
+        if ($this->isSvg($file)) {
+            return null;
+        }
+
         $config = $this->configuration();
 
         if ($config === null) {
@@ -323,6 +329,34 @@ class ImageUploadService
     private function encodeKey(string $key): string
     {
         return implode('/', array_map('rawurlencode', explode('/', $key)));
+    }
+
+    /**
+     * Deteksi SVG dari ekstensi klien atau MIME (case-insensitive).
+     */
+    private function isSvg(UploadedFile $file): bool
+    {
+        $extension = strtolower(trim((string) $file->getClientOriginalExtension()));
+
+        if ($extension === '') {
+            $extension = strtolower(trim((string) $file->extension()));
+        }
+
+        if ($extension === 'svg') {
+            return true;
+        }
+
+        $mime = '';
+
+        try {
+            $mime = strtolower(trim((string) ($file->getMimeType() ?? '')));
+        } catch (Throwable) {
+            // Biarkan fallback ke MIME klien bila deteksi konten gagal.
+        }
+
+        $clientMime = strtolower(trim((string) ($file->getClientMimeType() ?? '')));
+
+        return $mime === 'image/svg+xml' || $clientMime === 'image/svg+xml';
     }
 
     /**

@@ -77,7 +77,7 @@ class BannerController extends Controller
 
         $validated = $request->validate([
             'url' => ['required', 'string'],
-            'image' => ['required', 'image', 'mimes:jpeg,jpg,png,gif,svg,webp', 'max:10240'],
+            'image' => ['required', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:10240'],
         ]);
 
         $path = $this->storeImage($request->file('image'));
@@ -115,7 +115,7 @@ class BannerController extends Controller
 
         $validated = $request->validate([
             'url' => ['required', 'string'],
-            'image' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,svg,webp', 'max:10240'],
+            'image' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:10240'],
         ]);
 
         $attributes = [
