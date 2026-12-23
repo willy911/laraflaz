@@ -98,6 +98,26 @@ function resolveStatusKey(status) {
     return normalized;
 }
 
+// Aturan visibilitas tombol aksi diselaraskan dengan
+// OrderActionService::actionAllowed (backend tetap jadi penentu akhir):
+// - Order yang sudah direfund (is_refund != 0) tidak boleh aksi apa pun.
+// - Refill hanya untuk status Success/Completed.
+// - Cancel tidak untuk status final/terminal.
+const REFILL_ALLOWED_STATUSES = ['success', 'completed'];
+const CANCEL_BLOCKED_STATUSES = ['success', 'completed', 'error', 'partial', 'canceled', 'cancelled'];
+
+function resolveActionVisibility(order) {
+    const status = String(order?.status ?? '')
+        .trim()
+        .toLowerCase();
+    const isRefunded = Number(order?.is_refund ?? 0) !== 0;
+
+    return {
+        showRefill: !isRefunded && Boolean(order?.is_refill) && REFILL_ALLOWED_STATUSES.includes(status),
+        showCancel: !isRefunded && Boolean(order?.is_cancel) && !CANCEL_BLOCKED_STATUSES.includes(status),
+    };
+}
+
 /**
  * Parse datetime dari backend. Format utama `YYYY-MM-DD HH:mm:ss`, tetapi
  * toleran terhadap ISO string (dengan `T`/zona waktu) dan variasi spasi.
@@ -228,8 +248,7 @@ function CountdownPopoverBody({ label, nextValue, fallbackMessage }) {
 
 function OrderActions({ order, actionLoading, onRefill, onCancel }) {
     const [openPopover, setOpenPopover] = useState(null);
-    const showRefill = Boolean(order.is_refill);
-    const showCancel = Boolean(order.is_cancel);
+    const { showRefill, showCancel } = resolveActionVisibility(order);
     const refillAvailable = order.refill_available === true;
     const cancelAvailable = order.cancel_available === true;
     const refillLoading = actionLoading === `refill-${order.id}`;
@@ -238,7 +257,7 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
     const refillFallbackMessage = 'Refill belum tersedia.';
 
     if (!showRefill && !showCancel) {
-        return <span className="text-muted-foreground">-</span>;
+        return null;
     }
 
     return (
@@ -434,6 +453,7 @@ export default function OrderHistory({ orders, filters }) {
     const [selected, setSelected] = useState([]);
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailId, setDetailId] = useState(null);
+    const [detailRow, setDetailRow] = useState(null);
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
@@ -507,8 +527,9 @@ export default function OrderHistory({ orders, filters }) {
         submitOrderAction(order, 'cancel', `/order/cancel/${order.id}`);
     };
 
-    const openDetail = async (id) => {
+    const openDetail = async (id, row = null) => {
         setDetailId(id);
+        setDetailRow(row);
         setDetail(null);
         setDetailError(null);
         setDetailLoading(true);
@@ -541,6 +562,7 @@ export default function OrderHistory({ orders, filters }) {
 
         if (!open) {
             setDetailId(null);
+            setDetailRow(null);
             setDetail(null);
             setDetailError(null);
             setDetailLoading(false);
@@ -677,25 +699,6 @@ export default function OrderHistory({ orders, filters }) {
             cell: ({ row }) => <span className="whitespace-nowrap">{displayValue(row.original.created_at)}</span>,
         },
         {
-            id: 'actions',
-            headerName: 'AKSI',
-            enableSorting: false,
-            enableHiding: false,
-            header: ({ column }) => <DataTableColumnHeader column={column} title="AKSI" />,
-            cell: ({ row }) => {
-                const order = row.original;
-
-                return (
-                    <OrderActions
-                        order={order}
-                        actionLoading={actionLoading}
-                        onRefill={confirmRefill}
-                        onCancel={confirmCancel}
-                    />
-                );
-            },
-        },
-        {
             id: 'detail',
             headerName: 'DETAIL',
             enableSorting: false,
@@ -706,13 +709,20 @@ export default function OrderHistory({ orders, filters }) {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => openDetail(row.original.id)}
+                    onClick={() => openDetail(row.original.id, row.original)}
                 >
                     Detail
                 </Button>
             ),
         },
     ];
+
+    // Detail endpoint tidak mengirim flag aksi (is_refill/is_cancel/next_*/
+    // *_available); flag itu ada di row tabel. Gabungkan agar status/is_refund
+    // dari detail yang fresh tetap dipakai bersama flag aksi dari row.
+    const detailActionOrder = detail?.order ? { ...detailRow, ...detail.order } : null;
+    const detailActions = detailActionOrder ? resolveActionVisibility(detailActionOrder) : null;
+    const detailHasActions = Boolean(detailActions?.showRefill || detailActions?.showCancel);
 
     return (
         <UserLayout>
@@ -913,7 +923,21 @@ export default function OrderHistory({ orders, filters }) {
                             <AlertDescription>{detailError}</AlertDescription>
                         </Alert>
                     ) : detail?.order ? (
-                        <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
+                        <div className="space-y-4">
+                            <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
+
+                            {detailHasActions && (
+                                <section aria-label="Aksi pesanan" className="space-y-2 border-t pt-4">
+                                    <p className="text-xs font-medium text-muted-foreground">Aksi Pesanan</p>
+                                    <OrderActions
+                                        order={detailActionOrder}
+                                        actionLoading={actionLoading}
+                                        onRefill={confirmRefill}
+                                        onCancel={confirmCancel}
+                                    />
+                                </section>
+                            )}
+                        </div>
                     ) : null}
                 </DialogContent>
             </Dialog>
