@@ -1,5 +1,18 @@
 import { Head, router } from '@inertiajs/react';
-import { CheckCircle2, Clock, Copy, History, Info, Loader2, RotateCcw, Search, X, XCircle } from 'lucide-react';
+import {
+    CheckCircle2,
+    ChevronDown,
+    ChevronRight,
+    Clock,
+    Copy,
+    History,
+    Info,
+    Loader2,
+    RotateCcw,
+    Search,
+    X,
+    XCircle,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '../../../components/datatable/data-table.jsx';
@@ -43,7 +56,9 @@ import { OrderDetailContent } from './detail.jsx';
  *   kedua filter lalu submitNow.
  * - Copy ID per baris, copy ID terpilih, dan tombol copy target eksplisit
  *   (clipboard API + fallback textarea).
- * - Tombol detail menuju /order/history/{id}.
+ * - Tombol Detail di kolom DETAIL meng-expand baris inline di dalam tabel
+ *   (pola wuzzuser): detail dimuat dari /order/history/{id} lalu ditampilkan
+ *   bersama section Aksi Pesanan (Refill/Cancel) di baris expanded tersebut.
  * - Status: processing/in_progress tampil sebagai progress bar (pola
  *   wuzzuser) dengan tooltip sisa/jumlah/persen; status lain tampil sebagai
  *   Badge berikon dengan label status.
@@ -352,6 +367,100 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
     );
 }
 
+function ExpandedOrderDetail({ order, actionLoading, onRefill, onCancel }) {
+    const [detail, setDetail] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+
+        const loadDetail = async () => {
+            setLoading(true);
+            setError(null);
+
+            try {
+                const response = await fetch(`/order/history/${order.id}`, {
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    credentials: 'same-origin',
+                    signal: controller.signal,
+                });
+
+                if (!response.ok) {
+                    throw new Error('Gagal memuat detail.');
+                }
+
+                const payload = await response.json();
+
+                if (!cancelled) {
+                    setDetail(payload);
+                }
+            } catch (err) {
+                if (!cancelled && err?.name !== 'AbortError') {
+                    setError('Gagal memuat detail.');
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadDetail();
+
+        return () => {
+            cancelled = true;
+            controller.abort();
+        };
+    }, [order.id]);
+
+    if (loading) {
+        return <p className="text-sm text-muted-foreground">Memuat detail...</p>;
+    }
+
+    if (error) {
+        return (
+            <Alert variant="destructive">
+                <AlertTitle>Gagal</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (!detail?.order) {
+        return null;
+    }
+
+    // Detail endpoint tidak mengirim flag aksi (is_refill/is_cancel/next_*/
+    // *_available); flag itu ada di row tabel. Gabungkan agar status/is_refund
+    // dari detail yang fresh tetap dipakai bersama flag aksi dari row.
+    const mergedOrder = { ...order, ...detail.order };
+    const actions = resolveActionVisibility(mergedOrder);
+    const hasActions = Boolean(actions.showRefill || actions.showCancel);
+
+    return (
+        <div className="space-y-4">
+            <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
+
+            {hasActions && (
+                <section aria-label="Aksi pesanan" className="space-y-2 border-t pt-4">
+                    <p className="text-xs font-medium text-muted-foreground">Aksi Pesanan</p>
+                    <OrderActions
+                        order={mergedOrder}
+                        actionLoading={actionLoading}
+                        onRefill={onRefill}
+                        onCancel={onCancel}
+                    />
+                </section>
+            )}
+        </div>
+    );
+}
+
 async function copyText(value) {
     const text = String(value ?? '');
 
@@ -452,12 +561,6 @@ export default function OrderHistory({ orders, filters }) {
     const [actionLoading, setActionLoading] = useState(null);
     const [showRefillInfo, setShowRefillInfo] = useState(false);
     const [selected, setSelected] = useState([]);
-    const [detailOpen, setDetailOpen] = useState(false);
-    const [detailId, setDetailId] = useState(null);
-    const [detailRow, setDetailRow] = useState(null);
-    const [detail, setDetail] = useState(null);
-    const [detailLoading, setDetailLoading] = useState(false);
-    const [detailError, setDetailError] = useState(null);
 
     const selectedSet = useMemo(() => new Set(selected), [selected]);
     const allSelected = rows.length > 0 && rows.every((row) => selectedSet.has(row.id));
@@ -526,48 +629,6 @@ export default function OrderHistory({ orders, filters }) {
 
     const confirmCancel = (order) => {
         submitOrderAction(order, 'cancel', `/order/cancel/${order.id}`);
-    };
-
-    const openDetail = async (id, row = null) => {
-        setDetailId(id);
-        setDetailRow(row);
-        setDetail(null);
-        setDetailError(null);
-        setDetailLoading(true);
-        setDetailOpen(true);
-
-        try {
-            const response = await fetch(`/order/history/${id}`, {
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                credentials: 'same-origin',
-            });
-
-            if (!response.ok) {
-                throw new Error('Gagal memuat detail.');
-            }
-
-            const payload = await response.json();
-            setDetail(payload);
-        } catch (error) {
-            setDetailError('Gagal memuat detail.');
-        } finally {
-            setDetailLoading(false);
-        }
-    };
-
-    const handleDetailOpenChange = (open) => {
-        setDetailOpen(open);
-
-        if (!open) {
-            setDetailId(null);
-            setDetailRow(null);
-            setDetail(null);
-            setDetailError(null);
-            setDetailLoading(false);
-        }
     };
 
     const columns = [
@@ -705,25 +766,28 @@ export default function OrderHistory({ orders, filters }) {
             enableSorting: false,
             enableHiding: false,
             header: ({ column }) => <DataTableColumnHeader column={column} title="DETAIL" />,
-            cell: ({ row }) => (
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openDetail(row.original.id, row.original)}
-                >
-                    Detail
-                </Button>
-            ),
+            cell: ({ row }) => {
+                const isExpanded = row.getIsExpanded();
+
+                return (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-expanded={isExpanded}
+                        onClick={() => row.toggleExpanded()}
+                    >
+                        {isExpanded ? (
+                            <ChevronDown className="size-4" aria-hidden="true" />
+                        ) : (
+                            <ChevronRight className="size-4" aria-hidden="true" />
+                        )}
+                        Detail
+                    </Button>
+                );
+            },
         },
     ];
-
-    // Detail endpoint tidak mengirim flag aksi (is_refill/is_cancel/next_*/
-    // *_available); flag itu ada di row tabel. Gabungkan agar status/is_refund
-    // dari detail yang fresh tetap dipakai bersama flag aksi dari row.
-    const detailActionOrder = detail?.order ? { ...detailRow, ...detail.order } : null;
-    const detailActions = detailActionOrder ? resolveActionVisibility(detailActionOrder) : null;
-    const detailHasActions = Boolean(detailActions?.showRefill || detailActions?.showCancel);
 
     return (
         <UserLayout>
@@ -832,6 +896,14 @@ export default function OrderHistory({ orders, filters }) {
                             showRowsPerPage={false}
                             showFilterCard={false}
                             card={false}
+                            renderExpandedRow={(row) => (
+                                <ExpandedOrderDetail
+                                    order={row.original}
+                                    actionLoading={actionLoading}
+                                    onRefill={confirmRefill}
+                                    onCancel={confirmCancel}
+                                />
+                            )}
                         />
                     </CardContent>
                 </Card>
@@ -907,41 +979,6 @@ export default function OrderHistory({ orders, filters }) {
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={detailOpen} onOpenChange={handleDetailOpenChange}>
-                <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle>Detail Pesanan #{detailId}</DialogTitle>
-                        <DialogDescription className="sr-only">
-                            Rincian data pesanan #{detailId}.
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    {detailLoading ? (
-                        <p className="text-sm text-muted-foreground">Memuat detail...</p>
-                    ) : detailError ? (
-                        <Alert variant="destructive">
-                            <AlertTitle>Gagal</AlertTitle>
-                            <AlertDescription>{detailError}</AlertDescription>
-                        </Alert>
-                    ) : detail?.order ? (
-                        <div className="space-y-4">
-                            <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
-
-                            {detailHasActions && (
-                                <section aria-label="Aksi pesanan" className="space-y-2 border-t pt-4">
-                                    <p className="text-xs font-medium text-muted-foreground">Aksi Pesanan</p>
-                                    <OrderActions
-                                        order={detailActionOrder}
-                                        actionLoading={actionLoading}
-                                        onRefill={confirmRefill}
-                                        onCancel={confirmCancel}
-                                    />
-                                </section>
-                            )}
-                        </div>
-                    ) : null}
-                </DialogContent>
-            </Dialog>
         </UserLayout>
     );
 }
