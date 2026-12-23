@@ -32,6 +32,7 @@ import {
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { OrderDetailContent } from './Show.jsx';
@@ -117,6 +118,9 @@ function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
     const progressInfo = showProgress
         ? `Progres ${Math.round(progress)}% (sisa ${formatInteger(order.remains)} dari ${formatInteger(order.quantity)})`
         : '';
+    const progressTooltip = showProgress
+        ? `${Math.round(progress)}% - tersisa ${formatInteger(order.remains)} dari ${formatInteger(order.quantity)}`
+        : '';
     const statusText = displayValue(order.status);
     const selectableStatuses = statuses.filter((status) => !REFUND_ONLY_STATUSES.includes(status));
     const statusIcon = updating ? (
@@ -125,49 +129,61 @@ function StatusDropdown({ order, statuses = [], updating = false, onSelect }) {
         <ChevronDown className="h-4 w-4" aria-hidden="true" />
     );
 
+    const triggerButton = (
+        <Button
+            type="button"
+            variant={showProgress ? 'info' : statusButtonVariant(order.status)}
+            size="sm"
+            disabled={updating}
+            title={showProgress ? undefined : `Ubah status order #${order.id}`}
+            aria-label={
+                showProgress
+                    ? `Ubah status order #${order.id}, status saat ini ${statusText}, ${progressInfo}`
+                    : `Ubah status order #${order.id}, status saat ini ${statusText}`
+            }
+            className={
+                showProgress ? 'relative min-w-32 overflow-hidden bg-blue-400/20 bg-none px-2 dark:bg-none' : undefined
+            }
+        >
+            {showProgress && (
+                <Progress
+                    variant="info"
+                    value={progress}
+                    className="absolute inset-0 h-full w-full rounded-none"
+                    aria-hidden="true"
+                />
+            )}
+            {showProgress ? (
+                <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>{statusText}</span>
+                    {statusIcon}
+                </span>
+            ) : (
+                <>
+                    <span>{statusText}</span>
+                    {statusIcon}
+                </>
+            )}
+        </Button>
+    );
+
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button
-                    type="button"
-                    variant={showProgress ? 'info' : statusButtonVariant(order.status)}
-                    size="sm"
-                    disabled={updating}
-                    title={
-                        showProgress ? `Ubah status order #${order.id} · ${progressInfo}` : `Ubah status order #${order.id}`
-                    }
-                    aria-label={
-                        showProgress
-                            ? `Ubah status order #${order.id}, status saat ini ${statusText}, ${progressInfo}`
-                            : `Ubah status order #${order.id}, status saat ini ${statusText}`
-                    }
-                    className={
-                        showProgress
-                            ? 'relative min-w-32 overflow-hidden bg-blue-400/20 bg-none px-2 dark:bg-none'
-                            : undefined
-                    }
-                >
-                    {showProgress && (
-                        <Progress
-                            variant="info"
-                            value={progress}
-                            className="absolute inset-0 h-full w-full rounded-none"
-                            aria-hidden="true"
-                        />
-                    )}
-                    {showProgress ? (
-                        <span className="relative z-10 inline-flex items-center gap-1.5">
-                            <span>{statusText}</span>
-                            {statusIcon}
-                        </span>
-                    ) : (
-                        <>
-                            <span>{statusText}</span>
-                            {statusIcon}
-                        </>
-                    )}
-                </Button>
-            </DropdownMenuTrigger>
+            {showProgress ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent
+                        className="bg-gradient-to-b from-blue-400 to-blue-500 text-primary-foreground shadow-md hover:from-blue-400 hover:to-blue-600 dark:bg-gradient-to-t dark:from-blue-400/50 dark:hover:to-blue-500/40"
+                        arrowClassName="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-blue-500 fill-blue-500"
+                    >
+                        <p>{progressTooltip}</p>
+                    </TooltipContent>
+                </Tooltip>
+            ) : (
+                <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger>
+            )}
             <DropdownMenuContent align="end" className="min-w-40">
                 {selectableStatuses.map((status) => (
                     <DropdownMenuItem
