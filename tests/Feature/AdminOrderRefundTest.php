@@ -16,8 +16,10 @@ use Tests\TestCase;
  * Uji S13: refund hanya lewat aksi admin eksplisit dan teraudit.
  *
  *  - updateStatus ke Error/Partial ditolak (status & saldo tidak berubah),
- *  - POST /admin/order/{id}/refund mengkredit saldo sekali, mengunci
- *    is_refund=1, mencatat ID admin di log 'refund order',
+ *  - POST /admin/order/{id}/refund hanya untuk order sumber Error/Partial
+ *    dan is_refund=0; Pending/Success/Canceled/Completed ditolak,
+ *  - refund mengkredit saldo sekali, mengunci is_refund=1, mencatat ID
+ *    admin di log 'refund order',
  *  - refund kedua ditolak tanpa kredit ganda,
  *  - non-owner ditolak,
  *  - Partial wajib remains valid dan dihitung proporsional,
@@ -109,7 +111,7 @@ class AdminOrderRefundTest extends TestCase
     {
         $user = $this->makeUser();
         $order = $this->makeOrder($user, [
-            'status' => 'Pending',
+            'status' => 'Error',
             'quantity' => 100,
             'price' => 5000,
             'profit' => 500,
@@ -176,7 +178,7 @@ class AdminOrderRefundTest extends TestCase
     {
         $user = $this->makeUser();
         $order = $this->makeOrder($user, [
-            'status' => 'Processing',
+            'status' => 'Error',
             'quantity' => 100,
             'price' => 5000,
             'profit' => 500,
@@ -195,7 +197,7 @@ class AdminOrderRefundTest extends TestCase
             $response->assertSessionHasErrors('remains');
 
             $order->refresh();
-            $this->assertSame('Processing', $order->status);
+            $this->assertSame('Error', $order->status);
             $this->assertSame(0, (int) $order->is_refund);
             $this->assertSame(1000.0, (float) $user->fresh()->balance);
             $this->assertSame(
@@ -237,7 +239,7 @@ class AdminOrderRefundTest extends TestCase
     public function test_non_owner_cannot_trigger_refund(): void
     {
         $user = $this->makeUser();
-        $order = $this->makeOrder($user, ['status' => 'Pending']);
+        $order = $this->makeOrder($user, ['status' => 'Error']);
 
         $this->actingAs($this->plainAdmin, 'admin');
 
@@ -247,7 +249,7 @@ class AdminOrderRefundTest extends TestCase
         $response->assertSessionHas('responseError', self::OWNER_ERROR);
 
         $order->refresh();
-        $this->assertSame('Pending', $order->status);
+        $this->assertSame('Error', $order->status);
         $this->assertSame(0, (int) $order->is_refund);
         $this->assertSame(5000.0, (float) $order->price);
         $this->assertSame(1000.0, (float) $user->fresh()->balance);
@@ -301,6 +303,73 @@ class AdminOrderRefundTest extends TestCase
 
         $this->assertNotNull($log);
         $this->assertSame('Pengembalian dana pesanan #'.$errorOrder->id.'.', $log->description);
+    }
+
+    public function test_can_refund_true_only_for_error_and_partial_unrefunded(): void
+    {
+        $user = $this->makeUser();
+        $this->actingAs($this->owner, 'admin');
+
+        $statuses = [
+            'Error' => true,
+            'Partial' => true,
+            'Pending' => false,
+            'Success' => false,
+            'Canceled' => false,
+            'Completed' => false,
+        ];
+
+        foreach ($statuses as $status => $expected) {
+            $order = $this->makeOrder($user, ['status' => $status]);
+
+            $this->getJson('/admin/order/'.$order->id)
+                ->assertOk()
+                ->assertJsonPath('order.can_refund', $expected);
+        }
+
+        foreach (['Error', 'Partial', 'Pending'] as $status) {
+            $order = $this->makeOrder($user, ['status' => $status, 'is_refund' => 1]);
+
+            $this->getJson('/admin/order/'.$order->id)
+                ->assertOk()
+                ->assertJsonPath('order.can_refund', false);
+        }
+    }
+
+    public function test_refund_endpoint_rejects_non_error_or_partial_source_without_credit(): void
+    {
+        $user = $this->makeUser();
+        $this->actingAs($this->owner, 'admin');
+
+        foreach (['Pending', 'Success', 'Canceled', 'Completed'] as $status) {
+            $order = $this->makeOrder($user, [
+                'status' => $status,
+                'quantity' => 100,
+                'price' => 5000,
+                'profit' => 500,
+                'total_refund' => 0,
+            ]);
+
+            $response = $this->post('/admin/order/'.$order->id.'/refund', ['status' => 'Error']);
+
+            $response->assertRedirect();
+            $response->assertSessionHas(
+                'responseError',
+                'Hanya pesanan berstatus Error atau Partial yang dapat direfund.'
+            );
+
+            $order->refresh();
+            $this->assertSame($status, $order->status);
+            $this->assertSame(0, (int) $order->is_refund);
+            $this->assertSame(5000.0, (float) $order->price);
+            $this->assertSame(500.0, (float) $order->profit);
+            $this->assertSame(0.0, (float) $order->total_refund);
+            $this->assertSame(1000.0, (float) $user->fresh()->balance);
+            $this->assertSame(
+                0,
+                LogBalanceUsage::query()->where('user_id', $user->id)->count()
+            );
+        }
     }
 
     // ------------------------------------------------------------------

@@ -20,9 +20,11 @@ use Throwable;
  * dibaca dari $request->all() (GET+POST, meniru $_GET CI).
  *
  * Kredit saldo memakai DepositCompletionService::completePendingByAmount()
- * (kriteria CI: amount persis + status Pending, tanpa filter metode).
- * Tidak ada notifikasi eksternal sesudah sukses (CI mengirim pesan WA —
- * sengaja tidak direplikasi, lihat laporan unit ini).
+ * dengan kontrak ketat (T-03): hanya deposit LOKAL (payment_gateway null
+ * atau '') yang berstatus Pending dan beramount persis sama; deposit itu
+ * harus TEPAT SATU. Nol, duplikat, atau deposit milik gateway lain tidak
+ * dikreditkan. Tidak ada notifikasi eksternal sesudah sukses (CI mengirim
+ * pesan WA — sengaja tidak direplikasi, lihat laporan unit ini).
  *
  * Validasi sign: CI membandingkan parameter sign dengan nilai statis di
  * controller asal. Di port ini nilai pembanding dibaca runtime dari
@@ -218,9 +220,14 @@ class MutationNotifController extends Controller
 
             // Pengecekan keberadaan hanya untuk memilih teks respons ala CI;
             // penyelesaian + kredit tetap lewat DepositCompletionService.
+            // Filter lokal (payment_gateway null/'') harus sama dengan
+            // kontrak ketat service agar pesan not-found/mismatch konsisten.
             $existing = Deposit::query()
                 ->where('amount', $amount)
                 ->where('status', 'Pending')
+                ->where(function ($query) {
+                    $query->whereNull('payment_gateway')->orWhere('payment_gateway', '');
+                })
                 ->orderBy('id', 'asc')
                 ->first();
 

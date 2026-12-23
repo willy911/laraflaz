@@ -94,6 +94,22 @@ class SafeOutboundUrl
      */
     public static function assertSafe(string $url, array $allowedHosts = []): string
     {
+        return self::assertSafeResolved($url, $allowedHosts)['url'];
+    }
+
+    /**
+     * Validasi URL outbound lalu kembalikan URL asli (trimmed) beserta host,
+     * port, IP hasil resolusi yang sudah tervalidasi publik, dan opsi Guzzle
+     * yang mem-pin koneksi ke IP tersebut (CURLOPT_RESOLVE) serta menonaktifkan
+     * redirect. Resolusi DNS hanya dilakukan sekali di sini.
+     *
+     * @param  list<string>  $allowedHosts
+     * @return array{url:string, host:string, port:int, ips:list<string>, options:array<string,mixed>}
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function assertSafeResolved(string $url, array $allowedHosts = []): array
+    {
         $trimmed = trim($url);
 
         if ($trimmed === '') {
@@ -128,8 +144,9 @@ class SafeOutboundUrl
         }
 
         $host = strtolower($rawHost);
+        $hostHasTrailingDot = str_ends_with($host, '.');
 
-        if (str_ends_with($host, '.')) {
+        if ($hostHasTrailingDot) {
             $host = rtrim($host, '.');
         }
 
@@ -155,6 +172,8 @@ class SafeOutboundUrl
             }
 
             $matchHost = $bareHost;
+            $isLiteral = true;
+            $ips = [$bareHost];
         } else {
             if ($bracketed || str_contains($host, '[') || str_contains($host, ']')) {
                 throw new InvalidArgumentException(self::GENERIC_ERROR);
@@ -173,6 +192,9 @@ class SafeOutboundUrl
                 throw new InvalidArgumentException(self::GENERIC_ERROR);
             }
 
+            $isLiteral = false;
+            $ips = [];
+
             if (self::isTestingFixtureHost($host)) {
                 // Fixture test (.test/.example) diizinkan tanpa DNS hanya
                 // saat environment testing/phpunit.
@@ -188,6 +210,8 @@ class SafeOutboundUrl
                         throw new InvalidArgumentException(self::GENERIC_ERROR);
                     }
                 }
+
+                $ips = array_values(array_unique($resolved));
             }
 
             $matchHost = $host;
@@ -195,7 +219,55 @@ class SafeOutboundUrl
 
         self::assertAllowedHost($matchHost, $allowedHosts);
 
-        return $trimmed;
+        $port = isset($parsed['port']) ? (int) $parsed['port'] : ($scheme === 'https' ? 443 : 80);
+
+        // Host FQDN dengan trailing dot harus memakai bentuk yang sama dengan
+        // kunci CURLOPT_RESOLVE; bila tidak, pinning tidak akan berlaku dan
+        // cURL bebas me-resolve ulang DNS (celah DNS rebinding).
+        $requestUrl = $trimmed;
+
+        if ($hostHasTrailingDot) {
+            $requestUrl = $scheme.'://'.$host;
+
+            if (isset($parsed['port'])) {
+                $requestUrl .= ':'.(int) $parsed['port'];
+            }
+
+            $requestUrl .= (string) ($parsed['path'] ?? '');
+
+            if (array_key_exists('query', $parsed)) {
+                $requestUrl .= '?'.$parsed['query'];
+            }
+
+            if (array_key_exists('fragment', $parsed)) {
+                $requestUrl .= '#'.$parsed['fragment'];
+            }
+        }
+
+        $options = ['allow_redirects' => false];
+
+        if (! $isLiteral && $ips !== [] && defined('CURLOPT_RESOLVE')) {
+            $targets = [];
+
+            foreach ($ips as $ip) {
+                $targets[] = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+                    ? '['.$ip.']'
+                    : $ip;
+            }
+
+            // Satu entri per host:port dengan semua IP tervalidasi (format
+            // libcurl: HOST:PORT:ADDRESS[,ADDRESS]); entri duplikat akan
+            // saling menimpa di cache DNS libcurl.
+            $options['curl'] = [CURLOPT_RESOLVE => [$host.':'.$port.':'.implode(',', $targets)]];
+        }
+
+        return [
+            'url' => $requestUrl,
+            'host' => $isLiteral ? $bareHost : $host,
+            'port' => $port,
+            'ips' => $ips,
+            'options' => $options,
+        ];
     }
 
     private static function isBlockedHostname(string $host): bool

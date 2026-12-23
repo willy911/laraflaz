@@ -80,8 +80,10 @@ class CronSyncRefillStatusCommand extends Command
         $params = $paramBuilder->forRefillStatus((int) $value->api_id, $value->api_refill_id);
 
         try {
-            $endPoint = SafeOutboundUrl::assertSafe((string) $apiStatus->end_point);
-            $response = Http::timeout(30)
+            $safe = SafeOutboundUrl::assertSafeResolved((string) $apiStatus->end_point);
+            $endPoint = $safe['url'];
+            $response = Http::withOptions($safe['options'])
+                ->timeout(30)
                 ->withoutRedirecting()
                 ->withHeaders(['Accept' => 'application/json'])
                 ->asForm()

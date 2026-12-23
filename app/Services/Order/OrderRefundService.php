@@ -11,18 +11,24 @@ use Illuminate\Support\Facades\DB;
  * Refund satu order Error/Partial ke saldo user — port cronjob/Order.php::refund().
  *
  * Logika per order dalam satu transaksi:
- *  1. Kunci idempoten: UPDATE is_refund=1 WHERE id=? AND is_refund=0;
- *     affected 0 => order sudah direfund proses lain, return false.
- *  2. Hitung nominal refund. Partial + quantity > 0:
+ *  1. Baca ulang order dengan lockForUpdate; tolak bila tidak ada,
+ *     is_refund != 0, atau status terkunci bukan Error/Partial.
+ *  2. Klaim atomik: UPDATE is_refund=1 WHERE id=? AND is_refund=0
+ *     AND status IN ('Error','Partial'); affected != 1 => return false.
+ *     Seluruh angka (price/profit/quantity/remains/total_refund) dihitung
+ *     dari baris terkunci, bukan model pemanggil yang bisa basi.
+ *  3. Hitung nominal refund. Partial + quantity > 0:
  *     remains di-clamp ke [0, quantity], price/profit proporsional terhadap
  *     remains/quantity (price tidak boleh negatif); selain itu full refund
  *     dengan price minimal 0.
- *  3. Kurangi order.price & order.profit sebesar nominal tsb, dan tambahkan
+ *  4. Kurangi order.price & order.profit sebesar nominal tsb, dan tambahkan
  *     nominal price ke order.total_refund.
- *  4. Kredit saldo user + log_balance_usage kategori 'refund order'
+ *  5. Kredit saldo user + log_balance_usage kategori 'refund order'
  *     (type plus, deskripsi 'Pengembalian dana pesanan #<id>.'; bila
  *     dipicu admin manual, deskripsi memuat ID admin pelaku).
  *
+ * Bila user pemilik tidak ditemukan, order tetap ditandai/terupdate dan
+ * method return true tanpa kredit (perilaku legacy R-04/R-05 dipertahankan).
  * Hanya order berstatus Error/Partial yang boleh direfund; status lain
  * ditolak tanpa menyentuh data. Aman diulang: flag is_refund mencegah
  * refund ganda.
@@ -38,54 +44,71 @@ class OrderRefundService
      */
     public function refundOrder(OrderList $value, ?int $adminId = null): bool
     {
-        if (! in_array((string) $value->status, ['Error', 'Partial'], true)) {
-            return false;
-        }
-
         $now = now()->format('Y-m-d H:i:s');
-        $description = $adminId !== null
-            ? 'Pengembalian dana pesanan #'.$value->id.' (refund manual admin #'.$adminId.').'
-            : 'Pengembalian dana pesanan #'.$value->id.'.';
 
-        return DB::transaction(function () use ($value, $now, $description): bool {
-            // Lock ala CI: hanya proses yang berhasil "mengambil" flag
-            // is_refund 0->1 yang boleh melanjutkan.
-            $affected = OrderList::query()
+        return DB::transaction(function () use ($value, $now, $adminId): bool {
+            $locked = OrderList::query()
                 ->whereKey($value->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $locked) {
+                return false;
+            }
+
+            if ((int) $locked->is_refund !== 0) {
+                return false;
+            }
+
+            $status = (string) $locked->status;
+
+            if (! in_array($status, ['Error', 'Partial'], true)) {
+                return false;
+            }
+
+            $description = $adminId !== null
+                ? 'Pengembalian dana pesanan #'.$locked->id.' (refund manual admin #'.$adminId.').'
+                : 'Pengembalian dana pesanan #'.$locked->id.'.';
+
+            // Klaim atomik ala CI: hanya proses yang berhasil "mengambil"
+            // flag is_refund 0->1 pada order Error/Partial yang boleh lanjut.
+            $affected = OrderList::query()
+                ->whereKey($locked->id)
                 ->where('is_refund', 0)
+                ->whereIn('status', ['Error', 'Partial'])
                 ->update([
                     'is_refund' => 1,
                     'updated_at' => $now,
                 ]);
 
-            if ($affected === 0) {
+            if ($affected !== 1) {
                 return false;
             }
 
-            $price = (float) $value->price;
-            $profit = (float) $value->profit;
+            $price = (float) $locked->price;
+            $profit = (float) $locked->profit;
 
-            $quantity = max(0, (int) $value->quantity);
-            $rawRemains = $value->remains === null ? 0 : (int) $value->remains;
+            $quantity = max(0, (int) $locked->quantity);
+            $rawRemains = $locked->remains === null ? 0 : (int) $locked->remains;
             $remains = max(0, min($rawRemains, $quantity));
 
-            if ($value->status === 'Partial' && $quantity > 0) {
-                $price = max(0, $remains * ((float) $value->price / $quantity));
-                $profit = $remains * ((float) $value->profit / $quantity);
+            if ($status === 'Partial' && $quantity > 0) {
+                $price = max(0, $remains * ((float) $locked->price / $quantity));
+                $profit = $remains * ((float) $locked->profit / $quantity);
             } else {
                 $price = max(0, $price);
             }
 
-            $totalRefund = max(0, (float) ($value->total_refund ?? 0)) + $price;
+            $totalRefund = max(0, (float) ($locked->total_refund ?? 0)) + $price;
 
-            OrderList::query()->whereKey($value->id)->update([
-                'price' => (float) $value->price - $price,
-                'profit' => (float) $value->profit - $profit,
+            OrderList::query()->whereKey($locked->id)->update([
+                'price' => (float) $locked->price - $price,
+                'profit' => (float) $locked->profit - $profit,
                 'total_refund' => $totalRefund,
                 'updated_at' => $now,
             ]);
 
-            $user = User::query()->whereKey($value->user_id)->lockForUpdate()->first();
+            $user = User::query()->whereKey($locked->user_id)->lockForUpdate()->first();
 
             if ($user) {
                 $beginningBalance = (float) $user->balance;
@@ -94,7 +117,7 @@ class OrderRefundService
                 $user->forceFill(['balance' => $lastBalance])->save();
 
                 LogBalanceUsage::query()->create([
-                    'user_id' => $value->user_id,
+                    'user_id' => $locked->user_id,
                     'type' => 'plus',
                     'category' => 'refund order',
                     'amount' => $price,

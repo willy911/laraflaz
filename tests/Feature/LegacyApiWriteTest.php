@@ -234,13 +234,17 @@ class LegacyApiWriteTest extends TestCase
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
 
-        // Status order tidak lagi menjadi gerbang; penolakan hanya dari flag
-        // layanan is_cancel dan cooldown next_cancel yang belum lewat.
+        // Gerbang: flag layanan, status non-final, is_refund=0, lalu cooldown.
         $cases = [
             ['status' => 'Pending', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
             ['status' => 'Success', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Completed', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Error', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Partial', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
+            ['status' => 'Pending', 'is_cancel' => 1, 'is_refund' => 1, 'next_cancel' => $past, 'message' => 'Pesanan tidak dapat dibatalkan.'],
             ['status' => 'Pending', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
-            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => 'Pesanan tidak dapat dibatalkan.'],
         ];
 
         foreach ($cases as $case) {
@@ -270,13 +274,17 @@ class LegacyApiWriteTest extends TestCase
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
 
-        // Status order tidak lagi menjadi gerbang; penolakan hanya dari flag
-        // layanan is_refill dan cooldown next_refill yang belum lewat.
+        // Gerbang: flag layanan, status Success/Completed, is_refund=0, lalu cooldown.
         $cases = [
             ['status' => 'Success', 'is_refill' => 0, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
             ['status' => 'Pending', 'is_refill' => 0, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Processing', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Error', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Partial', 'is_refill' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
+            ['status' => 'Success', 'is_refill' => 1, 'is_refund' => 1, 'next_refill' => $past, 'message' => 'Refill belum bisa digunakan.'],
             ['status' => 'Success', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
-            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $future, 'message' => 'Refill belum bisa digunakan.'],
         ];
 
         foreach ($cases as $case) {
@@ -301,14 +309,14 @@ class LegacyApiWriteTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_cancel_succeeds_for_formerly_forbidden_statuses(): void
+    public function test_cancel_allows_non_final_statuses_and_rejects_final_or_refunded(): void
     {
         $apiId = $this->createManualApiFixture();
         $past = now()->subDay()->toDateTimeString();
 
-        $statuses = ['Error', 'Partial', 'Success', 'Completed', '  sUcCeSs '];
+        $allowedStatuses = ['Pending', 'Processing', 'In progress', '', 'Queued'];
 
-        foreach ($statuses as $status) {
+        foreach ($allowedStatuses as $status) {
             $orderId = $this->createOrderRow([
                 'status' => $status,
                 'is_cancel' => 1,
@@ -335,18 +343,47 @@ class LegacyApiWriteTest extends TestCase
             $this->assertNextCooldownAdvanced('next_cancel', $orderId);
         }
 
+        $rejectedCases = [
+            ['status' => 'Success', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => 'Completed', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => '  sUcCeSs ', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => 'Error', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => 'Partial', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => 'Canceled', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => 'Cancelled', 'is_cancel' => 1, 'is_refund' => 0],
+            ['status' => 'Pending', 'is_cancel' => 1, 'is_refund' => 1],
+        ];
+
+        foreach ($rejectedCases as $case) {
+            $orderId = $this->createOrderRow(array_merge($case, [
+                'next_cancel' => $past,
+                'api_id' => $apiId,
+            ]));
+
+            $this->post('/api/cancel', $this->payload(['id' => $orderId]))
+                ->assertStatus(200)
+                ->assertJsonPath('status', false)
+                ->assertJsonPath('data', 'Pesanan tidak dapat dibatalkan.');
+
+            $this->assertSame(0, DB::table('cancel_list')->where('order_id', $orderId)->count());
+            $this->assertSame(
+                $past,
+                (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel')
+            );
+        }
+
         // Provider manual: tanpa HTTP sama sekali.
         Http::assertNothingSent();
     }
 
-    public function test_refill_succeeds_for_formerly_forbidden_statuses(): void
+    public function test_refill_allows_success_completed_and_rejects_other_status_or_refunded(): void
     {
         $apiId = $this->createManualApiFixture();
         $past = now()->subDay()->toDateTimeString();
 
-        $statuses = ['Pending', 'Processing', 'Error', 'Partial'];
+        $allowedStatuses = ['Success', 'Completed', '  sUcCeSs '];
 
-        foreach ($statuses as $status) {
+        foreach ($allowedStatuses as $status) {
             $orderId = $this->createOrderRow([
                 'status' => $status,
                 'is_refill' => 1,
@@ -376,6 +413,34 @@ class LegacyApiWriteTest extends TestCase
             $this->assertSame('0', (string) $row->api_refill_id);
             $this->assertSame('0', (string) $row->api_log_refill);
             $this->assertNextCooldownAdvanced('next_refill', $orderId);
+        }
+
+        $rejectedCases = [
+            ['status' => 'Pending', 'is_refill' => 1, 'is_refund' => 0],
+            ['status' => 'Processing', 'is_refill' => 1, 'is_refund' => 0],
+            ['status' => 'In progress', 'is_refill' => 1, 'is_refund' => 0],
+            ['status' => 'Error', 'is_refill' => 1, 'is_refund' => 0],
+            ['status' => 'Partial', 'is_refill' => 1, 'is_refund' => 0],
+            ['status' => 'Canceled', 'is_refill' => 1, 'is_refund' => 0],
+            ['status' => 'Success', 'is_refill' => 1, 'is_refund' => 1],
+        ];
+
+        foreach ($rejectedCases as $case) {
+            $orderId = $this->createOrderRow(array_merge($case, [
+                'next_refill' => $past,
+                'api_id' => $apiId,
+            ]));
+
+            $this->post('/api/refill', $this->payload(['id' => $orderId]))
+                ->assertStatus(200)
+                ->assertJsonPath('status', false)
+                ->assertJsonPath('data', 'Refill belum bisa digunakan.');
+
+            $this->assertSame(0, DB::table('refill_list')->where('order_id', $orderId)->count());
+            $this->assertSame(
+                $past,
+                (string) DB::table('order_list')->where('id', $orderId)->value('next_refill')
+            );
         }
 
         // Provider manual: tanpa HTTP sama sekali.

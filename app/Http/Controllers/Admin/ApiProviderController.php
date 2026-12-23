@@ -471,7 +471,8 @@ class ApiProviderController extends Controller
         }
 
         try {
-            $profileEndpoint = SafeOutboundUrl::assertSafe((string) $profile->end_point);
+            $safe = SafeOutboundUrl::assertSafeResolved((string) $profile->end_point);
+            $profileEndpoint = $safe['url'];
         } catch (\InvalidArgumentException) {
             return back()->with('responseError', 'Endpoint API tidak valid atau tidak diizinkan.');
         }
@@ -492,7 +493,7 @@ class ApiProviderController extends Controller
 
         try {
             $method = strtoupper((string) ($profile->method ?? 'POST')) ?: 'POST';
-            $http = Http::acceptJson()->timeout(15)->connectTimeout(10)->withoutRedirecting();
+            $http = Http::withOptions($safe['options'])->acceptJson()->timeout(15)->connectTimeout(10)->withoutRedirecting();
 
             $response = $method === 'GET'
                 ? $http->get($profileEndpoint, $params)

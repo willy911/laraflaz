@@ -25,10 +25,14 @@ use Throwable;
  *
  * Urutan cabang per aksi (dipakai bersama web dan seluruh API):
  *  1. Order harus milik user; tidak ada -> 'Pesanan tidak ditemukan'.
- *  2. Gerbang layanan (flag is_refill/is_cancel = 1):
- *     - Refill gagal -> 'Refill belum bisa digunakan.'.
- *     - Cancel gagal -> 'Pesanan tidak dapat dibatalkan.'.
- *     Status order tidak lagi menjadi gerbang.
+ *  2. Gerbang layanan + status + is_refund:
+ *     - Order yang sudah direfund (is_refund != 0) selalu ditolak.
+ *     - Refill hanya boleh bila is_refill = 1 dan status
+ *       'Success'/'Completed' (case-insensitive, di-trim).
+ *       Gagal -> 'Refill belum bisa digunakan.'.
+ *     - Cancel hanya boleh bila is_cancel = 1 dan status BUKAN
+ *       'Success'/'Completed'/'Error'/'Partial'/'Canceled'/'Cancelled'.
+ *       Gagal -> 'Pesanan tidak dapat dibatalkan.'.
  *  3. Gerbang waktu next_cancel/next_refill (khusus request user/API,
  *     bukan force admin): bila masih di masa depan, exception pesan
  *     gagal. CATATAN deviasi yang disengaja: CI lama tidak membalas apa
@@ -40,9 +44,10 @@ use Throwable;
  *     endpoint hilang, HTTP gagal, atau id provider kosong -> exception
  *     pesan gagal, TANPA insert.
  *
- * forceRefill/forceCancel (admin) melewati gerbang waktu dan status,
- * mencari order berdasarkan id, tetap mewajibkan flag layanan, dan
- * memakai jalur provider yang sama.
+ * forceRefill/forceCancel (admin) melewati gerbang waktu/cooldown saja,
+ * mencari order berdasarkan id, tetap mewajibkan gerbang layanan + status
+ * + is_refund yang sama dengan request user, dan memakai jalur provider
+ * yang sama.
  *
  * Sukses: insert cancel_list/refill_list status 'Pending' dan update
  * next_cancel/next_refill order = now + cooldown dalam satu transaksi
@@ -91,8 +96,9 @@ class OrderActionService
     }
 
     /**
-     * Force cancel admin: bypass gerbang status dan waktu/cooldown, tetap
-     * mewajibkan flag layanan dan memanggil provider bila non-manual.
+     * Force cancel admin: bypass waktu/cooldown saja; gerbang layanan,
+     * status, dan is_refund tetap ditegakkan lewat actionAllowed().
+     * Memanggil provider bila non-manual.
      *
      * @param  int|null  $cooldownMinutes  null = default 1440 menit (1 hari)
      * @return array{cancel_id: int, order_id: int, msg: string}
@@ -105,8 +111,9 @@ class OrderActionService
     }
 
     /**
-     * Force refill admin: bypass gerbang status dan waktu/cooldown, tetap
-     * mewajibkan flag layanan dan memanggil provider bila non-manual.
+     * Force refill admin: bypass waktu/cooldown saja; gerbang layanan,
+     * status, dan is_refund tetap ditegakkan lewat actionAllowed().
+     * Memanggil provider bila non-manual.
      *
      * @return array{refill_id: int, order_id: int, msg: string}
      *
@@ -229,16 +236,27 @@ class OrderActionService
     }
 
     /**
-     * Gerbang flag layanan: cancel wajib is_cancel = 1, refill wajib
-     * is_refill = 1. Status order tidak membatasi aksi.
+     * Gerbang kelayakan aksi (dipakai request user/API maupun force admin):
+     *  - is_refund harus 0 (order yang sudah direfund tidak boleh aksi lagi);
+     *  - cancel: is_cancel = 1 dan status bukan status final/terminal;
+     *  - refill: is_refill = 1 dan status hanya Success/Completed.
+     * Status dinormalisasi lower+trim.
      */
     private function actionAllowed(OrderList $order, bool $isCancel): bool
     {
-        if ($isCancel) {
-            return (int) $order->is_cancel === 1;
+        if ((int) ($order->is_refund ?? 0) !== 0) {
+            return false;
         }
 
-        return (int) $order->is_refill === 1;
+        $status = strtolower(trim((string) $order->status));
+
+        if ($isCancel) {
+            return (int) $order->is_cancel === 1
+                && ! in_array($status, ['success', 'completed', 'error', 'partial', 'canceled', 'cancelled'], true);
+        }
+
+        return (int) $order->is_refill === 1
+            && in_array($status, ['success', 'completed'], true);
     }
 
     /**
@@ -366,7 +384,8 @@ class OrderActionService
         }
 
         try {
-            $endPoint = SafeOutboundUrl::assertSafe((string) $endPoint);
+            $safe = SafeOutboundUrl::assertSafeResolved((string) $endPoint);
+            $endPoint = $safe['url'];
         } catch (\InvalidArgumentException $e) {
             throw new LegacyOrderActionException($failedMessage, 0, $e);
         }
@@ -374,7 +393,7 @@ class OrderActionService
         $params = $this->buildProviderParams((int) $apiId, $action, $order);
 
         try {
-            $response = Http::timeout(15)->withoutRedirecting()->asForm()->post($endPoint, $params);
+            $response = Http::withOptions($safe['options'])->timeout(15)->withoutRedirecting()->asForm()->post($endPoint, $params);
         } catch (Throwable $e) {
             throw new LegacyOrderActionException($failedMessage, 0, $e);
         }

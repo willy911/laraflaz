@@ -299,10 +299,17 @@ class OrderActionRaceTest extends TestCase
         $past = now()->subDay()->toDateTimeString();
         $future = now()->addHour()->toDateTimeString();
 
-        // Status order tidak lagi menjadi gerbang; yang tersisa: cooldown dan flag layanan.
+        // Gerbang: is_refund + status dievaluasi sebelum cooldown; flag
+        // layanan tetap wajib. Status final/terminal ditolak tanpa HTTP.
         $cancelCases = [
             ['status' => 'Pending', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
-            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $future, 'message' => self::CANCEL_FAILED],
+            ['status' => 'Success', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Completed', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Error', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Partial', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Canceled', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Cancelled', 'is_cancel' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
+            ['status' => 'Pending', 'is_cancel' => 1, 'is_refund' => 1, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
             ['status' => 'Pending', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
             ['status' => 'Success', 'is_cancel' => 0, 'next_cancel' => $past, 'message' => self::CANCEL_UNAVAILABLE],
         ];
@@ -326,7 +333,12 @@ class OrderActionRaceTest extends TestCase
 
         $refillCases = [
             ['status' => 'Success', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
-            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_FAILED],
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Pending', 'is_refill' => 1, 'next_refill' => $future, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Processing', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Error', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Partial', 'is_refill' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
+            ['status' => 'Success', 'is_refill' => 1, 'is_refund' => 1, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
             ['status' => 'Success', 'is_refill' => 0, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
             ['status' => 'Pending', 'is_refill' => 0, 'next_refill' => $past, 'message' => self::REFILL_UNAVAILABLE],
         ];

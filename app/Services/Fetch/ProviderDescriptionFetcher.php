@@ -489,9 +489,12 @@ class ProviderDescriptionFetcher
                 return [];
             }
 
-            // Validasi SSRF sekali pada template dengan id probe; id yang dipakai
-            // hanya digit sehingga URL final selalu mengikuti template ini.
-            SafeOutboundUrl::assertSafe(str_replace('{id}', '1', $template));
+            // Validasi SSRF sekali pada template (placeholder {id} hanya ada di
+            // path); id yang dipakai hanya digit sehingga URL final selalu
+            // mengikuti authority yang sudah divalidasi ini.
+            $safeTemplate = SafeOutboundUrl::assertSafeResolved($template);
+            $templateUrl = $safeTemplate['url'];
+            $pinnedOptions = $safeTemplate['options'];
 
             // Deadline wall-clock mencegah fatal "Maximum execution time of 30
             // seconds exceeded" pada web server (max_execution_time=30) saat
@@ -520,13 +523,14 @@ class ProviderDescriptionFetcher
                 $urls = [];
 
                 foreach ($chunk as $id) {
-                    $urls[$id] = str_replace('{id}', $id, $template);
+                    $urls[$id] = str_replace('{id}', (string) $id, $templateUrl);
                 }
 
                 try {
-                    $responses = Http::pool(function ($pool) use ($urls, $chunkTimeout): void {
+                    $responses = Http::pool(function ($pool) use ($urls, $chunkTimeout, $pinnedOptions): void {
                         foreach ($urls as $url) {
                             $pool->as($url)
+                                ->withOptions($pinnedOptions)
                                 ->withHeaders([
                                     'User-Agent' => self::USER_AGENT,
                                     'X-Requested-With' => 'XMLHttpRequest',
@@ -916,7 +920,9 @@ class ProviderDescriptionFetcher
                 return [];
             }
 
-            SafeOutboundUrl::assertSafe($url);
+            $safe = SafeOutboundUrl::assertSafeResolved($url);
+            $url = $safe['url'];
+            $pinnedOptions = $safe['options'];
 
             $timeout = (float) self::SCRAPE_TIMEOUT;
 
@@ -935,7 +941,7 @@ class ProviderDescriptionFetcher
                 }
             }
 
-            $response = Http::withHeaders([
+            $response = Http::withOptions($pinnedOptions)->withHeaders([
                 'User-Agent' => self::USER_AGENT,
                 'Accept' => 'text/html,application/json;q=0.9,*/*;q=0.8',
             ])

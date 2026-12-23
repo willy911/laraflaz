@@ -28,10 +28,11 @@ use Inertia\Response as InertiaResponse;
  * (filter sederhana status + search via query string, sesuai brief).
  *
  * forceRefill/forceCancel didelegasikan ke OrderActionService force
- * method: mencari order berdasarkan id, melewati gerbang status dan
- * waktu/cooldown, tetap mewajibkan flag layanan, lalu memanggil provider
- * (non-manual: HTTP dengan id/log respons; manual: 0/0 tanpa HTTP) dan
- * memajukan next_refill/next_cancel +1 hari di dalam transaksi yang sama.
+ * method: mencari order berdasarkan id, melewati gerbang waktu/cooldown
+ * saja (gerbang layanan, status, dan is_refund tetap ditegakkan service),
+ * lalu memanggil provider (non-manual: HTTP dengan id/log respons; manual:
+ * 0/0 tanpa HTTP) dan memajukan next_refill/next_cancel +1 hari di dalam
+ * transaksi yang sama.
  *
  * Field aman eksplisit: api_id tidak pernah dikirim. api_order_id (POID
  * provider) dikirim pada index & show untuk kebutuhan operasional admin.
@@ -374,10 +375,12 @@ class OrderController extends Controller
     }
 
     /**
-     * Aksi refund eksplisit admin: ubah status order ke Error/Partial, lalu
-     * kredit saldo user lewat OrderRefundService dalam satu transaksi.
-     * is_refund dikunci 1 sehingga cron tidak memproses ulang order ini;
-     * log saldo mencatat ID admin pelaku.
+     * Aksi refund eksplisit admin: hanya untuk order sumber berstatus
+     * Error/Partial dan is_refund=0. Pengecekan awal memberi pesan ramah;
+     * keputusan final diambil ulang di dalam transaksi dengan baris order
+     * dikunci (lockForUpdate), lalu status target/remains diubah dan saldo
+     * dikredit lewat OrderRefundService. is_refund dikunci 1 sehingga cron
+     * tidak memproses ulang; log saldo mencatat ID admin pelaku.
      */
     public function refund(Request $request, $id): RedirectResponse
     {
@@ -395,6 +398,11 @@ class OrderController extends Controller
         if ((int) $order->is_refund !== 0) {
             return back(fallback: self::INDEX_PATH)
                 ->with('responseError', 'Pesanan sudah direfund.');
+        }
+
+        if (! in_array((string) $order->status, ['Error', 'Partial'], true)) {
+            return back(fallback: self::INDEX_PATH)
+                ->with('responseError', 'Hanya pesanan berstatus Error atau Partial yang dapat direfund.');
         }
 
         $validated = $request->validate([
@@ -426,26 +434,56 @@ class OrderController extends Controller
 
         $admin = $request->user('admin') ?? Auth::guard('admin')->user();
         $adminId = $admin !== null ? (int) $admin->id : null;
+        $orderId = (int) $order->id;
 
         try {
-            DB::transaction(function () use ($order, $targetStatus, $remains, $adminId): void {
+            DB::transaction(function () use ($orderId, $targetStatus, $remains, $adminId): void {
+                // Lock ulang dan ambil keputusan final dari state terbaru.
+                $locked = OrderList::query()->whereKey($orderId)->lockForUpdate()->first();
+
+                if (! $locked) {
+                    throw new \RuntimeException('Pesanan tidak ditemukan.');
+                }
+
+                if ((int) $locked->is_refund !== 0) {
+                    throw new \RuntimeException('Pesanan sudah direfund.');
+                }
+
+                if (! in_array((string) $locked->status, ['Error', 'Partial'], true)) {
+                    throw new \RuntimeException('Hanya pesanan berstatus Error atau Partial yang dapat direfund.');
+                }
+
+                $lockedRemains = $remains;
+
+                if ($targetStatus === 'Partial') {
+                    $quantity = (int) $locked->quantity;
+
+                    if ($lockedRemains === null || $lockedRemains < 1 || $lockedRemains > $quantity) {
+                        throw ValidationException::withMessages([
+                            'remains' => 'Jumlah akhir (remains) untuk refund Partial harus antara 1 dan '.$quantity.'.',
+                        ]);
+                    }
+                }
+
                 $attributes = [
                     'status' => $targetStatus,
                     'updated_at' => now()->toDateTimeString(),
                 ];
 
-                if ($remains !== null) {
-                    $attributes['remains'] = $remains;
+                if ($lockedRemains !== null) {
+                    $attributes['remains'] = $lockedRemains;
                 }
 
-                $order->forceFill($attributes)->save();
+                $locked->forceFill($attributes)->save();
 
-                $fresh = OrderList::query()->findOrFail($order->id);
+                $freshLocked = OrderList::query()->whereKey($locked->id)->lockForUpdate()->firstOrFail();
 
-                if (! app(OrderRefundService::class)->refundOrder($fresh, $adminId)) {
+                if (! app(OrderRefundService::class)->refundOrder($freshLocked, $adminId)) {
                     throw new \RuntimeException('Refund order gagal diproses.');
                 }
             });
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable) {
             return back(fallback: self::INDEX_PATH)
                 ->with('responseError', 'Refund order gagal diproses.');
@@ -456,8 +494,9 @@ class OrderController extends Controller
     }
 
     /**
-     * Force refill admin (CI force_refill) — bypass gerbang status dan
-     * waktu lewat OrderActionService::forceRefill (memanggil provider).
+     * Force refill admin (CI force_refill) — bypass waktu/cooldown lewat
+     * OrderActionService::forceRefill; gerbang layanan, status, dan
+     * is_refund tetap ditegakkan service (memanggil provider).
      */
     public function forceRefill(Request $request, $id): RedirectResponse
     {
@@ -489,8 +528,9 @@ class OrderController extends Controller
     }
 
     /**
-     * Force cancel admin (CI force_cancel) — bypass gerbang status dan
-     * waktu lewat OrderActionService::forceCancel (memanggil provider).
+     * Force cancel admin (CI force_cancel) — bypass waktu/cooldown lewat
+     * OrderActionService::forceCancel; gerbang layanan, status, dan
+     * is_refund tetap ditegakkan service (memanggil provider).
      */
     public function forceCancel(Request $request, $id): RedirectResponse
     {
@@ -542,11 +582,15 @@ class OrderController extends Controller
     private function safeOrder(OrderList $order, bool $detail): array
     {
         $normalizedStatus = strtolower(trim((string) $order->status));
-        $canForceRefill = (int) $order->is_refill === 1 && $normalizedStatus === 'success';
-        $canForceCancel = (int) $order->is_cancel === 1
-            && ! in_array($normalizedStatus, ['success', 'partial', 'error', 'canceled'], true);
-        $canRefund = (int) $order->is_refund === 0
-            && ! in_array($normalizedStatus, ['success', 'canceled'], true);
+        $notRefunded = (int) $order->is_refund === 0;
+        $canForceRefill = $notRefunded
+            && (int) $order->is_refill === 1
+            && in_array($normalizedStatus, ['success', 'completed'], true);
+        $canForceCancel = $notRefunded
+            && (int) $order->is_cancel === 1
+            && ! in_array($normalizedStatus, ['success', 'completed', 'partial', 'error', 'canceled', 'cancelled'], true);
+        $canRefund = $notRefunded
+            && in_array($normalizedStatus, ['error', 'partial'], true);
 
         $data = [
             'id' => (int) $order->id,

@@ -19,17 +19,21 @@ use Throwable;
  * depan), lalu untuk deposit_method type 'auto' cocokkan bank_mutation
  * ber-amount sama status 0; bila ketemu: tandai mutasi status 1 +
  * transaction_id = deposit.id, deposit Success, kredit saldo pemilik +
- * bonus referral (kunci lama user_refferal_id = deposit.id) + log.
+ * bonus referral (kunci referral: user_refferal_id = deposit.user_id) + log.
  *
  * Kredit saldo TIDAK dilakukan manual di sini — delegasi ke
- * DepositCompletionService (completePendingByAmount) yang sudah
+ * DepositCompletionService (completePendingById) yang sudah
  * mengimplementasikan transisi + kredit + log + bonus secara atomik
- * dan idempoten. Penandaan bank_mutation (status 1, transaction_id)
- * tetap dilakukan di command ini dalam transaksi yang sama dengan
- * pemanggilan service: service membuka transaksinya sendiri, jadi
- * urutannya: tandai mutasi + completePendingByAmount dalam satu
- * DB::transaction; bila service gagal mengkredit (mengembalikan null),
- * transaksi rollback sehingga mutasi tidak tertandai (aman retry).
+ * dan idempoten. Penyelesaian diikat ke ID deposit eksak ($value->id),
+ * BUKAN by-amount, sehingga deposit lain yang kebetulan beramount sama
+ * tidak ikut dikreditkan. Penandaan bank_mutation (status 1,
+ * transaction_id) tetap dilakukan di command ini dalam transaksi yang
+ * sama dengan pemanggilan service: service membuka transaksinya sendiri,
+ * jadi urutannya: kunci deposit by id + tandai mutasi +
+ * completePendingById dalam satu DB::transaction; bila deposit tidak ada/
+ * bukan Pending transaksi selesai tanpa perubahan, dan bila service gagal
+ * mengkredit (mengembalikan null) transaksi rollback sehingga mutasi tidak
+ * tertandai (aman retry).
  *
  * Command ini berjalan normal (perilaku CI): memproses mutasi bank
  * dan mengkredit saldo tanpa gate tambahan.
@@ -90,8 +94,7 @@ class CronDepositRunCommand extends Command
             // CI tidak continue setelah cancel — alurnya tetap lanjut ke
             // pengecekan method di bawah. Diport apa adanya: deposit yang
             // baru dicancel tidak akan berstatus Pending lagi sehingga
-            // completePendingByAmount tidak akan menyentuhnya (amount
-            // sama milik deposit Pending lain tetap bisa diproses).
+            // completePendingById menolaknya (transaksi tanpa perubahan).
         }
 
         $depositMethod = $value->deposit_method_id
@@ -121,36 +124,35 @@ class CronDepositRunCommand extends Command
             return;
         }
 
-        // completePendingByAmount mengambil deposit Pending pertama
-        // (id asc) beramount sama — di CI deposit yang diproses adalah
-        // baris $value itu sendiri (urutan RAND). Agar tidak mengkredit
-        // deposit lain yang kebetulan beramount sama dan id-nya lebih
-        // kecil, transaksi ini hanya berjalan bila deposit pertama
-        // beramount tersebut adalah $value; bila bukan, item dilewati
-        // (deposit itu akan diproses saat gilirannya / run berikut).
+        // Penyelesaian diikat ke ID deposit eksak ($value->id), bukan
+        // by-amount: baris deposit dikunci ulang di dalam transaksi dan
+        // wajib masih Pending. Bila tidak ada / bukan Pending, transaksi
+        // selesai tanpa perubahan (mutasi tidak ditandai).
         $now = now()->format('Y-m-d H:i:s');
 
         $completed = DB::transaction(function () use ($value, $dataMutation, $completion, $now) {
-            $firstPending = Deposit::query()
-                ->where('amount', $value->amount)
-                ->where('status', 'Pending')
-                ->orderBy('id', 'asc')
+            $lockedDeposit = Deposit::query()
+                ->whereKey($value->id)
                 ->lockForUpdate()
                 ->first();
 
-            if (! $firstPending || (int) $firstPending->id !== (int) $value->id) {
+            if (! $lockedDeposit || $lockedDeposit->status !== 'Pending') {
                 return false;
             }
 
             BankMutation::query()->whereKey($dataMutation->id)->update([
-                'transaction_id' => (string) $value->id,
+                'transaction_id' => (string) $lockedDeposit->id,
                 'status' => 1,
                 'updated_at' => $now,
             ]);
 
             // Kredit + status Success + bonus referral + log dilakukan
             // service (nested transaction bergabung ke transaksi ini).
-            $done = $completion->completePendingByAmount((int) $value->amount, null);
+            $done = $completion->completePendingById(
+                (int) $lockedDeposit->id,
+                (float) $lockedDeposit->amount,
+                null
+            );
 
             if (! $done) {
                 // Rollback penandaan mutasi: lempar agar transaksi batal.

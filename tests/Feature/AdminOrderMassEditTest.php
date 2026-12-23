@@ -187,28 +187,33 @@ class AdminOrderMassEditTest extends TestCase
         $past = '2020-01-02 00:00:00';
         $future = now()->addDays(5)->toDateTimeString();
 
-        // Visibilitas tombol admin = flag layanan + status (trim + lowercase);
-        // next_refill/next_cancel hanya metadata, bukan gerbang tampilan.
-        // Refill hanya untuk success; cancel untuk status selain
-        // success/partial/error/canceled.
+        // Visibilitas tombol admin = flag layanan + status (trim + lowercase)
+        // + is_refund; next_refill/next_cancel hanya metadata, bukan gerbang
+        // tampilan. Refill hanya Success/Completed; cancel selain
+        // success/completed/partial/error/canceled/cancelled; refund hanya
+        // Error/Partial dengan is_refund=0.
         $cases = [
             'success_refill_on_cancel_on_past' => [
                 ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 true,
+                false,
                 false,
             ],
             'success_refill_on_cancel_on_future' => [
                 ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future, 'next_cancel' => $future],
                 true,
                 false,
+                false,
             ],
             'success_refill_on_cancel_on_null' => [
                 ['status' => 'Success', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => null, 'next_cancel' => null],
                 true,
                 false,
+                false,
             ],
             'success_refill_off' => [
                 ['status' => 'Success', 'is_refill' => 0, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
                 false,
                 false,
             ],
@@ -216,44 +221,65 @@ class AdminOrderMassEditTest extends TestCase
                 ['status' => '  sUcCeSs ', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $future],
                 true,
                 false,
+                false,
             ],
             'pending_past' => [
                 ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 true,
+                false,
             ],
             'pending_future' => [
                 ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future, 'next_cancel' => $future],
                 false,
                 true,
+                false,
             ],
             'pending_null' => [
                 ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => null, 'next_cancel' => null],
                 false,
                 true,
+                false,
             ],
             'pending_trimmed_mixed_case' => [
                 ['status' => '  pEnDiNg ', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 true,
+                false,
             ],
             'in_progress' => [
                 ['status' => 'In progress', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 true,
+                false,
             ],
             'processing' => [
                 ['status' => 'Processing', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future, 'next_cancel' => $future],
                 false,
                 true,
+                false,
             ],
             'partial' => [
                 ['status' => 'Partial', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 false,
+                true,
             ],
             'error' => [
                 ['status' => 'Error', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $future, 'next_cancel' => $future],
+                false,
+                false,
+                true,
+            ],
+            'completed_refill_on_cancel_on' => [
+                ['status' => 'Completed', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                true,
+                false,
+                false,
+            ],
+            'completed_trimmed_mixed_case' => [
+                ['status' => '  cOmPlEtEd ', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                true,
                 false,
                 false,
             ],
@@ -261,9 +287,23 @@ class AdminOrderMassEditTest extends TestCase
                 ['status' => 'Canceled', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 false,
+                false,
             ],
             'canceled_mixed_case' => [
                 ['status' => ' cAnCeLeD ', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
+                false,
+                false,
+            ],
+            'cancelled_cancel_on' => [
+                ['status' => 'Cancelled', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
+                false,
+                false,
+            ],
+            'cancelled_mixed_case' => [
+                ['status' => ' cAnCeLlEd ', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
                 false,
                 false,
             ],
@@ -271,9 +311,11 @@ class AdminOrderMassEditTest extends TestCase
                 ['status' => 'Pending', 'is_refill' => 1, 'is_cancel' => 0, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 false,
+                false,
             ],
             'pending_both_off' => [
                 ['status' => 'Pending', 'is_refill' => 0, 'is_cancel' => 0, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
                 false,
                 false,
             ],
@@ -281,17 +323,42 @@ class AdminOrderMassEditTest extends TestCase
                 ['status' => '', 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
                 false,
                 true,
+                false,
+            ],
+            'refunded_success' => [
+                ['status' => 'Success', 'is_refund' => 1, 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
+                false,
+                false,
+            ],
+            'refunded_pending' => [
+                ['status' => 'Pending', 'is_refund' => 1, 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
+                false,
+                false,
+            ],
+            'refunded_error' => [
+                ['status' => 'Error', 'is_refund' => 1, 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
+                false,
+                false,
+            ],
+            'refunded_partial' => [
+                ['status' => 'Partial', 'is_refund' => 1, 'is_refill' => 1, 'is_cancel' => 1, 'next_refill' => $past, 'next_cancel' => $past],
+                false,
+                false,
+                false,
             ],
         ];
 
         $expected = [];
-        foreach ($cases as $name => [$overrides, $canForceRefill, $canForceCancel]) {
-            $expected[$this->makeOrder('Pending', $overrides)] = [$name, $canForceRefill, $canForceCancel];
+        foreach ($cases as $name => [$overrides, $canForceRefill, $canForceCancel, $canRefund]) {
+            $expected[$this->makeOrder('Pending', $overrides)] = [$name, $canForceRefill, $canForceCancel, $canRefund];
         }
 
         $request = $this->inertiaRequest('/admin/order', [
             'username' => self::USER_USERNAME,
-            'rows' => '25',
+            'rows' => '50',
         ], $this->owner);
 
         $response = app(OrderController::class)->index($request);
@@ -307,12 +374,14 @@ class AdminOrderMassEditTest extends TestCase
         foreach ($rows as $row) {
             $id = (int) ($row['id'] ?? 0);
             $this->assertArrayHasKey($id, $expected, 'Unexpected order row in index props.');
-            [$name, $canForceRefill, $canForceCancel] = $expected[$id];
+            [$name, $canForceRefill, $canForceCancel, $canRefund] = $expected[$id];
 
             $this->assertSame($canForceRefill, $row['can_force_refill'] ?? null, $name.': can_force_refill');
             $this->assertSame($canForceCancel, $row['can_force_cancel'] ?? null, $name.': can_force_cancel');
+            $this->assertSame($canRefund, $row['can_refund'] ?? null, $name.': can_refund');
             $this->assertIsBool($row['can_force_refill'] ?? null);
             $this->assertIsBool($row['can_force_cancel'] ?? null);
+            $this->assertIsBool($row['can_refund'] ?? null);
             $this->assertArrayNotHasKey('next_refill', $row);
             $this->assertArrayNotHasKey('next_cancel', $row);
         }

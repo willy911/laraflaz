@@ -23,13 +23,16 @@ use Throwable;
  * duplikat (gateway retry) tidak mengkredit dua kali. Callback untuk
  * deposit yang sudah final mengembalikan false/null — bukan error.
  *
- * BONUS REFERRAL (perilaku lama CI, dipertahankan apa adanya):
- * baris user_refferal dicari dengan kunci user_refferal_id = deposit.id
- * (bukan user_id pemilik deposit). Bila baris itu ada dan bonus_refferal
- * (website_config, persen) > 0, pemilik baris tersebut dikreditkan
- * deposit.balance * bonus / 100 dengan log kategori 'refferal'.
- * Kunci pencarian yang janggal ini sengaja tidak "diperbaiki" di unit ini;
- * lihat catatan di laporan mandor.
+ * BONUS REFERRAL (T-04): baris user_refferal dicari dengan kunci
+ * user_refferal_id = deposit.user_id (user pemilik deposit), BUKAN
+ * deposit.id. Bila baris itu ada dan bonus_refferal (website_config,
+ * persen) > 0, pemilik baris tersebut (kolom user_id di user_refferal)
+ * dikreditkan deposit.balance * bonus / 100 dengan log kategori
+ * 'refferal'.
+ *
+ * NOMINAL WAJIB (T-03): amountMatches() mengembalikan false bila nominal
+ * yang diharapkan null. Penyelesaian/pembatalan hanya terjadi bila nominal
+ * cocok dengan deposit.amount (toleransi 1e-5).
  */
 class DepositCompletionService
 {
@@ -49,8 +52,9 @@ class DepositCompletionService
      * @param  string  $gateway  filter payment_gateway; string kosong ''
      *                           berarti filter gateway diabaikan (lookup
      *                           reference saja, perilaku CI FlazPay lama).
-     * @param  float|null  $expectedAmount  bila tidak null, nominal deposit
-     *                                       wajib cocok (toleransi 1e-5).
+     * @param  float|null  $expectedAmount  nominal deposit wajib cocok
+     *                                       (toleransi 1e-5); null ditolak
+     *                                       (false).
      * @return bool true hanya bila transisi Pending -> Success benar-benar
      *              terjadi pada panggilan ini.
      */
@@ -80,6 +84,9 @@ class DepositCompletionService
     /**
      * Batalkan deposit Pending -> Canceled berdasarkan reference.
      *
+     * @param  float|null  $expectedAmount  nominal deposit wajib cocok
+     *                                       (toleransi 1e-5); null ditolak
+     *                                       (false).
      * @return bool true hanya bila transisi Pending -> Canceled terjadi.
      */
     public function cancelByReference(string $reference, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
@@ -109,6 +116,10 @@ class DepositCompletionService
      *
      * Dipakai controller Tripay bila lookup kolom reference tidak menemukan
      * deposit yang bisa diselesaikan/dibatalkan.
+     *
+     * @param  float|null  $expectedAmount  nominal deposit wajib cocok
+     *                                       (toleransi 1e-5); null ditolak
+     *                                       (false).
      */
     public function completeByMerchantRefJson(string $merchantRef, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
@@ -134,6 +145,10 @@ class DepositCompletionService
     /**
      * Pasangan cancel dari completeByMerchantRefJson() untuk status
      * EXPIRED/FAILED Tripay yang hanya bisa ditemukan via JSON response.
+     *
+     * @param  float|null  $expectedAmount  nominal deposit wajib cocok
+     *                                       (toleransi 1e-5); null ditolak
+     *                                       (false).
      */
     public function cancelByMerchantRefJson(string $merchantRef, string $gateway, ?string $rawCallback, ?float $expectedAmount = null): bool
     {
@@ -157,25 +172,70 @@ class DepositCompletionService
     }
 
     /**
-     * Untuk GoPay (server.js): selesaikan deposit Pending PERTAMA (id asc)
-     * yang amount-nya persis sama, ala CI Callback::gopay(). Masih dipakai
-     * MutationNotifController dan CronDepositRunCommand.
+     * Untuk notifikasi mutasi (MutationNotifController): selesaikan SATU
+     * deposit Pending LOKAL yang amount-nya persis sama.
+     *
+     * Kontrak ketat (T-03): hanya deposit lokal (payment_gateway null atau
+     * '') yang dihitung. Bila jumlah deposit Pending lokal dengan nominal
+     * tsb bukan TEPAT SATU (nol, duplikat, atau hanya milik gateway lain),
+     * tidak ada kredit dan null dikembalikan. Caller yang mengikat deposit
+     * ke id eksak (mis. cron mutasi) harus memakai completePendingById().
      *
      * @return Deposit|null deposit yang diselesaikan (status sudah Success)
-     *                      atau null bila tidak ada yang cocok / sudah final.
+     *                      atau null bila tidak ada/ambigu/gagal.
      */
-    public function completePendingByAmount(int $amount, ?string $rawCallback): ?Deposit
+    public function completePendingByAmount(int|float $amount, ?string $rawCallback): ?Deposit
     {
         try {
             return DB::transaction(function () use ($amount, $rawCallback): ?Deposit {
-                $deposit = Deposit::query()
+                $deposits = Deposit::query()
                     ->where('amount', $amount)
                     ->where('status', 'Pending')
-                    ->orderBy('id', 'asc')
+                    ->where(function ($query) {
+                        $query->whereNull('payment_gateway')->orWhere('payment_gateway', '');
+                    })
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($deposits->count() !== 1) {
+                    return null;
+                }
+
+                $deposit = $deposits->first();
+
+                if (! $this->transitionToSuccessAndCredit($deposit, $rawCallback)) {
+                    return null;
+                }
+
+                return $deposit->fresh() ?? $deposit;
+            });
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Selesaikan deposit Pending berdasarkan ID eksak (T-03). Dipakai
+     * CronDepositRunCommand agar tidak pernah mengkredit deposit lain yang
+     * kebetulan beramount sama.
+     *
+     * Wajib status Pending dan nominal deposit cocok dengan
+     * $expectedAmount (toleransi 1e-5). Deposit dikunci di dalam transaksi.
+     *
+     * @return Deposit|null deposit yang diselesaikan (status sudah Success)
+     *                      atau null bila tidak ada/bukan Pending/tidak cocok/gagal.
+     */
+    public function completePendingById(int $depositId, float $expectedAmount, ?string $rawCallback): ?Deposit
+    {
+        try {
+            return DB::transaction(function () use ($depositId, $expectedAmount, $rawCallback): ?Deposit {
+                $deposit = Deposit::query()
+                    ->whereKey($depositId)
                     ->lockForUpdate()
                     ->first();
 
-                if (! $deposit) {
+                if (! $deposit || $deposit->status !== 'Pending'
+                    || ! $this->amountMatches($deposit, $expectedAmount)) {
                     return null;
                 }
 
@@ -196,8 +256,8 @@ class DepositCompletionService
      * identifier unik dari callback (reference/order_id/merchant_ref).
      *
      * Lookup wajib menghasilkan TEPAT SATU baris; nol atau lebih dari satu
-     * (ambigu) dianggap tidak ditemukan. Bila nominal callback tersedia
-     * ($expectedAmount !== null), nominal deposit wajib cocok.
+     * (ambigu) dianggap tidak ditemukan. Nominal callback WAJIB ada dan
+     * wajib cocok (amountMatches); $expectedAmount null ditolak (null).
      *
      * @param  array<int, string>  $references
      * @return Deposit|null deposit yang diselesaikan (status sudah Success)
@@ -205,6 +265,10 @@ class DepositCompletionService
      */
     public function completePendingGopayByReferences(array $references, ?float $expectedAmount, ?string $rawCallback): ?Deposit
     {
+        if ($expectedAmount === null) {
+            return null;
+        }
+
         $normalized = [];
 
         foreach ($references as $reference) {
@@ -238,8 +302,7 @@ class DepositCompletionService
 
                 $deposit = $deposits->first();
 
-                if ($expectedAmount !== null
-                    && abs((float) $deposit->amount - $expectedAmount) >= 0.00001) {
+                if (! $this->amountMatches($deposit, $expectedAmount)) {
                     return null;
                 }
 
@@ -256,7 +319,8 @@ class DepositCompletionService
 
     /**
      * Untuk callback FlazPay status Pending: simpan callback mentah saja
-     * (tanpa kredit, tanpa mengubah status) bila deposit masih Pending.
+     * (tanpa kredit, tanpa mengubah status) bila deposit masih Pending dan
+     * nominal cocok (amountMatches; $expectedAmount null ditolak).
      *
      * @return bool true bila baris callback berhasil diperbarui.
      */
@@ -325,13 +389,14 @@ class DepositCompletionService
     // ------------------------------------------------------------------
 
     /**
-     * Rekonsiliasi nominal callback terhadap deposit. Null = caller lama
-     * (manual/admin confirm) yang tidak membawa nominal.
+     * Rekonsiliasi nominal callback terhadap deposit. Nominal null DITOLAK
+     * (false) — caller tanpa nominal tidak boleh menyelesaikan/membatalkan
+     * deposit. Perbandingan memakai toleransi 1e-5.
      */
     private function amountMatches(Deposit $deposit, ?float $expectedAmount): bool
     {
         if ($expectedAmount === null) {
-            return true;
+            return false;
         }
 
         return abs((float) $deposit->amount - $expectedAmount) < 0.00001;
@@ -425,8 +490,8 @@ class DepositCompletionService
     /**
      * Kredit bonus referral (bila ada) lalu kredit pemilik deposit,
      * masing-masing dengan satu baris log_balance_usage. Dipakai bersama
-     * oleh semua jalur penyelesaian (reference, JSON Tripay, by amount,
-     * GoPay references).
+     * oleh semua jalur penyelesaian (reference, JSON Tripay, by amount
+     * lokal unik, by id, GoPay references).
      *
      * Urutan CI dipertahankan: bonus referral dulu (dengan username pemilik
      * deposit di deskripsi), baru saldo pemilik + log 'Deposit #<id>.'.
@@ -442,11 +507,11 @@ class DepositCompletionService
             throw new RuntimeException('User pemilik deposit tidak ditemukan untuk deposit #'.$deposit->id);
         }
 
-        // --- Bonus referral (kunci lama CI: user_refferal_id = deposit.id) ---
+        // --- Bonus referral (T-04: user_refferal_id = deposit.user_id, pemilik deposit) ---
         $bonusPercent = (int) (self::websiteConfigValue('bonus_refferal') ?? '0');
 
         $referralRow = UserRefferal::query()
-            ->where('user_refferal_id', $deposit->id)
+            ->where('user_refferal_id', (int) $deposit->user_id)
             ->first();
 
         $referralUserCreditedId = null;

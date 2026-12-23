@@ -325,7 +325,8 @@ class OrderPlacementService
 
         // Provider non-manual: HTTP HANYA setelah order + debit committed.
         try {
-            $response = Http::timeout(15)
+            $response = Http::withOptions($provider['options'])
+                ->timeout(15)
                 ->withoutRedirecting()
                 ->asForm()
                 ->post((string) $provider['end_point'], $provider['params']);
@@ -386,7 +387,7 @@ class OrderPlacementService
      * params provider, dan id manual (bila manual) TANPA HTTP.
      *
      * @param  array<string, mixed>  $data
-     * @return array{api_id: int, is_manual: bool, end_point: ?string, order_id_key: ?string, params: array<string, mixed>, manual_order_id: ?string}
+     * @return array{api_id: int, is_manual: bool, end_point: ?string, order_id_key: ?string, params: array<string, mixed>, manual_order_id: ?string, options: array<string, mixed>}
      */
     private function prepareProviderOrder(
         Service $service,
@@ -407,6 +408,7 @@ class OrderPlacementService
                 'order_id_key' => null,
                 'params' => [],
                 'manual_order_id' => $this->generateManualOrderId(),
+                'options' => [],
             ];
         }
 
@@ -424,7 +426,8 @@ class OrderPlacementService
 
         // Tolak endpoint non-publik/berbahaya sebelum reservasi saldo/order.
         try {
-            $endPoint = SafeOutboundUrl::assertSafe($endPoint);
+            $safe = SafeOutboundUrl::assertSafeResolved($endPoint);
+            $endPoint = $safe['url'];
         } catch (\InvalidArgumentException $e) {
             throw new OrderPlacementException('Layanan sedang mengalami gangguan', 0, $e);
         }
@@ -436,6 +439,7 @@ class OrderPlacementService
             'order_id_key' => $orderIdKey,
             'params' => $this->buildProviderParams($service, $data, $target, $quantity, $customComments),
             'manual_order_id' => null,
+            'options' => $safe['options'],
         ];
     }
 

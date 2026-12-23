@@ -366,7 +366,8 @@ class ProviderServiceFetchService
         }
 
         try {
-            $endpoint = SafeOutboundUrl::assertSafe((string) $config->end_point);
+            $safe = SafeOutboundUrl::assertSafeResolved((string) $config->end_point);
+            $endpoint = $safe['url'];
         } catch (\InvalidArgumentException) {
             throw new ProviderFetchException('Endpoint provider tidak valid atau tidak diizinkan.');
         }
@@ -374,7 +375,7 @@ class ProviderServiceFetchService
         $params = $this->paramBuilder->forService((int) $provider->id);
 
         try {
-            $response = Http::timeout(30)->withoutRedirecting()->asForm()->post($endpoint, $params);
+            $response = Http::withOptions($safe['options'])->timeout(30)->withoutRedirecting()->asForm()->post($endpoint, $params);
         } catch (Throwable $e) {
             throw new ProviderFetchException('Gagal menghubungi provider layanan.');
         }

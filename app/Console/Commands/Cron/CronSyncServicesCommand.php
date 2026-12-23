@@ -80,8 +80,9 @@ class CronSyncServicesCommand extends Command
         $params = $paramBuilder->forService((int) $api->id);
 
         try {
-            $endPoint = SafeOutboundUrl::assertSafe((string) $apiService->end_point);
-            $response = Http::timeout(30)->withoutRedirecting()->asForm()->post($endPoint, $params);
+            $safe = SafeOutboundUrl::assertSafeResolved((string) $apiService->end_point);
+            $endPoint = $safe['url'];
+            $response = Http::withOptions($safe['options'])->timeout(30)->withoutRedirecting()->asForm()->post($endPoint, $params);
         } catch (Throwable $e) {
             $this->error('Api #'.$api->id.' gagal memanggil provider layanan: '.$e->getMessage());
 

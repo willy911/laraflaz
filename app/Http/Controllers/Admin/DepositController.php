@@ -207,6 +207,7 @@ class DepositController extends Controller
             $reference,
             '',
             $this->adminRawMarker($request, $deposit, 'admin_confirm'),
+            (float) $deposit->amount,
         );
 
         if (! $completed) {
@@ -232,6 +233,7 @@ class DepositController extends Controller
             $reference,
             '',
             $this->adminRawMarker($request, $deposit, 'admin_cancel'),
+            (float) $deposit->amount,
         );
 
         if (! $canceled) {

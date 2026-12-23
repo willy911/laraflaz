@@ -152,9 +152,20 @@ class AdminOrdersDepositsTicketsTest extends TestCase
 
         $this->assertNextAdvancedToTomorrow('next_refill');
 
+        // Force cancel hanya untuk status non-final: order terpisah Pending.
+        $cancelOrderId = $this->makeForceOrder(
+            $this->manualApiId,
+            'Pending',
+            'zz-b7b-manual-cancel-'.Str::lower(Str::random(6)),
+            [
+                'next_refill' => now()->addDays(30)->toDateTimeString(),
+                'next_cancel' => now()->addDays(30)->toDateTimeString(),
+            ]
+        );
+
         $cancelResponse = $controller->forceCancel(
-            $this->adminRequest("/admin/order/{$this->orderId}/force-cancel"),
-            $this->orderId
+            $this->adminRequest("/admin/order/{$cancelOrderId}/force-cancel"),
+            $cancelOrderId
         );
 
         $this->assertInstanceOf(RedirectResponse::class, $cancelResponse);
@@ -164,7 +175,7 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         );
         $this->assertNull($cancelResponse->getSession()?->get('responseError'));
 
-        $cancel = DB::table('cancel_list')->where('order_id', $this->orderId)->first();
+        $cancel = DB::table('cancel_list')->where('order_id', $cancelOrderId)->first();
         $this->assertNotNull($cancel, 'Force cancel harus membuat baris cancel_list.');
         $this->assertSame($this->userId, (int) $cancel->user_id);
         $this->assertSame($this->manualApiId, (int) $cancel->api_id);
@@ -172,13 +183,13 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $this->assertSame('0', (string) $cancel->api_log_cancel);
         $this->assertFalse(Schema::hasColumn('cancel_list', 'status'), 'cancel_list memang tanpa kolom status di skema.');
 
-        $this->assertNextAdvancedToTomorrow('next_cancel');
+        $this->assertNextAdvancedToTomorrow('next_cancel', $cancelOrderId);
 
         // Provider manual: nol HTTP.
         Http::assertNothingSent();
     }
 
-    public function test_force_refill_and_force_cancel_call_non_manual_provider_for_formerly_blocked_statuses(): void
+    public function test_force_refill_and_force_cancel_call_non_manual_provider_for_eligible_statuses(): void
     {
         $this->actingAs($this->admin, 'admin');
 
@@ -232,14 +243,15 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         });
 
         $controller = app(OrderController::class);
-        $statuses = ['Success', 'Error', 'Partial'];
 
-        foreach ($statuses as $status) {
+        // Force refill hanya sukses untuk Success/Completed; next_refill +30
+        // hari tetap diabaikan (force hanya bypass gerbang waktu).
+        $refillStatuses = ['Success', 'Completed'];
+
+        foreach ($refillStatuses as $status) {
             $apiOrderId = 'zz-b7b-poid-'.Str::lower($status).'-'.Str::lower(Str::random(6));
             $orderId = $this->makeForceOrder($apiId, $status, $apiOrderId);
 
-            // Force refill: status yang dulu diblokir + next_refill +30 hari
-            // tetap memanggil provider HTTP dan memajukan next_refill.
             $refillResponse = $controller->forceRefill(
                 $this->adminRequest("/admin/order/{$orderId}/force-refill"),
                 $orderId
@@ -275,8 +287,16 @@ class AdminOrdersDepositsTicketsTest extends TestCase
             }
 
             $this->assertNextAdvancedToTomorrow('next_refill', $orderId);
+        }
 
-            // Force cancel: status sama dan next_cancel +30 hari tetap HTTP.
+        // Force cancel sukses untuk status non-final (next_cancel +30 hari
+        // tetap dipanggil provider HTTP dan dimajukan).
+        $cancelStatuses = ['Pending', 'Processing', 'In progress'];
+
+        foreach ($cancelStatuses as $status) {
+            $apiOrderId = 'zz-b7b-poid-can-'.Str::lower(str_replace(' ', '-', $status)).'-'.Str::lower(Str::random(6));
+            $orderId = $this->makeForceOrder($apiId, $status, $apiOrderId);
+
             $cancelResponse = $controller->forceCancel(
                 $this->adminRequest("/admin/order/{$orderId}/force-cancel"),
                 $orderId
@@ -310,8 +330,101 @@ class AdminOrdersDepositsTicketsTest extends TestCase
             $this->assertNextAdvancedToTomorrow('next_cancel', $orderId);
         }
 
-        $this->assertSame(count($statuses) * 2, count($sent));
-        Http::assertSentCount(count($statuses) * 2);
+        $expectedRequests = count($refillStatuses) + count($cancelStatuses);
+        $this->assertSame($expectedRequests, count($sent));
+        Http::assertSentCount($expectedRequests);
+    }
+
+    public function test_force_refill_and_force_cancel_reject_ineligible_status_and_refunded_without_http(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+        Http::fake();
+
+        $apiId = $this->createApiFixture(manual: false);
+        $controller = app(OrderController::class);
+
+        $refillCases = [
+            ['status' => 'Error', 'is_refund' => 0],
+            ['status' => 'Partial', 'is_refund' => 0],
+            ['status' => 'Pending', 'is_refund' => 0],
+            ['status' => 'Canceled', 'is_refund' => 0],
+            ['status' => 'Success', 'is_refund' => 1],
+            ['status' => 'Completed', 'is_refund' => 1],
+        ];
+
+        foreach ($refillCases as $index => $case) {
+            $beforeNext = '2030-01-03 00:00:00';
+            $orderId = $this->makeForceOrder(
+                $apiId,
+                $case['status'],
+                'zz-b7b-rej-ref-'.$index.'-'.Str::lower(Str::random(6)),
+                [
+                    'is_refund' => $case['is_refund'],
+                    'next_refill' => $beforeNext,
+                ]
+            );
+
+            $response = $controller->forceRefill(
+                $this->adminRequest("/admin/order/{$orderId}/force-refill"),
+                $orderId
+            );
+
+            $this->assertInstanceOf(RedirectResponse::class, $response);
+            $this->assertSame(
+                'Force refill gagal diproses.',
+                $response->getSession()?->get('responseError'),
+                "Force refill harus ditolak untuk status {$case['status']} is_refund={$case['is_refund']}."
+            );
+            $this->assertNull($response->getSession()?->get('responseSuccess'));
+            $this->assertSame(0, (int) DB::table('refill_list')->where('order_id', $orderId)->count());
+            $this->assertSame(
+                $beforeNext,
+                (string) DB::table('order_list')->where('id', $orderId)->value('next_refill')
+            );
+        }
+
+        $cancelCases = [
+            ['status' => 'Success', 'is_refund' => 0],
+            ['status' => 'Completed', 'is_refund' => 0],
+            ['status' => 'Error', 'is_refund' => 0],
+            ['status' => 'Partial', 'is_refund' => 0],
+            ['status' => 'Canceled', 'is_refund' => 0],
+            ['status' => 'Cancelled', 'is_refund' => 0],
+            ['status' => 'Pending', 'is_refund' => 1],
+        ];
+
+        foreach ($cancelCases as $index => $case) {
+            $beforeNext = '2030-01-04 00:00:00';
+            $orderId = $this->makeForceOrder(
+                $apiId,
+                $case['status'],
+                'zz-b7b-rej-can-'.$index.'-'.Str::lower(Str::random(6)),
+                [
+                    'is_refund' => $case['is_refund'],
+                    'next_cancel' => $beforeNext,
+                ]
+            );
+
+            $response = $controller->forceCancel(
+                $this->adminRequest("/admin/order/{$orderId}/force-cancel"),
+                $orderId
+            );
+
+            $this->assertInstanceOf(RedirectResponse::class, $response);
+            $this->assertSame(
+                'Force cancel gagal diproses.',
+                $response->getSession()?->get('responseError'),
+                "Force cancel harus ditolak untuk status {$case['status']} is_refund={$case['is_refund']}."
+            );
+            $this->assertNull($response->getSession()?->get('responseSuccess'));
+            $this->assertSame(0, (int) DB::table('cancel_list')->where('order_id', $orderId)->count());
+            $this->assertSame(
+                $beforeNext,
+                (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel')
+            );
+        }
+
+        Http::assertNothingSent();
     }
 
     public function test_force_refill_and_force_cancel_rollback_and_flash_error_when_provider_fails(): void
@@ -322,8 +435,10 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $originalNextRefill = '2030-01-01 00:00:00';
         $originalNextCancel = '2030-01-02 00:00:00';
 
-        $orderId = $this->makeForceOrder($apiId, 'Success', 'zz-b7b-fail-'.Str::lower(Str::random(8)), [
+        $orderId = $this->makeForceOrder($apiId, 'Success', 'zz-b7b-fail-ref-'.Str::lower(Str::random(8)), [
             'next_refill' => $originalNextRefill,
+        ]);
+        $cancelOrderId = $this->makeForceOrder($apiId, 'Pending', 'zz-b7b-fail-can-'.Str::lower(Str::random(8)), [
             'next_cancel' => $originalNextCancel,
         ]);
 
@@ -365,8 +480,8 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         );
 
         $cancelResponse = $controller->forceCancel(
-            $this->adminRequest("/admin/order/{$orderId}/force-cancel"),
-            $orderId
+            $this->adminRequest("/admin/order/{$cancelOrderId}/force-cancel"),
+            $cancelOrderId
         );
 
         $this->assertInstanceOf(RedirectResponse::class, $cancelResponse);
@@ -375,10 +490,10 @@ class AdminOrdersDepositsTicketsTest extends TestCase
             $cancelResponse->getSession()?->get('responseError')
         );
         $this->assertNull($cancelResponse->getSession()?->get('responseSuccess'));
-        $this->assertSame(0, (int) DB::table('cancel_list')->where('order_id', $orderId)->count());
+        $this->assertSame(0, (int) DB::table('cancel_list')->where('order_id', $cancelOrderId)->count());
         $this->assertSame(
             $originalNextCancel,
-            (string) DB::table('order_list')->where('id', $orderId)->value('next_cancel'),
+            (string) DB::table('order_list')->where('id', $cancelOrderId)->value('next_cancel'),
             'Provider gagal: next_cancel harus di-rollback.'
         );
         $this->assertSame(
@@ -400,6 +515,7 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $targetMojibake = mb_convert_encoding('https://example.test/zz-batch7b-🚀-target', 'UTF-8', 'Windows-1252');
 
         DB::table('order_list')->where('id', $this->orderId)->update([
+            'status' => 'Pending',
             'service' => $serviceMojibake,
             'target' => $targetMojibake,
         ]);

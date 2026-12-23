@@ -127,7 +127,8 @@ class CronRunRefillsCommand extends Command
 
                 // Validasi endpoint adalah preflight: belum ada request terkirim.
                 try {
-                    $endPoint = SafeOutboundUrl::assertSafe((string) $apiRefill->end_point);
+                    $safe = SafeOutboundUrl::assertSafeResolved((string) $apiRefill->end_point);
+                    $endPoint = $safe['url'];
                 } catch (Throwable $e) {
                     $this->error('Refill #'.$value->id.' endpoint provider refill tidak valid: '.$e->getMessage());
                     $this->releaseClaim($value->id, $now);
@@ -140,7 +141,8 @@ class CronRunRefillsCommand extends Command
                 $httpStarted = true;
 
                 try {
-                    $response = Http::timeout(30)
+                    $response = Http::withOptions($safe['options'])
+                        ->timeout(30)
                         ->withoutRedirecting()
                         ->withHeaders(['Accept' => 'application/json'])
                         ->asForm()

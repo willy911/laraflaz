@@ -56,7 +56,8 @@ class ImageUploadService
         }
 
         try {
-            $safeEndpoint = SafeOutboundUrl::assertSafe($config['endpoint']);
+            $safe = SafeOutboundUrl::assertSafeResolved($config['endpoint']);
+            $safeEndpoint = $safe['url'];
         } catch (\InvalidArgumentException $exception) {
             Log::warning('CDN image upload blocked: endpoint not allowed.', [
                 'error' => $exception::class,
@@ -126,12 +127,13 @@ class ImageUploadService
 
             $payloadHash = hash('sha256', $bytes);
 
-            $response = Http::withHeaders([
-                'Authorization' => $authorization['header'],
-                'x-amz-date' => $authorization['amzDate'],
-                'x-amz-content-sha256' => $payloadHash,
-                'Content-Type' => $mime,
-            ])->withBody($bytes, $mime)->timeout(30)->withoutRedirecting()->put($requestUrl);
+            $response = Http::withOptions($safe['options'])
+                ->withHeaders([
+                    'Authorization' => $authorization['header'],
+                    'x-amz-date' => $authorization['amzDate'],
+                    'x-amz-content-sha256' => $payloadHash,
+                    'Content-Type' => $mime,
+                ])->withBody($bytes, $mime)->timeout(30)->withoutRedirecting()->put($requestUrl);
 
             if (! $response->successful()) {
                 Log::warning('CDN image upload failed.', [
@@ -173,7 +175,8 @@ class ImageUploadService
             }
 
             try {
-                $safeEndpoint = SafeOutboundUrl::assertSafe($config['endpoint']);
+                $safe = SafeOutboundUrl::assertSafeResolved($config['endpoint']);
+                $safeEndpoint = $safe['url'];
             } catch (\InvalidArgumentException) {
                 return ['ok' => false, 'message' => 'Endpoint CDN tidak valid atau tidak diizinkan.'];
             }
@@ -214,12 +217,13 @@ class ImageUploadService
                 'PUT'
             );
 
-            $response = Http::withHeaders([
-                'Authorization' => $authorization['header'],
-                'x-amz-date' => $authorization['amzDate'],
-                'x-amz-content-sha256' => $payloadHash,
-                'Content-Type' => $mime,
-            ])->withBody($bytes, $mime)->timeout(15)->withoutRedirecting()->put($requestUrl);
+            $response = Http::withOptions($safe['options'])
+                ->withHeaders([
+                    'Authorization' => $authorization['header'],
+                    'x-amz-date' => $authorization['amzDate'],
+                    'x-amz-content-sha256' => $payloadHash,
+                    'Content-Type' => $mime,
+                ])->withBody($bytes, $mime)->timeout(15)->withoutRedirecting()->put($requestUrl);
 
             if (! $response->successful()) {
                 Log::warning('CDN connection test failed.', [
@@ -245,12 +249,13 @@ class ImageUploadService
                     'DELETE'
                 );
 
-                Http::withHeaders([
-                    'Authorization' => $deleteAuthorization['header'],
-                    'x-amz-date' => $deleteAuthorization['amzDate'],
-                    'x-amz-content-sha256' => $emptyHash,
-                    'Content-Type' => $mime,
-                ])->timeout(10)->withoutRedirecting()->delete($requestUrl);
+                Http::withOptions($safe['options'])
+                    ->withHeaders([
+                        'Authorization' => $deleteAuthorization['header'],
+                        'x-amz-date' => $deleteAuthorization['amzDate'],
+                        'x-amz-content-sha256' => $emptyHash,
+                        'Content-Type' => $mime,
+                    ])->timeout(10)->withoutRedirecting()->delete($requestUrl);
             } catch (Throwable $exception) {
                 Log::warning('CDN connection test cleanup failed.', [
                     'error' => $exception::class,

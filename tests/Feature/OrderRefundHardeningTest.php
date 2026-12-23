@@ -16,6 +16,7 @@ use Tests\TestCase;
  * Uji hardening T11:
  *  - refund Partial tidak boleh negatif / melebihi quantity,
  *  - total_refund terisi sesuai nominal refund,
+ *  - keputusan refund memakai baris terkunci terbaru (anti-TOCTOU),
  *  - nullableInt menolak nilai negatif dari provider.
  *
  * WAJIB dijalankan dengan DB_DATABASE=fp_test_dev. Seluruh fixture dan efek
@@ -151,6 +152,136 @@ class OrderRefundHardeningTest extends TestCase
 
             $order->refresh();
             $this->assertSame(2250.0, (float) $order->total_refund);
+        });
+    }
+
+    public function test_stale_error_model_rejected_when_locked_row_status_changed(): void
+    {
+        foreach (['Success', 'Canceled'] as $newStatus) {
+            $this->runInTransaction(function () use ($newStatus): void {
+                [$user, $order] = $this->makeRefundFixture([
+                    'status' => 'Error',
+                    'quantity' => 100,
+                    'price' => 5000,
+                    'profit' => 500,
+                    'remains' => 0,
+                    'total_refund' => 0,
+                ]);
+
+                // Model pemanggil masih Error, tetapi baris DB sudah berubah.
+                DB::table('order_list')->where('id', $order->id)->update(['status' => $newStatus]);
+
+                $this->assertFalse($this->refundService()->refundOrder($order));
+
+                $fresh = OrderList::query()->findOrFail($order->id);
+                $this->assertSame(0, (int) $fresh->is_refund);
+                $this->assertSame(0.0, (float) $fresh->total_refund);
+                $this->assertSame(5000.0, (float) $fresh->price);
+
+                $user->refresh();
+                $this->assertSame(1000.0, (float) $user->balance);
+                $this->assertSame(0, LogBalanceUsage::query()
+                    ->where('user_id', $user->id)
+                    ->where('category', 'refund order')
+                    ->count());
+            });
+        }
+    }
+
+    public function test_stale_error_model_rejected_when_locked_row_already_refunded(): void
+    {
+        $this->runInTransaction(function (): void {
+            [$user, $order] = $this->makeRefundFixture([
+                'status' => 'Error',
+                'quantity' => 100,
+                'price' => 5000,
+                'profit' => 500,
+                'remains' => 0,
+                'total_refund' => 0,
+            ]);
+
+            DB::table('order_list')->where('id', $order->id)->update(['is_refund' => 1]);
+
+            $this->assertFalse($this->refundService()->refundOrder($order));
+
+            $fresh = OrderList::query()->findOrFail($order->id);
+            $this->assertSame(1, (int) $fresh->is_refund);
+            $this->assertSame(0.0, (float) $fresh->total_refund);
+            $this->assertSame(5000.0, (float) $fresh->price);
+
+            $user->refresh();
+            $this->assertSame(1000.0, (float) $user->balance);
+            $this->assertSame(0, LogBalanceUsage::query()
+                ->where('user_id', $user->id)
+                ->where('category', 'refund order')
+                ->count());
+        });
+    }
+
+    public function test_partial_refund_uses_locked_values_not_stale_model(): void
+    {
+        $this->runInTransaction(function (): void {
+            [$user, $order] = $this->makeRefundFixture([
+                'status' => 'Partial',
+                'quantity' => 100,
+                'price' => 5000,
+                'profit' => 500,
+                'remains' => 40,
+                'total_refund' => 0,
+            ]);
+
+            // Baris DB berubah setelah model dimuat; service harus memakai
+            // angka dari baris terkunci, bukan dari model basi.
+            DB::table('order_list')->where('id', $order->id)->update([
+                'price' => 10000,
+                'profit' => 1000,
+                'remains' => 80,
+            ]);
+
+            $this->assertTrue($this->refundService()->refundOrder($order));
+
+            $fresh = OrderList::query()->findOrFail($order->id);
+            // Refund price = 80/100 * 10000 = 8000; profit = 80/100 * 1000 = 800.
+            $this->assertSame(8000.0, (float) $fresh->total_refund);
+            $this->assertSame(2000.0, (float) $fresh->price);
+            $this->assertSame(200.0, (float) $fresh->profit);
+
+            $user->refresh();
+            $this->assertSame(9000.0, (float) $user->balance);
+        });
+    }
+
+    public function test_same_stale_model_cannot_refund_twice(): void
+    {
+        $this->runInTransaction(function (): void {
+            [$user, $order] = $this->makeRefundFixture([
+                'status' => 'Error',
+                'quantity' => 100,
+                'price' => 5000,
+                'profit' => 500,
+                'remains' => 0,
+                'total_refund' => 0,
+            ]);
+
+            $service = $this->refundService();
+
+            $this->assertTrue($service->refundOrder($order));
+            // Model $order masih memegang is_refund=0; panggilan kedua tetap
+            // harus membaca ulang baris terkunci dan menolak.
+            $this->assertSame(0, (int) $order->is_refund);
+            $this->assertFalse($service->refundOrder($order));
+
+            $fresh = OrderList::query()->findOrFail($order->id);
+            $this->assertSame(1, (int) $fresh->is_refund);
+            $this->assertSame(5000.0, (float) $fresh->total_refund);
+            $this->assertSame(0.0, (float) $fresh->price);
+
+            $user->refresh();
+            $this->assertSame(6000.0, (float) $user->balance);
+            $this->assertSame(1, LogBalanceUsage::query()
+                ->where('user_id', $user->id)
+                ->where('category', 'refund order')
+                ->count());
         });
     }
 

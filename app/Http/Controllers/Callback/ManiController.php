@@ -228,10 +228,12 @@ class ManiController extends Controller
             );
 
             $params = $this->paramBuilder->forOrderStatus($apiId, $order->api_order_id);
-            $endPoint = SafeOutboundUrl::assertSafe((string) $apiStatus->end_point);
+            $safe = SafeOutboundUrl::assertSafeResolved((string) $apiStatus->end_point);
+            $endPoint = $safe['url'];
 
             // Satu-satunya panggilan Http:: di file ini.
-            $response = Http::connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeout))
+            $response = Http::withOptions($safe['options'])
+                ->connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeout))
                 ->timeout($timeout)
                 ->withoutRedirecting()
                 ->withHeaders(['Accept' => 'application/json'])

@@ -22,9 +22,12 @@ use Tests\TestCase;
  * website_config fp_test_dev saat runtime; tidak ada nilai token yang
  * ditulis di file ini dan tidak ada yang di-print.
  *
- * Kriteria match CI untuk dana() adalah amount persis + status Pending
- * (tanpa filter metode), sehingga deposit test memakai deposit_method
- * yang sudah ada (id terkecil) — tidak perlu baris metode disposable.
+ * Kontrak ketat T-03: notifikasi mutasi hanya menyelesaikan deposit
+ * LOKAL (payment_gateway null atau '') berstatus Pending dengan amount
+ * persis sama, dan deposit itu harus TEPAT SATU. Dua deposit lokal
+ * beramount sama atau deposit milik gateway lain tidak dikreditkan.
+ * Deposit test memakai deposit_method yang sudah ada (id terkecil) —
+ * tidak perlu baris metode disposable.
  *
  * Data disposable: user berusername `zz_mutasi_test`, deposit Pending,
  * log_balance_usage terkait, dan baris bank_mutation berreferensi test —
@@ -185,6 +188,74 @@ class MutationNotifTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // (e) Dua deposit Pending lokal beramount sama -> ambigu, tanpa kredit
+    // ------------------------------------------------------------------
+
+    public function test_dana_duplicate_local_pending_deposits_same_amount_are_not_credited(): void
+    {
+        $token = $this->mutationToken();
+
+        $userIdA = $this->makeUser('zz_mutasi_test_dup_a', 1000.0);
+        $userIdB = $this->makeUser('zz_mutasi_test_dup_b', 2000.0);
+        $amount = $this->uniqueAmount();
+        $depositA = $this->makeDeposit($userIdA, (float) $amount, (float) ($amount - 500));
+        $depositB = $this->makeDeposit($userIdB, (float) $amount, (float) ($amount - 400));
+
+        $response = $this->controller()->dana($this->danaRequest($amount, $token));
+        $body = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('error', $body['status']);
+        $this->assertSame('Data Deposit found {'.$amount.'} but amount mismatch', $body['message']);
+
+        $this->assertSame('Pending', $this->depositRow($depositA)->status);
+        $this->assertSame('Pending', $this->depositRow($depositB)->status);
+        $this->assertEqualsWithDelta(1000.0, $this->userBalance($userIdA), 0.001);
+        $this->assertEqualsWithDelta(2000.0, $this->userBalance($userIdB), 0.001);
+        $this->assertSame(0, $this->depositLogCount($userIdA));
+        $this->assertSame(0, $this->depositLogCount($userIdB));
+    }
+
+    // ------------------------------------------------------------------
+    // (f) Deposit Pending milik gateway lain beramount sama -> tidak disentuh
+    // ------------------------------------------------------------------
+
+    public function test_dana_does_not_credit_pending_gateway_deposits_with_same_amount(): void
+    {
+        $token = $this->mutationToken();
+
+        $tripayUser = $this->makeUser('zz_mutasi_test_tripay', 1000.0);
+        $flazpayUser = $this->makeUser('zz_mutasi_test_flazpay', 2000.0);
+        $amount = $this->uniqueAmount();
+        $tripayDeposit = $this->makeDeposit(
+            $tripayUser,
+            (float) $amount,
+            (float) ($amount - 500),
+            'tripay'
+        );
+        $flazpayDeposit = $this->makeDeposit(
+            $flazpayUser,
+            (float) $amount,
+            (float) ($amount - 400),
+            'flazpay'
+        );
+
+        $response = $this->controller()->dana($this->danaRequest($amount, $token));
+        $body = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('error', $body['status']);
+        $this->assertSame('Deposit not found with method DANA and status Pending', $body['message']);
+
+        $this->assertSame('Pending', $this->depositRow($tripayDeposit)->status);
+        $this->assertSame('Pending', $this->depositRow($flazpayDeposit)->status);
+        $this->assertEqualsWithDelta(1000.0, $this->userBalance($tripayUser), 0.001);
+        $this->assertEqualsWithDelta(2000.0, $this->userBalance($flazpayUser), 0.001);
+        $this->assertSame(0, $this->depositLogCount($tripayUser));
+        $this->assertSame(0, $this->depositLogCount($flazpayUser));
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -263,7 +334,7 @@ class MutationNotifTest extends TestCase
         ]);
     }
 
-    private function makeDeposit(int $userId, float $amount, float $balance): int
+    private function makeDeposit(int $userId, float $amount, float $balance, ?string $gateway = ''): int
     {
         $now = now()->format('Y-m-d H:i:s');
 
@@ -273,7 +344,7 @@ class MutationNotifTest extends TestCase
             'amount' => $amount,
             'balance' => $balance,
             'status' => 'Pending',
-            'payment_gateway' => '',
+            'payment_gateway' => $gateway,
             'reference' => 'zzmutasi_'.bin2hex(random_bytes(8)),
             'created_at' => $now,
             'updated_at' => $now,
@@ -322,14 +393,14 @@ class MutationNotifTest extends TestCase
             return;
         }
 
-        $depositIds = DB::table('deposit')->whereIn('user_id', $userIds)->pluck('id');
-
-        if ($depositIds->isNotEmpty() && Schema::hasTable('user_refferal')) {
-            DB::table('user_refferal')->whereIn('user_refferal_id', $depositIds)->delete();
-        }
-
+        // Kunci referral (T-04) adalah user id, bukan deposit id: cukup
+        // hapus baris yang menyentuh user disposable, jangan pakai
+        // deposit.id agar baris referral user nyata tidak ikut terhapus.
         if (Schema::hasTable('user_refferal')) {
-            DB::table('user_refferal')->whereIn('user_id', $userIds)->delete();
+            DB::table('user_refferal')
+                ->whereIn('user_id', $userIds)
+                ->orWhereIn('user_refferal_id', $userIds)
+                ->delete();
         }
 
         DB::table('log_balance_usage')->whereIn('user_id', $userIds)->delete();
