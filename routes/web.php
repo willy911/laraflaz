@@ -455,14 +455,17 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/access', [AccessController::class, 'index'])->name('access.index');
         });
 
-        // Pemetaan provider: order/profile/service/status owner-only di CI;
-        // cancel/refill/refill-status tetap boleh non-owner seperti legacy.
+        // Pemetaan provider: seluruh modul mapping (order/profile/service/
+        // status/cancel/refill/refill-status) owner-only.
         Route::middleware('admin.owner')->group(function () {
             $ownerApiMappings = [
                 'api-order' => AdminApiOrderController::class,
                 'api-profile' => AdminApiProfileController::class,
                 'api-service' => AdminApiServiceController::class,
                 'api-status' => AdminApiStatusController::class,
+                'api-cancel' => AdminApiCancelController::class,
+                'api-refill' => AdminApiRefillController::class,
+                'api-refill-status' => AdminApiRefillStatusController::class,
             ];
 
             foreach ($ownerApiMappings as $path => $controller) {
@@ -474,21 +477,6 @@ Route::prefix('admin')->name('admin.')->group(function () {
                 Route::delete('/'.$path.'/{id}', [$controller, 'destroy'])->whereNumber('id')->name($path.'.destroy');
             }
         });
-
-        $apiMappings = [
-            'api-cancel' => AdminApiCancelController::class,
-            'api-refill' => AdminApiRefillController::class,
-            'api-refill-status' => AdminApiRefillStatusController::class,
-        ];
-
-        foreach ($apiMappings as $path => $controller) {
-            Route::get('/'.$path, [$controller, 'index'])->name($path.'.index');
-            Route::get('/'.$path.'/create', [$controller, 'create'])->name($path.'.create');
-            Route::post('/'.$path, [$controller, 'store'])->name($path.'.store');
-            Route::get('/'.$path.'/{id}/edit', [$controller, 'edit'])->whereNumber('id')->name($path.'.edit');
-            Route::match(['put', 'patch'], '/'.$path.'/{id}', [$controller, 'update'])->whereNumber('id')->name($path.'.update');
-            Route::delete('/'.$path.'/{id}', [$controller, 'destroy'])->whereNumber('id')->name($path.'.destroy');
-        }
 
         // Log & refill (CI admin/Log_*, Refill, Refferal, Request) — owner-only.
         Route::middleware('admin.owner')->group(function () {

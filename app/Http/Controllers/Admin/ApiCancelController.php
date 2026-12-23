@@ -20,12 +20,12 @@ class ApiCancelController extends Controller
 {
     use ManagesApiMapping;
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
         return $this->mappingIndex($request);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
         return $this->mappingCreate();
     }
@@ -35,7 +35,7 @@ class ApiCancelController extends Controller
         return $this->mappingStore($request);
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
         return $this->mappingEdit($id);
     }
@@ -59,6 +59,7 @@ class ApiCancelController extends Controller
             'indexUrl' => '/admin/api-cancel',
             'title' => 'API Cancel',
             'apiType' => 'cancel',
+            'ownerOnly' => true,
             'methodMax' => 255,
             'keyFields' => [
                 'cancel_id_key' => 'Response Cancel ID',

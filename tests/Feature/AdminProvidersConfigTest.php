@@ -1084,6 +1084,109 @@ class AdminProvidersConfigTest extends TestCase
         }
     }
 
+    public function test_api_provider_endpoint_update_rejects_raw_provider_markers(): void
+    {
+        $name = self::PROVIDER_PREFIX.' MarkerReject '.Str::random(8);
+        $controller = app(ApiProviderController::class);
+        $id = null;
+
+        try {
+            $storeRequest = Request::create('/admin/api-providers', 'POST', [
+                'name' => $name,
+                'api_id' => 'zz-api-id',
+                'api_key' => 'zz-provider-key-'.Str::random(10),
+                'secret_key' => 'zz-provider-secret-'.Str::random(10),
+                'currency' => 'idr',
+                'profit_type' => 'biasa',
+                'profit' => 0,
+                'is_manual' => 0,
+                'is_auto_update' => 0,
+                'status' => 1,
+                'endpoints' => [
+                    'profile' => [
+                        'end_point' => 'https://example.test/profile-marker',
+                        'method' => 'POST',
+                        'success_response' => '{"balance":"10"}',
+                        'balance_key' => 'balance',
+                        'params' => [
+                            ['param_key' => 'key', 'param_type' => 'default_parameter', 'param_value' => '', 'param_target' => 'api_key'],
+                            ['param_key' => 'action', 'param_type' => 'custom', 'param_value' => 'balance', 'param_target' => ''],
+                        ],
+                    ],
+                ],
+            ]);
+            $this->assertSame(302, $controller->store($storeRequest)->getStatusCode());
+
+            $row = DB::table('api')->where('name', $name)->first();
+            $this->assertNotNull($row, 'Disposable provider must be created.');
+            $id = (int) $row->id;
+
+            $before = DB::table('api_request_param')
+                ->where('api_id', $id)
+                ->where('api_type', 'profile')
+                ->orderBy('id')
+                ->get(['param_key', 'param_value', 'param_type'])
+                ->map(fn ($param): array => [
+                    'param_key' => (string) $param->param_key,
+                    'param_value' => (string) $param->param_value,
+                    'param_type' => (string) $param->param_type,
+                ])
+                ->all();
+            $this->assertNotEmpty($before);
+
+            $marker = ProviderParam::markerFor('secret_key');
+
+            foreach (['custom', 'table_column'] as $type) {
+                $updateRequest = Request::create('/admin/api-providers/'.$id, 'PUT', [
+                    'name' => $name,
+                    'endpoints' => [
+                        'profile' => [
+                            'end_point' => 'https://example.test/profile-marker-updated',
+                            'method' => 'POST',
+                            'success_response' => '{"balance":"20"}',
+                            'balance_key' => 'balance',
+                            'params' => [
+                                ['param_key' => 'leak_'.$type, 'param_type' => $type, 'param_value' => $marker, 'param_target' => ''],
+                            ],
+                        ],
+                    ],
+                ]);
+
+                $rejected = false;
+                try {
+                    $controller->update($updateRequest, $id);
+                } catch (ValidationException $exception) {
+                    $rejected = true;
+                    $this->assertArrayHasKey('endpoints.profile.params', $exception->errors());
+                }
+
+                $this->assertTrue($rejected, "Raw marker input ({$type}) must be rejected on endpoint update.");
+
+                $after = DB::table('api_request_param')
+                    ->where('api_id', $id)
+                    ->where('api_type', 'profile')
+                    ->orderBy('id')
+                    ->get(['param_key', 'param_value', 'param_type'])
+                    ->map(fn ($param): array => [
+                        'param_key' => (string) $param->param_key,
+                        'param_value' => (string) $param->param_value,
+                        'param_type' => (string) $param->param_type,
+                    ])
+                    ->all();
+                $this->assertSame($before, $after, 'Rejected update must not change api_request_param.');
+                $this->assertSame(
+                    'https://example.test/profile-marker',
+                    (string) DB::table('api_profile')->where('api_id', $id)->value('end_point'),
+                    'Rejected update must not change endpoint config.'
+                );
+            }
+        } finally {
+            if ($id !== null) {
+                $controller->destroy($id);
+            }
+        }
+    }
+
     private function inertiaRequest(string $uri): Request
     {
         return Request::create($uri, 'GET', server: ['HTTP_X_INERTIA' => 'true']);

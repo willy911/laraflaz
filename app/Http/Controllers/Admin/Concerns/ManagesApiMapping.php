@@ -329,6 +329,15 @@ trait ManagesApiMapping
                 $value = (string) ($param['param_value'] ?? '');
                 $type = (string) ($param['param_type'] ?? 'custom');
 
+                // Marker provider default hanya boleh dihasilkan internal
+                // (normalisasi secret asli/pemulihan dari DB), tidak boleh
+                // dikirim langsung lewat input request.
+                if (ProviderParam::isMarker($value) || ProviderParam::isMarker(trim($value))) {
+                    throw ValidationException::withMessages([
+                        'params' => 'Marker provider default tidak boleh diisi langsung dari input.',
+                    ]);
+                }
+
                 if ($key === '' && trim($value) === '') {
                     continue;
                 }

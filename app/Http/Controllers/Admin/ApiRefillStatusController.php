@@ -18,12 +18,12 @@ class ApiRefillStatusController extends Controller
 {
     use ManagesApiMapping;
 
-    public function index(Request $request): InertiaResponse
+    public function index(Request $request): InertiaResponse|RedirectResponse
     {
         return $this->mappingIndex($request);
     }
 
-    public function create(): InertiaResponse
+    public function create(): InertiaResponse|RedirectResponse
     {
         return $this->mappingCreate();
     }
@@ -33,7 +33,7 @@ class ApiRefillStatusController extends Controller
         return $this->mappingStore($request);
     }
 
-    public function edit(int $id): InertiaResponse
+    public function edit(int $id): InertiaResponse|RedirectResponse
     {
         return $this->mappingEdit($id);
     }
@@ -57,6 +57,7 @@ class ApiRefillStatusController extends Controller
             'indexUrl' => '/admin/api-refill-status',
             'title' => 'API Status Refill',
             'apiType' => 'status_refill',
+            'ownerOnly' => true,
             'methodMax' => 255,
             'keyFields' => [
                 'refill_id_key' => 'Response Refill ID',

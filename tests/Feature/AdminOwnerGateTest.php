@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Admin\ApiCancelController;
 use App\Http\Controllers\Admin\ApiOrderController;
+use App\Http\Controllers\Admin\ApiRefillController;
+use App\Http\Controllers\Admin\ApiRefillStatusController;
 use App\Http\Controllers\Admin\BankAccountController;
 use App\Http\Controllers\Admin\CustomPriceController;
 use App\Http\Controllers\Admin\DirectDepositController;
@@ -97,6 +100,9 @@ class AdminOwnerGateTest extends TestCase
             '/admin/api-profile',
             '/admin/api-service',
             '/admin/api-status',
+            '/admin/api-cancel',
+            '/admin/api-refill',
+            '/admin/api-refill-status',
             '/admin/bank-mutation',
             '/admin/login-admin-log',
             '/admin/login-user-log',
@@ -127,6 +133,10 @@ class AdminOwnerGateTest extends TestCase
             ['POST', '/admin/refill/1/status', ['status' => 'Success']],
             ['POST', '/admin/api-order', []],
             ['PUT', '/admin/api-profile/1', []],
+            ['POST', '/admin/api-cancel', []],
+            ['POST', '/admin/api-refill', []],
+            ['POST', '/admin/api-refill-status', []],
+            ['PUT', '/admin/api-refill/1', []],
             ['POST', '/admin/bank-accounts', []],
             ['POST', '/admin/custom-prices', []],
             ['POST', '/admin/api-providers', []],
@@ -160,7 +170,6 @@ class AdminOwnerGateTest extends TestCase
             '/admin/order',
             '/admin/ticket',
             '/admin/deposit/report',
-            '/admin/api-cancel',
         ] as $url) {
             $this->get($url)->assertOk();
         }
@@ -172,6 +181,9 @@ class AdminOwnerGateTest extends TestCase
 
         $this->get('/admin/bank-accounts')->assertOk();
         $this->get('/admin/website-config')->assertOk();
+        $this->get('/admin/api-cancel')->assertOk();
+        $this->get('/admin/api-refill')->assertOk();
+        $this->get('/admin/api-refill-status')->assertOk();
     }
 
     public function test_controller_methods_reject_non_owner_directly(): void
@@ -235,6 +247,24 @@ class AdminOwnerGateTest extends TestCase
         $this->assertOwnerRedirect(
             app(ApiOrderController::class)->index(
                 Request::create('/admin/api-order', 'GET')
+            )
+        );
+
+        $this->assertOwnerRedirect(
+            app(ApiCancelController::class)->index(
+                Request::create('/admin/api-cancel', 'GET')
+            )
+        );
+
+        $this->assertOwnerRedirect(
+            app(ApiRefillController::class)->index(
+                Request::create('/admin/api-refill', 'GET')
+            )
+        );
+
+        $this->assertOwnerRedirect(
+            app(ApiRefillStatusController::class)->index(
+                Request::create('/admin/api-refill-status', 'GET')
             )
         );
     }

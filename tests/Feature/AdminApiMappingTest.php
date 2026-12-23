@@ -213,7 +213,6 @@ class AdminApiMappingTest extends TestCase
                 'params' => [
                     ['param_key' => 'key', 'param_value' => $provider['api_key'], 'param_type' => 'custom'],
                     ['param_key' => 'token', 'param_value' => $provider['secret_key'], 'param_type' => 'custom'],
-                    ['param_key' => 'marker', 'param_value' => ProviderParam::markerFor('api_key'), 'param_type' => 'custom'],
                     ['param_key' => 'plain', 'param_value' => 'zz_map_val', 'param_type' => 'custom'],
                 ],
             ];
@@ -236,10 +235,6 @@ class AdminApiMappingTest extends TestCase
                 ProviderParam::markerFor('secret_key'),
                 (string) $stored->firstWhere('param_key', 'token')?->param_value,
                 'Custom param equal to provider secret_key must be stored as a marker.'
-            );
-            $this->assertSame(
-                ProviderParam::markerFor('api_key'),
-                (string) $stored->firstWhere('param_key', 'marker')?->param_value
             );
             $this->assertSame('zz_map_val', (string) $stored->firstWhere('param_key', 'plain')?->param_value);
 
@@ -265,7 +260,6 @@ class AdminApiMappingTest extends TestCase
             }
             $this->assertSame($mask, (string) ($editParams['key']['param_value'] ?? ''));
             $this->assertSame($mask, (string) ($editParams['token']['param_value'] ?? ''));
-            $this->assertSame($mask, (string) ($editParams['marker']['param_value'] ?? ''));
             $this->assertSame('zz_map_val', (string) ($editParams['plain']['param_value'] ?? ''));
             $this->assertSame('custom', (string) ($editParams['key']['param_type'] ?? ''));
 
@@ -280,7 +274,6 @@ class AdminApiMappingTest extends TestCase
                 'params' => [
                     ['param_key' => 'key', 'param_value' => $mask, 'param_type' => 'custom'],
                     ['param_key' => 'token', 'param_value' => $mask, 'param_type' => 'custom'],
-                    ['param_key' => 'marker', 'param_value' => $mask, 'param_type' => 'custom'],
                     ['param_key' => 'plain', 'param_value' => 'zz_map_val2', 'param_type' => 'custom'],
                     ['param_key' => 'newsec', 'param_value' => $provider['secret_key'], 'param_type' => 'custom'],
                     ['param_key' => 'newapiid', 'param_value' => $provider['api_id'], 'param_type' => 'custom'],
@@ -296,7 +289,6 @@ class AdminApiMappingTest extends TestCase
 
             $this->assertSame(ProviderParam::markerFor('api_key'), (string) $updated->firstWhere('param_key', 'key')?->param_value);
             $this->assertSame(ProviderParam::markerFor('secret_key'), (string) $updated->firstWhere('param_key', 'token')?->param_value);
-            $this->assertSame(ProviderParam::markerFor('api_key'), (string) $updated->firstWhere('param_key', 'marker')?->param_value);
             $this->assertSame('zz_map_val2', (string) $updated->firstWhere('param_key', 'plain')?->param_value);
             $this->assertSame(ProviderParam::markerFor('secret_key'), (string) $updated->firstWhere('param_key', 'newsec')?->param_value);
             $this->assertSame(ProviderParam::markerFor('api_id'), (string) $updated->firstWhere('param_key', 'newapiid')?->param_value);
@@ -341,6 +333,118 @@ class AdminApiMappingTest extends TestCase
                 DB::table('api_request_param')->where('api_id', $disposableProviderId)->delete();
                 DB::table('api')->where('id', $disposableProviderId)->delete();
             }
+        }
+    }
+
+    public function test_api_mapping_rejects_raw_provider_markers_from_input(): void
+    {
+        $controller = app(ApiProfileController::class);
+        $marker = ProviderParam::markerFor('secret_key');
+
+        $providerId = (int) DB::table('api')->insertGetId([
+            'name' => self::SECRET_PROVIDER_PREFIX.' Marker Input '.Str::random(8),
+            'api_id' => 'zz-marker-api-id-'.Str::random(8),
+            'api_key' => 'zz-marker-api-key-'.Str::random(12),
+            'secret_key' => 'zz-marker-secret-key-'.Str::random(12),
+            'currency' => 'idr',
+            'kurs' => 0,
+            'profit_type' => 'biasa',
+            'profit' => 0,
+            'is_auto_update' => 0,
+            'is_manual' => 0,
+            'status' => 0,
+        ]);
+
+        $basePayload = fn (string $key, string $value, string $type): array => [
+            'api_id' => $providerId,
+            'end_point' => 'https://zz-map.example.test/profile-marker',
+            'method' => 'POST',
+            'success_response' => '{"balance":1}',
+            'balance_key' => 'balance',
+            'params' => [
+                ['param_key' => $key, 'param_value' => $value, 'param_type' => $type],
+            ],
+        ];
+
+        try {
+            // Store dengan marker literal ditolak untuk custom maupun table_column.
+            foreach (['custom', 'table_column'] as $type) {
+                $rejected = false;
+                try {
+                    $controller->store($this->makeRequest(
+                        'POST',
+                        '/admin/api-profile',
+                        $basePayload('zz_marker_'.$type, $marker, $type)
+                    ));
+                } catch (ValidationException $exception) {
+                    $rejected = true;
+                    $this->assertArrayHasKey('params', $exception->errors());
+                }
+
+                $this->assertTrue($rejected, "Raw marker input ({$type}) must be rejected on store.");
+                $this->assertSame(
+                    0,
+                    (int) DB::table('api_profile')->where('api_id', $providerId)->count(),
+                    'Rejected store must not create a mapping row.'
+                );
+                $this->assertSame(
+                    0,
+                    (int) DB::table('api_request_param')->where('api_id', $providerId)->count(),
+                    'Rejected store must not write request params.'
+                );
+            }
+
+            // Siapkan mapping valid sebagai baseline update.
+            $controller->store($this->makeRequest(
+                'POST',
+                '/admin/api-profile',
+                $basePayload('zz_marker_safe', 'zz_safe_value', 'custom')
+            ));
+
+            $row = DB::table('api_profile')->where('api_id', $providerId)->first();
+            $this->assertNotNull($row, 'Valid store must create api_profile row.');
+
+            $updatePayload = $basePayload('zz_marker_safe', $marker, 'custom');
+            $updatePayload['end_point'] = 'https://zz-map.example.test/profile-marker-updated';
+
+            // Update dengan marker literal ditolak untuk custom maupun table_column,
+            // dan param lama tidak berubah.
+            foreach (['custom', 'table_column'] as $type) {
+                $payload = $updatePayload;
+                $payload['params'] = [
+                    ['param_key' => 'zz_marker_safe', 'param_value' => $marker, 'param_type' => $type],
+                ];
+
+                $rejected = false;
+                try {
+                    $controller->update(
+                        $this->makeRequest('PUT', '/admin/api-profile/'.$row->id, $payload),
+                        (int) $row->id
+                    );
+                } catch (ValidationException $exception) {
+                    $rejected = true;
+                    $this->assertArrayHasKey('params', $exception->errors());
+                }
+
+                $this->assertTrue($rejected, "Raw marker input ({$type}) must be rejected on update.");
+
+                $params = DB::table('api_request_param')
+                    ->where('api_id', $providerId)
+                    ->where('api_type', 'profile')
+                    ->get();
+                $this->assertCount(1, $params, 'Rejected update must not add/remove params.');
+                $this->assertSame('zz_marker_safe', (string) $params->first()->param_key);
+                $this->assertSame('zz_safe_value', (string) $params->first()->param_value);
+                $this->assertSame(
+                    'https://zz-map.example.test/profile-marker',
+                    (string) DB::table('api_profile')->where('id', $row->id)->value('end_point'),
+                    'Rejected update must not change the mapping row.'
+                );
+            }
+        } finally {
+            DB::table('api_profile')->where('api_id', $providerId)->delete();
+            DB::table('api_request_param')->where('api_id', $providerId)->delete();
+            DB::table('api')->where('id', $providerId)->delete();
         }
     }
 

@@ -1003,6 +1003,14 @@ class ApiProviderController extends Controller
             $value = (string) ($param['param_value'] ?? '');
             $target = trim((string) ($param['param_target'] ?? ''));
 
+            // Marker provider default hanya boleh dihasilkan internal oleh
+            // default_parameter/normalisasi secret asli, bukan dari input.
+            if (ProviderParam::isMarker($value) || ProviderParam::isMarker(trim($value))) {
+                throw ValidationException::withMessages([
+                    "endpoints.$type.params" => 'Marker provider default tidak boleh diisi langsung dari input.',
+                ]);
+            }
+
             if ($key === '') {
                 $hasContent = $paramType === 'default_parameter'
                     ? ($target !== '' || $value !== '')
