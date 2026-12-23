@@ -233,30 +233,31 @@ class GatewayCallbackController extends Controller
     }
 
     /**
-     * Notif::flazpay() CI — kontrak callback FlazPay.
+     * Notif::flazpay() CI — kontrak callback FlazPay legacy (nyata).
      *
      * Payload (mid, client_id, client_secret opsional, pay_id opsional,
-     * unique_code, status, amount/amount_formatted, signature) hanya dari
-     * raw body. Signature mengikat status + amount (skema baru):
-     *  - MD5: md5(merchant_id . client_id . client_secret . unique_code .
-     *    statusToken . amountToken . 'CallbackStatus');
-     *  - HMAC-SHA256 terstruktur: hash_hmac('sha256',
-     *    'merchant_id|client_id|unique_code|statusToken|amountToken|CallbackStatus',
-     *    client_secret);
-     *  - HMAC-SHA256 atas raw body bila signature dikirim lewat header
-     *    (payload tanpa field signature): hash_hmac('sha256', rawBody,
-     *    client_secret), prefix 'sha256=' boleh.
-     * Kredensial dari website_config, BUKAN nilai dari payload. Kredensial
-     * kosong/hilang, mid/client_id tidak cocok, client_secret payload salah,
-     * atau signature beda = fail-closed. Signature MD5 lama tanpa status/
-     * amount DITOLAK.
+     * unique_code, status, amount/amount_formatted opsional, signature)
+     * hanya dari raw body (JSON / form-urlencoded); query diabaikan.
+     * Signature memakai formula legacy:
+     *  - md5(mid . client_id . client_secret . unique_code . 'CallbackStatus')
+     *    (constant-time, case-insensitive). Secret selalu dari website_config;
+     *    client_secret payload tidak pernah dipakai menghitung signature.
+     *
+     * Keterbatasan yang disadari: signature legacy TIDAK mengikat status
+     * maupun amount, sehingga untuk unique_code yang sama signature berlaku
+     * untuk status/amount apa pun. Mitigasi yang tersisa: kredensial dari
+     * website_config (kosong/hilang = fail-closed), mid/client_id wajib cocok
+     * config, client_secret payload non-kosong wajib cocok config, signature
+     * constant-time, status hanya paid/failed/expired (selain itu Unknown
+     * status), amount bila dikirim wajib valid dan harus sama dengan
+     * deposit.amount (Amount mismatch), deposit hanya payment_gateway
+     * 'flazpay' dengan reference unique_code, idempotensi Success/Canceled,
+     * dan client_secret diredaksi dari payment_gateway_callback/response.
      *
      * Status case-insensitive: paid -> Success (kredit sekali); failed /
-     * expired -> Canceled. Tidak ada status Pending lagi. Untuk paid, amount
-     * WAJIB ada dan valid (tanpa amount = Bad payload, deposit tidak
-     * disentuh); untuk failed/expired amount boleh tidak ada dan cancel
-     * memakai fallback deposit.amount. Bila amount dikirim, wajib cocok
-     * dengan deposit.amount. client_secret tidak pernah disimpan/dilog.
+     * expired -> Canceled. Amount opsional: bila tidak dikirim, complete/
+     * cancel memakai fallback (float) deposit.amount. client_secret tidak
+     * pernah disimpan/dilog.
      */
     public function notifFlazpay(Request $request): JsonResponse
     {
@@ -324,52 +325,14 @@ class GatewayCallbackController extends Controller
 
         $uniqueCode = $required['unique_code'];
 
-        // Token amount untuk binding signature: `amount` trimmed atau digit
-        // `amount_formatted`/`amount_formated`; '' bila amount tidak ada.
-        $hasAmount = (array_key_exists('amount', $payload) && $payload['amount'] !== null)
-            || (array_key_exists('amount_formatted', $payload) && $payload['amount_formatted'] !== null)
-            || (array_key_exists('amount_formated', $payload) && $payload['amount_formated'] !== null);
+        // Kontrak legacy FlazPay: signature TIDAK mengikat status/amount.
+        // Formula: md5(mid . client_id . client_secret . unique_code .
+        // 'CallbackStatus'); secret selalu dari website_config.
+        $expectedSignature = md5(
+            $merchantId.$clientId.$clientSecret.$uniqueCode.'CallbackStatus'
+        );
 
-        $amountValid = true;
-        $expectedAmount = null;
-        $amountTokens = [];
-
-        if ($hasAmount) {
-            [$amountValid, $expectedAmount, $rawAmountToken] = $this->callbackAmount($payload);
-
-            $amountToken = $this->flazpayAmountToken($payload);
-
-            if ($amountToken === '' && $rawAmountToken !== '') {
-                $amountToken = $rawAmountToken;
-            }
-
-            $amountTokens[] = $amountToken;
-
-            if ($amountValid && $expectedAmount !== null) {
-                $amountTokens[] = $this->formatAmount($expectedAmount);
-            }
-        } else {
-            $amountTokens[] = '';
-        }
-
-        $amountTokens = array_values(array_unique($amountTokens));
-
-        $statusTokens = array_values(array_unique([
-            $required['status'],
-            strtolower($required['status']),
-        ]));
-
-        if (! $this->flazpaySignatureIsValid(
-            $signature,
-            $statusTokens,
-            $amountTokens,
-            $rawBody,
-            $merchantId,
-            $clientId,
-            $clientSecret,
-            $uniqueCode,
-            ! $this->flazpayPayloadHasSignature($payload)
-        )) {
+        if (! hash_equals(strtolower($expectedSignature), strtolower(trim($signature)))) {
             return response()->json(['success' => false, 'message' => 'Invalid signature'], 200);
         }
 
@@ -383,14 +346,20 @@ class GatewayCallbackController extends Controller
             return response()->json(['success' => false, 'message' => 'Unknown status'], 200);
         }
 
-        if ($hasAmount && (! $amountValid || $expectedAmount === null)) {
-            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
-        }
+        // Amount opsional pada payload nyata FlazPay; bila dikirim wajib
+        // valid dan direkonsiliasi ke deposit.amount di bawah.
+        $hasAmount = (array_key_exists('amount', $payload) && $payload['amount'] !== null)
+            || (array_key_exists('amount_formatted', $payload) && $payload['amount_formatted'] !== null)
+            || (array_key_exists('amount_formated', $payload) && $payload['amount_formated'] !== null);
 
-        // Status paid WAJIB membawa amount valid; failed/expired boleh tanpa
-        // amount (cancel memakai fallback deposit.amount).
-        if ($action === 'success' && $expectedAmount === null) {
-            return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+        $expectedAmount = null;
+
+        if ($hasAmount) {
+            [$amountValid, $expectedAmount] = $this->callbackAmount($payload);
+
+            if (! $amountValid || $expectedAmount === null) {
+                return response()->json(['success' => false, 'message' => 'Bad payload'], 200);
+            }
         }
 
         // FlazPay hanya boleh menyentuh deposit dengan payment_gateway
@@ -597,7 +566,7 @@ class GatewayCallbackController extends Controller
     /**
      * Nominal callback: field `amount` (trim sebagai string), fallback
      * `amount_formatted`/`amount_formated` digit-saja ala helper GoPay.
-     * Wajib ada, numerik, dan > 0.
+     * Bila dipanggil (amount dikirim), wajib numerik dan > 0.
      *
      * @param  array<string, mixed>  $payload
      * @return array{0: bool, 1: ?float, 2: string} [valid, nominal, amountRaw]
@@ -649,131 +618,6 @@ class GatewayCallbackController extends Controller
         }
 
         return [false, null, ''];
-    }
-
-    /**
-     * Token amount mentah dari payload FlazPay untuk binding signature:
-     * `amount` trimmed bila ada, fallback digit `amount_formatted`/
-     * `amount_formated`; '' bila tidak ada / bukan skalar.
-     *
-     * @param  array<string, mixed>  $payload
-     */
-    private function flazpayAmountToken(array $payload): string
-    {
-        $amount = $payload['amount'] ?? null;
-
-        if ($amount !== null) {
-            if (! is_scalar($amount) || is_bool($amount)) {
-                return '';
-            }
-
-            return trim((string) $amount);
-        }
-
-        $formatted = $payload['amount_formatted'] ?? ($payload['amount_formated'] ?? null);
-
-        if ($formatted !== null) {
-            if (! is_scalar($formatted) || is_bool($formatted)) {
-                return '';
-            }
-
-            $digits = preg_replace('/[^0-9]/', '', (string) $formatted);
-
-            return is_string($digits) ? $digits : '';
-        }
-
-        return '';
-    }
-
-    /**
-     * Apakah payload membawa field `signature` yang non-kosong (bukan dari
-     * header). Dipakai untuk membatasi penerimaan HMAC raw-body ke signature
-     * yang dikirim lewat header.
-     *
-     * @param  array<string, mixed>  $payload
-     */
-    private function flazpayPayloadHasSignature(array $payload): bool
-    {
-        $signature = $payload['signature'] ?? null;
-
-        return is_scalar($signature)
-            && ! is_bool($signature)
-            && trim((string) $signature) !== '';
-    }
-
-    /**
-     * Verifikasi signature callback FlazPay yang mengikat status + amount.
-     * Semua kandidat dibandingkan constant-time:
-     *  - MD5: md5(merchant_id . client_id . client_secret . unique_code .
-     *    statusToken . amountToken . 'CallbackStatus');
-     *  - HMAC-SHA256 terstruktur: hash_hmac('sha256',
-     *    'merchant_id|client_id|unique_code|statusToken|amountToken|CallbackStatus',
-     *    client_secret);
-     *  - HMAC-SHA256 atas raw body via header (payload tanpa field
-     *    signature): hash_hmac('sha256', rawBody, client_secret), prefix
-     *    'sha256=' boleh.
-     *
-     * @param  array<int, string>  $statusTokens
-     * @param  array<int, string>  $amountTokens
-     */
-    private function flazpaySignatureIsValid(
-        string $providedSignature,
-        array $statusTokens,
-        array $amountTokens,
-        string $rawBody,
-        string $merchantId,
-        string $clientId,
-        string $clientSecret,
-        string $uniqueCode,
-        bool $signatureFromHeader
-    ): bool {
-        $providedLower = strtolower(trim($providedSignature));
-
-        if ($providedLower === '') {
-            return false;
-        }
-
-        foreach ($statusTokens as $statusToken) {
-            foreach ($amountTokens as $amountToken) {
-                $md5Candidate = md5(
-                    $merchantId.$clientId.$clientSecret.$uniqueCode
-                    .$statusToken.$amountToken.'CallbackStatus'
-                );
-
-                if (hash_equals($md5Candidate, $providedLower)) {
-                    return true;
-                }
-
-                $hmacCandidate = hash_hmac(
-                    'sha256',
-                    $merchantId.'|'.$clientId.'|'.$uniqueCode.'|'
-                    .$statusToken.'|'.$amountToken.'|CallbackStatus',
-                    $clientSecret
-                );
-
-                if (hash_equals($hmacCandidate, $providedLower)) {
-                    return true;
-                }
-            }
-        }
-
-        if ($signatureFromHeader) {
-            $headerCandidate = trim($providedSignature);
-
-            if (stripos($headerCandidate, 'sha256=') === 0) {
-                $headerCandidate = trim(substr($headerCandidate, 7));
-            }
-
-            if ($headerCandidate !== ''
-                && hash_equals(
-                    hash_hmac('sha256', $rawBody, $clientSecret),
-                    strtolower($headerCandidate)
-                )) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
