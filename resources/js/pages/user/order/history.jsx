@@ -98,12 +98,13 @@ function resolveStatusKey(status) {
     return normalized;
 }
 
-// Aturan visibilitas tombol aksi diselaraskan dengan
-// OrderActionService::actionAllowed (backend tetap jadi penentu akhir):
+// Aturan visibilitas tombol aksi:
 // - Order yang sudah direfund (is_refund != 0) tidak boleh aksi apa pun.
-// - Refill hanya untuk status Success/Completed.
-// - Cancel tidak untuk status final/terminal.
-const REFILL_ALLOWED_STATUSES = ['success', 'completed'];
+// - Refill mengikuti perilaku legacy: tampil selama layanan mendukung refill
+//   (is_refill), tanpa syarat status. Kelayakan cooldown ditentukan backend
+//   lewat refill_available/next_refill (tombol disabled + popover countdown).
+// - Cancel tidak untuk status final/terminal (selaras dengan
+//   OrderActionService::actionAllowed).
 const CANCEL_BLOCKED_STATUSES = ['success', 'completed', 'error', 'partial', 'canceled', 'cancelled'];
 
 function resolveActionVisibility(order) {
@@ -113,7 +114,7 @@ function resolveActionVisibility(order) {
     const isRefunded = Number(order?.is_refund ?? 0) !== 0;
 
     return {
-        showRefill: !isRefunded && Boolean(order?.is_refill) && REFILL_ALLOWED_STATUSES.includes(status),
+        showRefill: !isRefunded && Boolean(order?.is_refill),
         showCancel: !isRefunded && Boolean(order?.is_cancel) && !CANCEL_BLOCKED_STATUSES.includes(status),
     };
 }
