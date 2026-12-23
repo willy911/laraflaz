@@ -174,17 +174,19 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
                 </CardContent>
             </Card>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Aksi Admin</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <Button type="button" variant="destructive" onClick={handleDelete}>
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        Hapus Refill
-                    </Button>
-                </CardContent>
-            </Card>
+            {!inDialog && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Aksi Admin</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <Button type="button" variant="destructive" onClick={handleDelete}>
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Hapus Refill
+                        </Button>
+                    </CardContent>
+                </Card>
+            )}
         </div>
     );
 }

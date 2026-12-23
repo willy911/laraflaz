@@ -255,17 +255,19 @@ export function TicketDetailContent({ ticket, replies = [], statuses = [], inDia
                 </CardContent>
             </Card>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Aksi Admin</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <Button type="button" variant="destructive" onClick={handleDelete}>
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        Hapus Tiket
-                    </Button>
-                </CardContent>
-            </Card>
+            {!inDialog && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Aksi Admin</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <Button type="button" variant="destructive" onClick={handleDelete}>
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Hapus Tiket
+                        </Button>
+                    </CardContent>
+                </Card>
+            )}
         </div>
     );
 }
