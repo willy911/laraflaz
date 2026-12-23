@@ -1,10 +1,9 @@
 import { Head, router } from '@inertiajs/react';
 import {
     CheckCircle2,
-    ChevronDown,
-    ChevronRight,
     Clock,
     Copy,
+    Eye,
     History,
     Info,
     Loader2,
@@ -56,9 +55,11 @@ import { OrderDetailContent } from './detail.jsx';
  *   kedua filter lalu submitNow.
  * - Copy ID per baris, copy ID terpilih, dan tombol copy target eksplisit
  *   (clipboard API + fallback textarea).
- * - Tombol Detail di kolom DETAIL meng-expand baris inline di dalam tabel
- *   (pola wuzzuser): detail dimuat dari /order/history/{id} lalu ditampilkan
- *   bersama section Aksi Pesanan (Refill/Cancel) di baris expanded tersebut.
+ * - Kolom aksi baris berisi ikon (pola wuzzuser): ikon mata biru untuk
+ *   membuka modal detail (detail dimuat dari /order/history/{id}), ikon
+ *   refill hijau (atau hijau pucat + popover countdown saat cooldown),
+ *   dan ikon cancel merah bila status/flag mengizinkan. Detail tetap
+ *   ditampilkan dalam Dialog modal tanpa tombol aksi di dalamnya.
  * - Status: processing/in_progress tampil sebagai progress bar (pola
  *   wuzzuser) dengan tooltip sisa/jumlah/persen; status lain tampil sebagai
  *   Badge berikon dengan label status.
@@ -172,25 +173,34 @@ function parseDateTime(value) {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function formatCountdownText(label, nextValue) {
+function formatCountdownText(label, nextValue, fallbackMessage = null) {
     const target = parseDateTime(nextValue);
+    const unavailableMessage = fallbackMessage ?? `${label} belum tersedia.`;
 
     if (!target) {
-        return `${label} belum tersedia.`;
+        return unavailableMessage;
     }
 
     const diff = target.getTime() - Date.now();
 
     if (diff <= 0) {
-        return `${label} belum tersedia.`;
+        return unavailableMessage;
     }
 
-    const totalMinutes = Math.ceil(diff / 60000);
-    const days = Math.floor(totalMinutes / 1440);
-    const hours = Math.floor((totalMinutes % 1440) / 60);
-    const minutes = totalMinutes % 60;
+    const totalSeconds = Math.max(1, Math.ceil(diff / 1000));
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const parts = [];
 
-    return `${label} akan tersedia dalam ${days} Hari, ${hours} Jam, ${minutes} Menit.`;
+    if (days > 0) {
+        parts.push(`${days} hari`);
+    }
+
+    parts.push(`${hours} jam`, `${minutes} menit`, `${seconds} detik`);
+
+    return `${label} tersedia dalam ${parts.join(' ')}`;
 }
 
 function StatusBadge({ status, quantity, remains }) {
@@ -255,14 +265,17 @@ function CountdownPopoverBody({ label, nextValue, fallbackMessage }) {
         return () => window.clearInterval(timer);
     }, []);
 
-    const target = parseDateTime(nextValue);
-    const hasCountdown = target !== null && target.getTime() > Date.now();
-    const message = hasCountdown || !fallbackMessage ? formatCountdownText(label, nextValue) : fallbackMessage;
-
-    return <p>{message}</p>;
+    return <p>{formatCountdownText(label, nextValue, fallbackMessage)}</p>;
 }
 
-function OrderActions({ order, actionLoading, onRefill, onCancel }) {
+const GREEN_TOOLTIP_CLASS = 'bg-green-500 text-white hover:bg-green-500/90';
+const GREEN_ARROW_CLASS =
+    'bg-green-500 fill-green-500 z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]';
+const RED_TOOLTIP_CLASS = 'bg-red-500 text-white hover:bg-red-500/90';
+const RED_ARROW_CLASS =
+    'bg-red-500 fill-red-500 z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]';
+
+function RowActions({ order, actionLoading, onRefill, onCancel, onDetail }) {
     const [openPopover, setOpenPopover] = useState(null);
     const { showRefill, showCancel } = resolveActionVisibility(order);
     const refillAvailable = order.refill_available === true;
@@ -270,30 +283,50 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
     const refillLoading = actionLoading === `refill-${order.id}`;
     const cancelLoading = actionLoading === `cancel-${order.id}`;
     const rowBusy = refillLoading || cancelLoading;
-    const refillFallbackMessage = 'Refill belum tersedia.';
-
-    if (!showRefill && !showCancel) {
-        return null;
-    }
 
     return (
-        <div className="flex flex-wrap items-center gap-1.5">
-            {showRefill &&
-                (refillAvailable ? (
+        <div className="flex items-center justify-center gap-1.5">
+            <Tooltip>
+                <TooltipTrigger asChild>
                     <Button
                         type="button"
-                        size="sm"
-                        className="bg-sky-600 text-white hover:bg-sky-700"
-                        disabled={rowBusy}
-                        onClick={() => onRefill(order)}
+                        size="icon"
+                        className="size-7 bg-sky-600 text-white hover:bg-sky-700"
+                        aria-label={`Lihat detail pesanan ${order.id}`}
+                        onClick={() => onDetail(order)}
                     >
-                        {refillLoading ? (
-                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                            <RotateCcw className="size-4" aria-hidden="true" />
-                        )}
-                        Refill
+                        <Eye className="size-4" aria-hidden="true" />
                     </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                    <p>Lihat Detail</p>
+                </TooltipContent>
+            </Tooltip>
+
+            {showRefill &&
+                (refillAvailable ? (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                type="button"
+                                variant="success"
+                                size="icon"
+                                className="size-7"
+                                disabled={rowBusy}
+                                aria-label={`Refill pesanan ${order.id}`}
+                                onClick={() => onRefill(order)}
+                            >
+                                {refillLoading ? (
+                                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <RotateCcw className="size-4" aria-hidden="true" />
+                                )}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent className={GREEN_TOOLTIP_CLASS} arrowClassName={GREEN_ARROW_CLASS}>
+                            <p>Isi ulang</p>
+                        </TooltipContent>
+                    </Tooltip>
                 ) : (
                     <Popover
                         open={openPopover === 'refill'}
@@ -303,21 +336,24 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
                             <span className="inline-flex cursor-not-allowed">
                                 <Button
                                     type="button"
-                                    variant="secondary"
-                                    size="sm"
+                                    variant="success"
+                                    size="icon"
                                     disabled
-                                    className="pointer-events-none"
+                                    className="pointer-events-none size-7"
+                                    aria-label={`Refill pesanan ${order.id} belum tersedia`}
                                 >
                                     <RotateCcw className="size-4" aria-hidden="true" />
-                                    Refill
                                 </Button>
                             </span>
                         </PopoverTrigger>
-                        <PopoverContent align="start" className="w-64 p-3 text-xs">
+                        <PopoverContent
+                            align="center"
+                            className="w-auto max-w-xs border-green-500 bg-green-500 p-2 text-xs text-white"
+                        >
                             <CountdownPopoverBody
-                                label="Refill"
+                                label="Isi ulang"
                                 nextValue={order.next_refill}
-                                fallbackMessage={refillFallbackMessage}
+                                fallbackMessage="Refill belum tersedia."
                             />
                         </PopoverContent>
                     </Popover>
@@ -325,20 +361,28 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
 
             {showCancel &&
                 (cancelAvailable ? (
-                    <Button
-                        type="button"
-                        size="sm"
-                        className="bg-sky-600 text-white hover:bg-sky-700"
-                        disabled={rowBusy}
-                        onClick={() => onCancel(order)}
-                    >
-                        {cancelLoading ? (
-                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                            <XCircle className="size-4" aria-hidden="true" />
-                        )}
-                        Cancel
-                    </Button>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="icon"
+                                className="size-7"
+                                disabled={rowBusy}
+                                aria-label={`Cancel pesanan ${order.id}`}
+                                onClick={() => onCancel(order)}
+                            >
+                                {cancelLoading ? (
+                                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <XCircle className="size-4" aria-hidden="true" />
+                                )}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent className={RED_TOOLTIP_CLASS} arrowClassName={RED_ARROW_CLASS}>
+                            <p>Cancel</p>
+                        </TooltipContent>
+                    </Tooltip>
                 ) : (
                     <Popover
                         open={openPopover === 'cancel'}
@@ -348,115 +392,28 @@ function OrderActions({ order, actionLoading, onRefill, onCancel }) {
                             <span className="inline-flex cursor-not-allowed">
                                 <Button
                                     type="button"
-                                    variant="secondary"
-                                    size="sm"
+                                    variant="destructive"
+                                    size="icon"
                                     disabled
-                                    className="pointer-events-none"
+                                    className="pointer-events-none size-7"
+                                    aria-label={`Cancel pesanan ${order.id} belum tersedia`}
                                 >
                                     <XCircle className="size-4" aria-hidden="true" />
-                                    Cancel
                                 </Button>
                             </span>
                         </PopoverTrigger>
-                        <PopoverContent align="start" className="w-64 p-3 text-xs">
-                            <CountdownPopoverBody label="Cancel" nextValue={order.next_cancel} />
+                        <PopoverContent
+                            align="center"
+                            className="w-auto max-w-xs border-red-500 bg-red-500 p-2 text-xs text-white"
+                        >
+                            <CountdownPopoverBody
+                                label="Cancel"
+                                nextValue={order.next_cancel}
+                                fallbackMessage="Cancel belum tersedia."
+                            />
                         </PopoverContent>
                     </Popover>
                 ))}
-        </div>
-    );
-}
-
-function ExpandedOrderDetail({ order, actionLoading, onRefill, onCancel }) {
-    const [detail, setDetail] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        const controller = new AbortController();
-
-        const loadDetail = async () => {
-            setLoading(true);
-            setError(null);
-
-            try {
-                const response = await fetch(`/order/history/${order.id}`, {
-                    headers: {
-                        Accept: 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                    credentials: 'same-origin',
-                    signal: controller.signal,
-                });
-
-                if (!response.ok) {
-                    throw new Error('Gagal memuat detail.');
-                }
-
-                const payload = await response.json();
-
-                if (!cancelled) {
-                    setDetail(payload);
-                }
-            } catch (err) {
-                if (!cancelled && err?.name !== 'AbortError') {
-                    setError('Gagal memuat detail.');
-                }
-            } finally {
-                if (!cancelled) {
-                    setLoading(false);
-                }
-            }
-        };
-
-        loadDetail();
-
-        return () => {
-            cancelled = true;
-            controller.abort();
-        };
-    }, [order.id]);
-
-    if (loading) {
-        return <p className="text-sm text-muted-foreground">Memuat detail...</p>;
-    }
-
-    if (error) {
-        return (
-            <Alert variant="destructive">
-                <AlertTitle>Gagal</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-            </Alert>
-        );
-    }
-
-    if (!detail?.order) {
-        return null;
-    }
-
-    // Detail endpoint tidak mengirim flag aksi (is_refill/is_cancel/next_*/
-    // *_available); flag itu ada di row tabel. Gabungkan agar status/is_refund
-    // dari detail yang fresh tetap dipakai bersama flag aksi dari row.
-    const mergedOrder = { ...order, ...detail.order };
-    const actions = resolveActionVisibility(mergedOrder);
-    const hasActions = Boolean(actions.showRefill || actions.showCancel);
-
-    return (
-        <div className="space-y-4">
-            <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
-
-            {hasActions && (
-                <section aria-label="Aksi pesanan" className="space-y-2 border-t pt-4">
-                    <p className="text-xs font-medium text-muted-foreground">Aksi Pesanan</p>
-                    <OrderActions
-                        order={mergedOrder}
-                        actionLoading={actionLoading}
-                        onRefill={onRefill}
-                        onCancel={onCancel}
-                    />
-                </section>
-            )}
         </div>
     );
 }
@@ -561,6 +518,11 @@ export default function OrderHistory({ orders, filters }) {
     const [actionLoading, setActionLoading] = useState(null);
     const [showRefillInfo, setShowRefillInfo] = useState(false);
     const [selected, setSelected] = useState([]);
+    const [detailOpen, setDetailOpen] = useState(false);
+    const [detailId, setDetailId] = useState(null);
+    const [detail, setDetail] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailError, setDetailError] = useState(null);
 
     const selectedSet = useMemo(() => new Set(selected), [selected]);
     const allSelected = rows.length > 0 && rows.every((row) => selectedSet.has(row.id));
@@ -629,6 +591,46 @@ export default function OrderHistory({ orders, filters }) {
 
     const confirmCancel = (order) => {
         submitOrderAction(order, 'cancel', `/order/cancel/${order.id}`);
+    };
+
+    const openDetail = async (id) => {
+        setDetailId(id);
+        setDetail(null);
+        setDetailError(null);
+        setDetailLoading(true);
+        setDetailOpen(true);
+
+        try {
+            const response = await fetch(`/order/history/${id}`, {
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                credentials: 'same-origin',
+            });
+
+            if (!response.ok) {
+                throw new Error('Gagal memuat detail.');
+            }
+
+            const payload = await response.json();
+            setDetail(payload);
+        } catch (error) {
+            setDetailError('Gagal memuat detail.');
+        } finally {
+            setDetailLoading(false);
+        }
+    };
+
+    const handleDetailOpenChange = (open) => {
+        setDetailOpen(open);
+
+        if (!open) {
+            setDetailId(null);
+            setDetail(null);
+            setDetailError(null);
+            setDetailLoading(false);
+        }
     };
 
     const columns = [
@@ -761,29 +763,22 @@ export default function OrderHistory({ orders, filters }) {
             cell: ({ row }) => <span className="whitespace-nowrap">{displayValue(row.original.created_at)}</span>,
         },
         {
-            id: 'detail',
-            headerName: 'DETAIL',
+            id: 'actions',
+            header: () => null,
             enableSorting: false,
             enableHiding: false,
-            header: ({ column }) => <DataTableColumnHeader column={column} title="DETAIL" />,
+            width: '96px',
             cell: ({ row }) => {
-                const isExpanded = row.getIsExpanded();
+                const order = row.original;
 
                 return (
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={isExpanded}
-                        onClick={() => row.toggleExpanded()}
-                    >
-                        {isExpanded ? (
-                            <ChevronDown className="size-4" aria-hidden="true" />
-                        ) : (
-                            <ChevronRight className="size-4" aria-hidden="true" />
-                        )}
-                        Detail
-                    </Button>
+                    <RowActions
+                        order={order}
+                        actionLoading={actionLoading}
+                        onRefill={confirmRefill}
+                        onCancel={confirmCancel}
+                        onDetail={() => openDetail(order.id)}
+                    />
                 );
             },
         },
@@ -896,14 +891,6 @@ export default function OrderHistory({ orders, filters }) {
                             showRowsPerPage={false}
                             showFilterCard={false}
                             card={false}
-                            renderExpandedRow={(row) => (
-                                <ExpandedOrderDetail
-                                    order={row.original}
-                                    actionLoading={actionLoading}
-                                    onRefill={confirmRefill}
-                                    onCancel={confirmCancel}
-                                />
-                            )}
                         />
                     </CardContent>
                 </Card>
@@ -979,6 +966,27 @@ export default function OrderHistory({ orders, filters }) {
                 </DialogContent>
             </Dialog>
 
+            <Dialog open={detailOpen} onOpenChange={handleDetailOpenChange}>
+                <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Detail Pesanan #{detailId}</DialogTitle>
+                        <DialogDescription className="sr-only">
+                            Rincian data pesanan #{detailId}.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {detailLoading ? (
+                        <p className="text-sm text-muted-foreground">Memuat detail...</p>
+                    ) : detailError ? (
+                        <Alert variant="destructive">
+                            <AlertTitle>Gagal</AlertTitle>
+                            <AlertDescription>{detailError}</AlertDescription>
+                        </Alert>
+                    ) : detail?.order ? (
+                        <OrderDetailContent key={detail.order.id} order={detail.order} inDialog />
+                    ) : null}
+                </DialogContent>
+            </Dialog>
         </UserLayout>
     );
 }

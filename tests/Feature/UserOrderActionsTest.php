@@ -200,6 +200,7 @@ class UserOrderActionsTest extends TestCase
             $this->assertArrayHasKey($legacyField, $ready, "List row must keep legacy field {$legacyField}.");
         }
 
+        $this->assertFalse($ready['is_refund']);
         $this->assertTrue($ready['is_refill']);
         $this->assertTrue($ready['is_cancel']);
         $this->assertSame($past, $ready['next_refill']);
@@ -208,6 +209,7 @@ class UserOrderActionsTest extends TestCase
         $this->assertFalse($ready['cancel_available']);
 
         $fresh = $rows[$freshId];
+        $this->assertFalse($fresh['is_refund']);
         $this->assertFalse($fresh['is_refill']);
         $this->assertFalse($fresh['is_cancel']);
         $this->assertNull($fresh['next_refill']);

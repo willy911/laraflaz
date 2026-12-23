@@ -229,8 +229,8 @@ class OrderHistoryController extends Controller
      * api_log_status) dan field internal (profit, total_refund, ip_address,
      * next_refill, next_cancel) tidak pernah dikirim pada detail. Khusus list
      * riwayat (bukan detail), React menerima flag kelayakan tombol aksi:
-     * is_refill/is_cancel (bool), next_refill/next_cancel (raw DB), serta
-     * refill_available/cancel_available (bool).
+     * is_refund (bool), is_refill/is_cancel (bool), next_refill/next_cancel
+     * (raw DB), serta refill_available/cancel_available (bool).
      */
     private function safeOrder(OrderList $order, bool $detail): array
     {
@@ -253,6 +253,7 @@ class OrderHistoryController extends Controller
             $data['is_api'] = $order->is_api;
             $data['is_refund'] = $order->is_refund;
         } else {
+            $data['is_refund'] = (int) $order->is_refund === 1;
             $data['is_refill'] = (int) $order->is_refill === 1;
             $data['is_cancel'] = (int) $order->is_cancel === 1;
             $data['next_refill'] = $order->next_refill !== null ? (string) $order->next_refill : null;

@@ -3,7 +3,6 @@ import { router, usePage } from '@inertiajs/react';
 import {
     flexRender,
     getCoreRowModel,
-    getExpandedRowModel,
     getFilteredRowModel,
     getPaginationRowModel,
     getSortedRowModel,
@@ -179,7 +178,6 @@ export function DataTable({
     onRowSelectionChange,
     getRowId,
     onPageSizeChange,
-    renderExpandedRow = null,
 }) {
     const page = usePage();
     const pageUrl = page?.url ?? '';
@@ -277,8 +275,6 @@ export function DataTable({
         const value = getInitialState('rowSelection', tableState?.rowSelection ?? {});
         return value && typeof value === 'object' ? value : {};
     });
-
-    const [expanded, setExpanded] = React.useState({});
 
     const isRowSelectionControlled = controlledRowSelection !== undefined;
     const currentRowSelection = isRowSelectionControlled
@@ -509,7 +505,6 @@ export function DataTable({
             columnFilters,
             pagination: useServerPaginationState ? serverPagination : pagination,
             globalFilter,
-            expanded,
         },
         onSortingChange: handleSortingChange,
         onColumnFiltersChange: setColumnFilters,
@@ -517,9 +512,6 @@ export function DataTable({
         onColumnVisibilityChange: setColumnVisibility,
         onRowSelectionChange: handleRowSelectionChange,
         onPaginationChange: setPagination,
-        onExpandedChange: setExpanded,
-        getRowCanExpand: renderExpandedRow ? () => true : undefined,
-        getExpandedRowModel: getExpandedRowModel(),
         enableRowSelection: true,
         enableMultiRowSelection: true,
         enableGlobalFilter: true,
@@ -659,13 +651,6 @@ export function DataTable({
                                     </TableCell>
                                 ))}
                             </TableRow>
-                            {renderExpandedRow && row.getIsExpanded() && (
-                                <TableRow className="bg-muted/30 hover:bg-muted/30">
-                                    <TableCell colSpan={visibleColumnCount} className="p-0 whitespace-normal align-top">
-                                        <div className="p-4">{renderExpandedRow(row)}</div>
-                                    </TableCell>
-                                </TableRow>
-                            )}
                         </React.Fragment>
                     );
                 })
