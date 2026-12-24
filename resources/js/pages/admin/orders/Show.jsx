@@ -142,6 +142,23 @@ export function OrderDetailContent({ order, inDialog = false }) {
         { label: 'Next cancel', value: displayValue(order.next_cancel) },
     ];
 
+    const detailTable = (
+        <DataTable
+            columns={detailColumns}
+            data={rows}
+            getRowId={(row, index) => String(row.id ?? index)}
+            card={false}
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+            showPagination={false}
+            defaultPageSize={100}
+            storageKey={null}
+        />
+    );
+
     return (
         <div className="space-y-6">
             {!inDialog && (
@@ -153,26 +170,16 @@ export function OrderDetailContent({ order, inDialog = false }) {
                 </Button>
             )}
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Detail Order #{order.id}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <DataTable
-                        columns={detailColumns}
-                        data={rows}
-                        getRowId={(row, index) => String(row.id ?? index)}
-                        card={false}
-                        showSearch={false}
-                        showFilterToggle={false}
-                        showRowsPerPage={false}
-                        showColumnVisibility={false}
-                        showToolbar={false}
-                        defaultPageSize={100}
-                        storageKey={null}
-                    />
-                </CardContent>
-            </Card>
+            {inDialog ? (
+                detailTable
+            ) : (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Detail Order #{order.id}</CardTitle>
+                    </CardHeader>
+                    <CardContent>{detailTable}</CardContent>
+                </Card>
+            )}
         </div>
     );
 }

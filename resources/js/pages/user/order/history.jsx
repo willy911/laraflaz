@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import {
     CheckCircle2,
     Clock,
@@ -558,6 +558,10 @@ export default function OrderHistory({ orders, filters }) {
     const submitOrderAction = (order, action, endpoint) => {
         const loadingKey = `${action}-${order.id}`;
         const isRefill = action === 'refill';
+        const successFallback = isRefill
+            ? 'Refill berhasil diproses'
+            : 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit';
+        const errorFallback = isRefill ? 'Gagal memproses refill.' : 'Gagal memproses cancel.';
 
         confirm({
             title: isRefill ? 'Konfirmasi Refill' : 'Konfirmasi Cancel',
@@ -567,21 +571,48 @@ export default function OrderHistory({ orders, filters }) {
             confirmLabel: isRefill ? 'Refill' : 'Cancel',
             cancelLabel: isRefill ? 'Tutup' : 'Batal',
             confirmVariant: isRefill ? 'default' : 'destructive',
-            onConfirm: () =>
-                new Promise((resolve) => {
-                    setActionLoading(loadingKey);
-                    router.post(
-                        endpoint,
-                        {},
-                        {
-                            preserveScroll: true,
-                            onFinish: () => {
-                                setActionLoading((current) => (current === loadingKey ? null : current));
-                                resolve();
-                            },
+            onConfirm: async () => {
+                setActionLoading(loadingKey);
+
+                const csrfToken =
+                    document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+
+                try {
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            Accept: 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
                         },
-                    );
-                }),
+                        body: JSON.stringify({}),
+                    });
+
+                    let payload = {};
+
+                    try {
+                        payload = await response.json();
+                    } catch {
+                        payload = {};
+                    }
+
+                    if (response.ok && payload?.status !== false) {
+                        toast.success('Berhasil!', {
+                            description: payload?.message || successFallback,
+                        });
+                    } else {
+                        toast.error('Gagal!', {
+                            description: payload?.message || errorFallback,
+                        });
+                    }
+                } catch {
+                    toast.error('Gagal!', { description: errorFallback });
+                } finally {
+                    setActionLoading((current) => (current === loadingKey ? null : current));
+                }
+            },
         });
     };
 

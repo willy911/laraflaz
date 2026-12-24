@@ -167,6 +167,7 @@ export function DataTable({
     showColumnVisibility = true,
     showToolbar = true,
     showFilterCard = true,
+    showPagination = true,
     card = true,
     className,
     cardClassName,
@@ -178,6 +179,7 @@ export function DataTable({
     onRowSelectionChange,
     getRowId,
     onPageSizeChange,
+    onServerQueryChange,
 }) {
     const page = usePage();
     const pageUrl = page?.url ?? '';
@@ -233,6 +235,7 @@ export function DataTable({
     );
 
     const [isFilterCardOpen, setIsFilterCardOpen] = React.useState(false);
+    const [serverPageLoading, setServerPageLoading] = React.useState(false);
 
     const [sorting, setSorting] = React.useState(() => {
         const value = getInitialState('sorting', tableState?.sorting ?? []);
@@ -374,9 +377,15 @@ export function DataTable({
 
     const isServerSortable = isServerPaginated && !manual && !draggableRows;
 
+    const onServerQueryChangeRef = React.useRef(onServerQueryChange);
+
+    React.useEffect(() => {
+        onServerQueryChangeRef.current = onServerQueryChange;
+    }, [onServerQueryChange]);
+
     const submitServerSort = React.useCallback(
         (nextSorting) => {
-            if (manual) {
+            if (manual || draggableRows) {
                 return;
             }
 
@@ -384,6 +393,11 @@ export function DataTable({
             const firstSorter = sorters[0];
             const columnId = firstSorter?.id ? String(firstSorter.id) : '';
             const direction = columnId === '' ? '' : firstSorter?.desc ? 'desc' : 'asc';
+
+            if (typeof onServerQueryChangeRef.current === 'function') {
+                onServerQueryChangeRef.current({ sort: columnId, direction, page: '' });
+                return;
+            }
 
             if (typeof document !== 'undefined') {
                 const form = document.querySelector('form[data-live-filter-form]');
@@ -435,8 +449,16 @@ export function DataTable({
                 },
             );
         },
-        [manual, tableData],
+        [manual, draggableRows, tableData],
     );
+
+    const handleServerPageChange = React.useCallback((pageNumber) => {
+        if (typeof onServerQueryChangeRef.current !== 'function') {
+            return;
+        }
+
+        onServerQueryChangeRef.current({ page: pageNumber });
+    }, []);
 
     const serverSortRestoredRef = React.useRef(false);
 
@@ -616,9 +638,11 @@ export function DataTable({
 
     const visibleColumnCount = table.getVisibleLeafColumns().length || columns.length || 1;
 
+    const showLoading = isLoading || serverPageLoading;
+
     const bodyRows = (
         <>
-            {isLoading ? (
+            {showLoading ? (
                 <TableRow>
                     <TableCell colSpan={visibleColumnCount} className="h-[4rem] text-center">
                         <div className="flex items-center justify-center">
@@ -712,7 +736,15 @@ export function DataTable({
                 </Table>
             </div>
 
-            <DataTablePagination table={table} tableData={tableData} serverPaginated={isServerPaginated} />
+            {showPagination && (
+                <DataTablePagination
+                    table={table}
+                    tableData={tableData}
+                    serverPaginated={isServerPaginated}
+                    onPageChange={typeof onServerQueryChange === 'function' ? handleServerPageChange : undefined}
+                    onLoadingChange={setServerPageLoading}
+                />
+            )}
         </div>
     );
 

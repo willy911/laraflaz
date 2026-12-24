@@ -7,6 +7,7 @@ import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { Separator } from '../../../components/ui/separator.jsx';
 import { formatDateTime } from '../../../lib/utils.js';
 
 function displayValue(value) {
@@ -113,6 +114,47 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
         { label: 'Pembaruan Terbaru', value: formatDateTime(refill.updated_at) },
     ];
 
+    const detailTable = (
+        <DataTable
+            columns={detailColumns}
+            data={rows}
+            getRowId={(row, index) => String(row.id ?? index)}
+            card={false}
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+            showPagination={false}
+            defaultPageSize={100}
+            storageKey={null}
+        />
+    );
+
+    const statusForm = (
+        <form onSubmit={submitStatus} className="flex flex-wrap items-end gap-3">
+            <div className="grid w-52 gap-2">
+                <Label htmlFor={inDialog ? 'refill-status-dialog' : 'refill-status'}>Status</Label>
+                <select
+                    id={inDialog ? 'refill-status-dialog' : 'refill-status'}
+                    value={data.status}
+                    onChange={(event) => setData('status', event.target.value)}
+                    className={SELECT_CLASS}
+                >
+                    {statuses.map((status) => (
+                        <option key={status} value={status}>
+                            {status}
+                        </option>
+                    ))}
+                </select>
+                {errors.status && <p className="text-sm text-destructive">{errors.status}</p>}
+            </div>
+            <Button type="submit" disabled={processing}>
+                {processing ? 'Menyimpan...' : 'Simpan Status'}
+            </Button>
+        </form>
+    );
+
     return (
         <div className="space-y-6">
             {!inDialog && (
@@ -124,55 +166,32 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
                 </Button>
             )}
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Detail Refill #{refill.id}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <DataTable
-                        columns={detailColumns}
-                        data={rows}
-                        getRowId={(row, index) => String(row.id ?? index)}
-                        card={false}
-                        showSearch={false}
-                        showFilterToggle={false}
-                        showRowsPerPage={false}
-                        showColumnVisibility={false}
-                        showToolbar={false}
-                        defaultPageSize={100}
-                        storageKey={null}
-                    />
-                </CardContent>
-            </Card>
+            {inDialog ? (
+                <>
+                    {detailTable}
+                    <Separator />
+                    <div className="space-y-3">
+                        <h3 className="text-base font-semibold">Ubah Status</h3>
+                        {statusForm}
+                    </div>
+                </>
+            ) : (
+                <>
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Detail Refill #{refill.id}</CardTitle>
+                        </CardHeader>
+                        <CardContent>{detailTable}</CardContent>
+                    </Card>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Ubah Status</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={submitStatus} className="flex flex-wrap items-end gap-3">
-                        <div className="grid w-52 gap-2">
-                            <Label htmlFor={inDialog ? 'refill-status-dialog' : 'refill-status'}>Status</Label>
-                            <select
-                                id={inDialog ? 'refill-status-dialog' : 'refill-status'}
-                                value={data.status}
-                                onChange={(event) => setData('status', event.target.value)}
-                                className={SELECT_CLASS}
-                            >
-                                {statuses.map((status) => (
-                                    <option key={status} value={status}>
-                                        {status}
-                                    </option>
-                                ))}
-                            </select>
-                            {errors.status && <p className="text-sm text-destructive">{errors.status}</p>}
-                        </div>
-                        <Button type="submit" disabled={processing}>
-                            {processing ? 'Menyimpan...' : 'Simpan Status'}
-                        </Button>
-                    </form>
-                </CardContent>
-            </Card>
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Ubah Status</CardTitle>
+                        </CardHeader>
+                        <CardContent>{statusForm}</CardContent>
+                    </Card>
+                </>
+            )}
 
             {!inDialog && (
                 <Card>

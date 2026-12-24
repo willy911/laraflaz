@@ -505,25 +505,33 @@ export default function UserDashboard({
 
                         {showLastOrders && lastOrders.length > 0 && (
                             <div className="relative overflow-hidden">
-                                <div className="animate-marquee flex gap-4 whitespace-nowrap">
-                                    {[...lastOrders, ...lastOrders].map((order, index) => (
-                                        <Alert
-                                            key={`${order?.user ?? 'User'}-${order?.service ?? ''}-${index}`}
-                                            className="border-primary/20 bg-primary/5 min-w-fit shrink-0 shadow-sm"
+                                <div className="animate-marquee flex w-max">
+                                    {[0, 1].map((copyIndex) => (
+                                        <div
+                                            key={copyIndex}
+                                            className="flex shrink-0 gap-1.5 pr-1.5"
+                                            aria-hidden={copyIndex === 1 ? true : undefined}
                                         >
-                                            <AlertDescription className="flex items-center gap-2">
-                                                <span className="bg-primary size-2 animate-pulse rounded-full" />
-                                                <span>
-                                                    <span className="text-primary font-semibold">
-                                                        {order?.user ?? 'User'}
-                                                    </span>{' '}
-                                                    baru saja memesan{' '}
-                                                    <span className="text-primary font-semibold">
-                                                        {order?.service ?? ''}
-                                                    </span>
-                                                </span>
-                                            </AlertDescription>
-                                        </Alert>
+                                            {lastOrders.map((order, index) => (
+                                                <Alert
+                                                    key={`${copyIndex}-${order?.user ?? 'User'}-${order?.service ?? ''}-${index}`}
+                                                    className="border-primary/20 bg-primary/5 w-max min-w-fit shrink-0 whitespace-nowrap shadow-sm"
+                                                >
+                                                    <AlertDescription className="flex items-center gap-2 whitespace-nowrap">
+                                                        <span className="bg-primary size-2 animate-pulse rounded-full" />
+                                                        <span>
+                                                            <span className="text-primary font-semibold">
+                                                                {order?.user ?? 'User'}
+                                                            </span>{' '}
+                                                            baru saja memesan{' '}
+                                                            <span className="text-primary font-semibold">
+                                                                {order?.service ?? ''}
+                                                            </span>
+                                                        </span>
+                                                    </AlertDescription>
+                                                </Alert>
+                                            ))}
+                                        </div>
                                     ))}
                                 </div>
                             </div>

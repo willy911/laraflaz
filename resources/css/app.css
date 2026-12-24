@@ -264,7 +264,9 @@ button {
 }
 
 .animate-marquee {
-    animation: marquee 10s linear infinite;
+    width: max-content;
+    will-change: transform;
+    animation: marquee 25s linear infinite;
 }
 
 .animate-marquee:hover {

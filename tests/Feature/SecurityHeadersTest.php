@@ -36,6 +36,34 @@ class SecurityHeadersTest extends TestCase
         $this->assertSame('SAMEORIGIN', $response->headers->get('X-Frame-Options'));
     }
 
+    public function test_csp_allows_jsdelivr_for_tinymce_scripts_and_styles(): void
+    {
+        $directives = $this->parseCsp(SecurityHeaders::CSP);
+
+        $this->assertArrayHasKey('script-src', $directives);
+        $this->assertArrayHasKey('style-src', $directives);
+        $this->assertContains('https://cdn.jsdelivr.net', $directives['script-src']);
+        $this->assertContains('https://cdn.jsdelivr.net', $directives['style-src']);
+
+        // Origin lama tetap diizinkan.
+        $this->assertContains("'self'", $directives['script-src']);
+        $this->assertContains("'unsafe-inline'", $directives['script-src']);
+        $this->assertContains("'self'", $directives['style-src']);
+        $this->assertContains("'unsafe-inline'", $directives['style-src']);
+        $this->assertContains('https://fonts.bunny.net', $directives['style-src']);
+    }
+
+    public function test_csp_keeps_other_security_directives_locked_down(): void
+    {
+        $directives = $this->parseCsp(SecurityHeaders::CSP);
+
+        $this->assertSame(["'none'"], $directives['object-src'] ?? null);
+        $this->assertSame(["'self'"], $directives['base-uri'] ?? null);
+        $this->assertSame(["'self'"], $directives['form-action'] ?? null);
+        $this->assertSame(["'self'"], $directives['frame-ancestors'] ?? null);
+        $this->assertSame(["'self'"], $directives['default-src'] ?? null);
+    }
+
     public function test_sets_hsts_for_secure_requests(): void
     {
         $middleware = new SecurityHeaders();
@@ -97,5 +125,29 @@ class SecurityHeadersTest extends TestCase
         $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
         $this->assertSame('DENY', $response->headers->get('X-Frame-Options'));
         $this->assertSame($existingHsts, $response->headers->get('Strict-Transport-Security'));
+    }
+
+    /**
+     * Pecah string CSP menjadi map directive => daftar source.
+     *
+     * @return array<string, list<string>>
+     */
+    private function parseCsp(string $csp): array
+    {
+        $directives = [];
+
+        foreach (explode(';', $csp) as $part) {
+            $part = trim($part);
+
+            if ($part === '') {
+                continue;
+            }
+
+            $tokens = preg_split('/\s+/', $part) ?: [];
+            $name = array_shift($tokens);
+            $directives[$name] = array_values($tokens);
+        }
+
+        return $directives;
     }
 }

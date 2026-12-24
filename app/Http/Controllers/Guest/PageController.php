@@ -346,13 +346,15 @@ class PageController extends Controller
      * Monitoring pesanan sukses terakhir (CI `Page::monitoring`).
      *
      * CI mensyaratkan login dan `website_config('monitoring_show') === 'on'`;
-     * selain itu 404.
+     * selain itu 404. Admin tetap boleh membuka route admin `/admin/monitoring`
+     * meski fitur publik off (`enabled=false` memicu banner info di halaman).
      */
     public function monitoring(): Response
     {
         $enabled = $this->websiteConfigValue('monitoring_show') === 'on';
+        $isAdminMonitoring = request()->is('admin/monitoring') && auth('admin')->check();
 
-        if (! $enabled) {
+        if (! $enabled && ! $isAdminMonitoring) {
             abort(404);
         }
 

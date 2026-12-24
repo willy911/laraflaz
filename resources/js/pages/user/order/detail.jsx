@@ -68,6 +68,54 @@ function Field({ label, children }) {
 export function OrderDetailContent({ order, inDialog = false }) {
     const statusColor = STATUS_COLORS[order?.status] ?? 'secondary';
 
+    const fields = (
+        <dl className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+            <Field label="ID Order">{displayValue(order?.id)}</Field>
+            <Field label="Pesanan via API">{yesNo(order?.is_api)}</Field>
+
+            <Field label="Layanan">
+                {order?.service_id
+                    ? `${order.service_id} - ${displayValue(order.service)}`
+                    : displayValue(order?.service)}
+            </Field>
+            <Field label="Pengembalian Dana">{yesNo(order?.is_refund)}</Field>
+
+            <Field label="Target">{displayValue(order?.target)}</Field>
+            <Field label="Jumlah Awal">{formatNumber(order?.start_count)}</Field>
+
+            <Field label="Jumlah">{formatNumber(order?.quantity)}</Field>
+            <Field label="Jumlah Kurang">{formatNumber(order?.remains)}</Field>
+
+            <Field label="Harga">{formatRupiah(order?.price)}</Field>
+            <Field label="Tgl. Dibuat">{displayValue(order?.created_at)}</Field>
+
+            <Field label="Status">
+                <Badge variant={statusColor}>
+                    {String(displayValue(order?.status)).toUpperCase()}
+                </Badge>
+            </Field>
+            <Field label="Tgl. Pembaruan">{displayValue(order?.updated_at)}</Field>
+        </dl>
+    );
+
+    const otherData = (
+        <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Data Lain</p>
+            <div className="max-h-[100px] overflow-auto rounded-md border bg-muted/30 p-3 text-sm break-words whitespace-pre-line">
+                {order?.custom_comments ? order.custom_comments : '-'}
+            </div>
+        </div>
+    );
+
+    if (inDialog) {
+        return (
+            <div className="space-y-6">
+                {fields}
+                {otherData}
+            </div>
+        );
+    }
+
     return (
         <Card>
             <CardHeader>
@@ -76,50 +124,15 @@ export function OrderDetailContent({ order, inDialog = false }) {
                 </CardTitle>
             </CardHeader>
             <CardContent className="space-y-6">
-                <dl className="grid gap-x-6 gap-y-4 md:grid-cols-2">
-                    <Field label="ID Order">{displayValue(order?.id)}</Field>
-                    <Field label="Pesanan via API">{yesNo(order?.is_api)}</Field>
-
-                    <Field label="Layanan">
-                        {order?.service_id
-                            ? `${order.service_id} - ${displayValue(order.service)}`
-                            : displayValue(order?.service)}
-                    </Field>
-                    <Field label="Pengembalian Dana">{yesNo(order?.is_refund)}</Field>
-
-                    <Field label="Target">{displayValue(order?.target)}</Field>
-                    <Field label="Jumlah Awal">{formatNumber(order?.start_count)}</Field>
-
-                    <Field label="Jumlah">{formatNumber(order?.quantity)}</Field>
-                    <Field label="Jumlah Kurang">{formatNumber(order?.remains)}</Field>
-
-                    <Field label="Harga">{formatRupiah(order?.price)}</Field>
-                    <Field label="Tgl. Dibuat">{displayValue(order?.created_at)}</Field>
-
-                    <Field label="Status">
-                        <Badge variant={statusColor}>
-                            {String(displayValue(order?.status)).toUpperCase()}
-                        </Badge>
-                    </Field>
-                    <Field label="Tgl. Pembaruan">{displayValue(order?.updated_at)}</Field>
-                </dl>
-
-                <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">Data Lain</p>
-                    <div className="max-h-[100px] overflow-auto rounded-md border bg-muted/30 p-3 text-sm break-words whitespace-pre-line">
-                        {order?.custom_comments ? order.custom_comments : '-'}
-                    </div>
+                {fields}
+                {otherData}
+                <div className="flex justify-end border-t pt-4">
+                    <Button asChild variant="outline">
+                        <Link href="/order/history">
+                            <ArrowLeft /> Kembali
+                        </Link>
+                    </Button>
                 </div>
-
-                {!inDialog && (
-                    <div className="flex justify-end border-t pt-4">
-                        <Button asChild variant="outline">
-                            <Link href="/order/history">
-                                <ArrowLeft /> Kembali
-                            </Link>
-                        </Button>
-                    </div>
-                )}
             </CardContent>
         </Card>
     );

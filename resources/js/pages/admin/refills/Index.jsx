@@ -298,41 +298,6 @@ export default function RefillIndex({
                                     ))}
                                 </select>
                             </div>
-                            <div className="grid w-40 gap-2">
-                                <Label htmlFor="refill-user-id">ID User</Label>
-                                <Input
-                                    id="refill-user-id"
-                                    name="user_id"
-                                    type="text"
-                                    inputMode="numeric"
-                                    defaultValue={filterValue(filters.user_id)}
-                                    placeholder="Contoh: 12"
-                                    autoComplete="off"
-                                />
-                            </div>
-                            <div className="grid w-40 gap-2">
-                                <Label htmlFor="refill-api-id">ID API</Label>
-                                <Input
-                                    id="refill-api-id"
-                                    name="api_id"
-                                    type="text"
-                                    inputMode="numeric"
-                                    defaultValue={filterValue(filters.api_id)}
-                                    placeholder="Contoh: 3"
-                                    autoComplete="off"
-                                />
-                            </div>
-                            <div className="grid w-52 gap-2">
-                                <Label htmlFor="refill-service">Layanan</Label>
-                                <Input
-                                    id="refill-service"
-                                    name="service"
-                                    type="text"
-                                    defaultValue={filterValue(filters.service)}
-                                    placeholder="Nama layanan"
-                                    autoComplete="off"
-                                />
-                            </div>
                             <div className="grid w-44 gap-2">
                                 <Label htmlFor="refill-date-from">Dari tanggal</Label>
                                 <Input

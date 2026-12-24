@@ -342,10 +342,12 @@ class OrderController extends Controller
         return Inertia::render('admin/orders/Show', $data);
     }
 
-    public function updateStatus(Request $request, $id): RedirectResponse
+    public function updateStatus(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $order = OrderList::query()->findOrFail($id);
@@ -360,8 +362,7 @@ class OrderController extends Controller
         // Error/Partial memicu refund otomatis cron; hanya boleh lewat aksi
         // Refund eksplisit (refund()) yang mencatat aktor admin.
         if (in_array($validated['status'], ['Error', 'Partial'], true)) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Status Error/Partial hanya dapat diubah melalui aksi Refund eksplisit.');
+            return $this->actionError($request, 'Status Error/Partial hanya dapat diubah melalui aksi Refund eksplisit.');
         }
 
         // CI Order::status(): hanya kolom status (+ updated_at) yang diubah.
@@ -370,8 +371,7 @@ class OrderController extends Controller
             'updated_at' => now()->toDateTimeString(),
         ])->save();
 
-        return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Data #'.$order->id.' berhasil diubah.');
+        return $this->actionSuccess($request, 'Data #'.$order->id.' berhasil diubah.');
     }
 
     /**
@@ -382,27 +382,26 @@ class OrderController extends Controller
      * dikredit lewat OrderRefundService. is_refund dikunci 1 sehingga cron
      * tidak memproses ulang; log saldo mencatat ID admin pelaku.
      */
-    public function refund(Request $request, $id): RedirectResponse
+    public function refund(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $order = OrderList::query()->findOrFail($id);
 
         if (! User::query()->whereKey($order->user_id)->exists()) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Pengguna pemilik pesanan tidak ditemukan.');
+            return $this->actionError($request, 'Pengguna pemilik pesanan tidak ditemukan.');
         }
 
         if ((int) $order->is_refund !== 0) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Pesanan sudah direfund.');
+            return $this->actionError($request, 'Pesanan sudah direfund.');
         }
 
         if (! in_array((string) $order->status, ['Error', 'Partial'], true)) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Hanya pesanan berstatus Error atau Partial yang dapat direfund.');
+            return $this->actionError($request, 'Hanya pesanan berstatus Error atau Partial yang dapat direfund.');
         }
 
         $validated = $request->validate([
@@ -485,12 +484,10 @@ class OrderController extends Controller
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Refund order gagal diproses.');
+            return $this->actionError($request, 'Refund order gagal diproses.');
         }
 
-        return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Refund order #'.$order->id.' berhasil diproses.');
+        return $this->actionSuccess($request, 'Refund order #'.$order->id.' berhasil diproses.');
     }
 
     /**
@@ -498,33 +495,31 @@ class OrderController extends Controller
      * OrderActionService::forceRefill; gerbang layanan, status, dan
      * is_refund tetap ditegakkan service (memanggil provider).
      */
-    public function forceRefill(Request $request, $id): RedirectResponse
+    public function forceRefill(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $order = OrderList::query()->findOrFail($id);
 
         if (! User::query()->whereKey($order->user_id)->exists()) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Pengguna pemilik pesanan tidak ditemukan.');
+            return $this->actionError($request, 'Pengguna pemilik pesanan tidak ditemukan.');
         }
 
         if ((int) $order->is_refill !== 1) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Layanan ini tidak mendukung refill.');
+            return $this->actionError($request, 'Layanan ini tidak mendukung refill.');
         }
 
         try {
             app(OrderActionService::class)->forceRefill((int) $order->id);
         } catch (LegacyOrderActionException) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Force refill gagal diproses.');
+            return $this->actionError($request, 'Force refill gagal diproses.');
         }
 
-        return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Force refill berhasil diproses.');
+        return $this->actionSuccess($request, 'Force refill berhasil diproses.');
     }
 
     /**
@@ -532,46 +527,81 @@ class OrderController extends Controller
      * OrderActionService::forceCancel; gerbang layanan, status, dan
      * is_refund tetap ditegakkan service (memanggil provider).
      */
-    public function forceCancel(Request $request, $id): RedirectResponse
+    public function forceCancel(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $order = OrderList::query()->findOrFail($id);
 
         if (! User::query()->whereKey($order->user_id)->exists()) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Pengguna pemilik pesanan tidak ditemukan.');
+            return $this->actionError($request, 'Pengguna pemilik pesanan tidak ditemukan.');
         }
 
         if ((int) $order->is_cancel !== 1) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Layanan ini tidak mendukung cancel.');
+            return $this->actionError($request, 'Layanan ini tidak mendukung cancel.');
         }
 
         try {
             app(OrderActionService::class)->forceCancel((int) $order->id);
         } catch (LegacyOrderActionException) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Force cancel gagal diproses.');
+            return $this->actionError($request, 'Force cancel gagal diproses.');
         }
 
-        return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Force cancel berhasil diproses.');
+        return $this->actionSuccess($request, 'Force cancel berhasil diproses.');
     }
 
-    public function destroy(Request $request, $id): RedirectResponse
+    public function destroy(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $order = OrderList::query()->findOrFail($id);
         $order->delete();
 
+        return $this->actionSuccess($request, 'Data #'.$id.' berhasil dihapus.');
+    }
+
+    /**
+     * Request JSON murni mendapat JSON; request Inertia (header X-Inertia)
+     * tetap redirect + flash walau menerima Accept JSON.
+     */
+    private function isJsonActionRequest(Request $request): bool
+    {
+        return ($request->wantsJson() || $request->expectsJson())
+            && ! $request->headers->has('X-Inertia');
+    }
+
+    private function actionSuccess(Request $request, string $message): RedirectResponse|JsonResponse
+    {
+        if ($this->isJsonActionRequest($request)) {
+            return response()->json([
+                'status' => true,
+                'message' => $message,
+            ]);
+        }
+
         return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Data #'.$id.' berhasil dihapus.');
+            ->with('responseSuccess', $message);
+    }
+
+    private function actionError(Request $request, string $message, int $status = 422): RedirectResponse|JsonResponse
+    {
+        if ($this->isJsonActionRequest($request)) {
+            return response()->json([
+                'status' => false,
+                'message' => $message,
+            ], $status);
+        }
+
+        return back(fallback: self::INDEX_PATH)
+            ->with('responseError', $message);
     }
 
     /**

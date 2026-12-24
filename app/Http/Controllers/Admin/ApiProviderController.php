@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\AuthorizesAdminOwner;
 use App\Http\Controllers\Controller;
 use App\Models\ApiProvider;
+use App\Services\Provider\ProviderResponseLogger;
 use App\Support\ProviderParam;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Http\JsonResponse;
@@ -491,6 +492,9 @@ class ApiProviderController extends Controller
             return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
         }
 
+        $responseLogger = app(ProviderResponseLogger::class);
+        $logContext = ['service_provider_id' => (int) $provider->id];
+
         try {
             $method = strtoupper((string) ($profile->method ?? 'POST')) ?: 'POST';
             $http = Http::withOptions($safe['options'])->acceptJson()->timeout(15)->connectTimeout(10)->withoutRedirecting();
@@ -498,20 +502,41 @@ class ApiProviderController extends Controller
             $response = $method === 'GET'
                 ? $http->get($profileEndpoint, $params)
                 : $http->asForm()->post($profileEndpoint, $params);
+        } catch (Throwable $e) {
+            $responseLogger->record(ProviderResponseLogger::TYPE_ACCOUNT_PROFILE, false, [
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ], $logContext);
 
-            if (! $response->successful()) {
-                return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
-            }
+            return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
+        }
 
-            $json = $response->json();
-            if (! is_array($json)) {
-                return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
-            }
+        if (! $response->successful()) {
+            $responseLogger->record(ProviderResponseLogger::TYPE_ACCOUNT_PROFILE, false, [
+                'http_status' => $response->status(),
+                'body' => mb_substr($response->body(), 0, 60000),
+            ], $logContext);
 
+            return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
+        }
+
+        $json = $response->json();
+        if (! is_array($json)) {
+            $responseLogger->record(ProviderResponseLogger::TYPE_ACCOUNT_PROFILE, false, [
+                'http_status' => $response->status(),
+                'body' => mb_substr($response->body(), 0, 60000),
+            ], $logContext);
+
+            return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
+        }
+
+        try {
             $balanceKey = trim((string) ($profile->balance_key ?? '')) ?: 'balance';
             $balance = $this->searchKey($json, $balanceKey);
 
             if ($balance === null || ! is_numeric($balance)) {
+                $responseLogger->record(ProviderResponseLogger::TYPE_ACCOUNT_PROFILE, false, $json, $logContext);
+
                 return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
             }
 
@@ -524,6 +549,8 @@ class ApiProviderController extends Controller
         } catch (Throwable) {
             return back()->with('responseError', 'Terjadi kesalahan tidak terduga. (CODE C400)');
         }
+
+        $responseLogger->record(ProviderResponseLogger::TYPE_ACCOUNT_PROFILE, true, $json, $logContext);
 
         return back()->with('responseSuccess', 'Profil provider berhasil diperbarui.');
     }

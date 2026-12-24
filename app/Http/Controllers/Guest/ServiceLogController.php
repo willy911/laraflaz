@@ -13,7 +13,8 @@ use Inertia\Response as InertiaResponse;
  * Porting CI `Page::service_log()` (halaman "Log Layanan").
  *
  * Bentuk data mengikuti CI: `service_log` diurut `id DESC`, default 20
- * baris, filter `rows` (10/25/50/100) dan `type` (whitelist 5 tipe CI),
+ * baris, filter `rows` (10/25/50/100) dan `type` (whitelist tipe CI +
+ * dukungan refill/cancel),
  * kolom yang dikirim persis kolom yang dirender view CI: id layanan,
  * nama, tipe update, catatan, waktu update. Tabel `service_log` tidak
  * menyimpan data pengguna/pesanan, jadi tidak ada field sensitif yang
@@ -36,6 +37,10 @@ class ServiceLogController extends Controller
         'ACTIVATED' => 'Aktif Kembali',
         'NEW SERVICE' => 'Layanan baru',
         'DISABLED' => 'Layanan Nonaktif',
+        'REFILL ENABLED' => 'Refill Diaktifkan',
+        'REFILL DISABLED' => 'Refill Dinonaktifkan',
+        'CANCEL ENABLED' => 'Cancel Diaktifkan',
+        'CANCEL DISABLED' => 'Cancel Dinonaktifkan',
     ];
 
     private const PER_PAGE_DEFAULT = 20;

@@ -11,6 +11,7 @@ use App\Models\OrderList;
 use App\Models\RefillList;
 use App\Models\User;
 use App\Services\Order\OrderPlacementService;
+use App\Services\Provider\ProviderResponseLogger;
 use App\Support\ProviderParam;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,14 @@ class OrderActionService
     private const CANCEL_UNAVAILABLE = 'Pesanan tidak dapat dibatalkan.';
 
     private const REFILL_UNAVAILABLE = 'Refill belum bisa digunakan.';
+
+    /**
+     * Skema legacy `cancel_list` dan `refill_list` memakai varchar(111) untuk
+     * kolom `service`, `target`, `api_cancel_id`, `api_log_cancel`,
+     * `api_refill_id`, dan `api_log_refill`; nilai dari `order_list` (text)
+     * harus dipotong agar tidak ditolak MySQL strict mode.
+     */
+    private const LEGACY_ACTION_VARCHAR_LIMIT = 111;
 
     public function __construct(private OrderPlacementService $orderPlacementService)
     {
@@ -134,51 +143,90 @@ class OrderActionService
         $isCancel = $action === 'cancel';
         $failedMessage = $isCancel ? self::CANCEL_FAILED : self::REFILL_FAILED;
         $nextField = $isCancel ? 'next_cancel' : 'next_refill';
+        $logType = $isCancel
+            ? ProviderResponseLogger::TYPE_ORDER_CANCEL_CREATE
+            : ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE;
 
-        [$resultOrderId, $insertId] = DB::transaction(function () use ($user, $orderId, $action, $isCancel, $failedMessage, $nextField, $cooldownMinutes): array {
-            $lockedOrder = OrderList::query()
-                ->where('user_id', $user->id)
-                ->whereKey($orderId)
-                ->lockForUpdate()
-                ->first();
+        try {
+            [$resultOrderId, $insertId, $responseLogs, $logContext] = DB::transaction(function () use ($user, $orderId, $action, $isCancel, $failedMessage, $nextField, $cooldownMinutes): array {
+                $lockedOrder = OrderList::query()
+                    ->where('user_id', $user->id)
+                    ->whereKey($orderId)
+                    ->lockForUpdate()
+                    ->first();
 
-            if (! $lockedOrder) {
-                throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+                if (! $lockedOrder) {
+                    throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+                }
+
+                // Gerbang kelayakan + waktu dievaluasi ulang di dalam lock agar
+                // keputusan memakai state order terbaru.
+                if (! $this->actionAllowed($lockedOrder, $isCancel)) {
+                    throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
+                }
+
+                if (! $this->timePassed($lockedOrder->{$nextField} ?? null)) {
+                    throw new LegacyOrderActionException($failedMessage);
+                }
+
+                $now = now();
+                $nowString = $now->toDateTimeString();
+
+                // Klaim next_* SEBELUM panggilan provider. Lock baris order tetap
+                // dipegang sampai insert selesai; provider gagal/exception
+                // menggagalkan transaksi sehingga klaim ini ikut di-rollback.
+                $lockedOrder->forceFill([
+                    $nextField => $now->copy()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
+                ])->save();
+
+                [$providerId, $providerLog, $responseLogs] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
+
+                $insertId = $this->createActionRow(
+                    $lockedOrder,
+                    $isCancel,
+                    (int) $user->id,
+                    $providerId,
+                    $providerLog,
+                    $nowString
+                );
+
+                $logContext = [
+                    'user_id' => (int) $lockedOrder->user_id,
+                    'order_id' => (int) $lockedOrder->id,
+                    'service_id' => (int) $lockedOrder->service_id,
+                    'service_provider_id' => (int) $lockedOrder->api_id,
+                    'order_cancel_id' => $isCancel ? $insertId : null,
+                    'order_refill_id' => $isCancel ? null : $insertId,
+                ];
+
+                return [(int) $lockedOrder->id, $insertId, $responseLogs, $logContext];
+            });
+        } catch (LegacyOrderActionException $e) {
+            // Log kegagalan provider SETELAH rollback agar tidak ikut hilang.
+            if ($e->providerLogs !== null) {
+                $order = OrderList::query()->find($orderId);
+
+                app(ProviderResponseLogger::class)->record(
+                    $logType,
+                    false,
+                    $e->providerLogs,
+                    [
+                        'user_id' => $order?->user_id,
+                        'order_id' => $orderId,
+                        'service_id' => $order?->service_id,
+                        'service_provider_id' => $order?->api_id,
+                        'order_refill_id' => null,
+                        'order_cancel_id' => null,
+                    ]
+                );
             }
 
-            // Gerbang kelayakan + waktu dievaluasi ulang di dalam lock agar
-            // keputusan memakai state order terbaru.
-            if (! $this->actionAllowed($lockedOrder, $isCancel)) {
-                throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
-            }
+            throw $e;
+        }
 
-            if (! $this->timePassed($lockedOrder->{$nextField} ?? null)) {
-                throw new LegacyOrderActionException($failedMessage);
-            }
-
-            $now = now();
-            $nowString = $now->toDateTimeString();
-
-            // Klaim next_* SEBELUM panggilan provider. Lock baris order tetap
-            // dipegang sampai insert selesai; provider gagal/exception
-            // menggagalkan transaksi sehingga klaim ini ikut di-rollback.
-            $lockedOrder->forceFill([
-                $nextField => $now->copy()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
-            ])->save();
-
-            [$providerId, $providerLog] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
-
-            $insertId = $this->createActionRow(
-                $lockedOrder,
-                $isCancel,
-                (int) $user->id,
-                $providerId,
-                $providerLog,
-                $nowString
-            );
-
-            return [(int) $lockedOrder->id, $insertId];
-        });
+        if ($responseLogs !== null) {
+            app(ProviderResponseLogger::class)->record($logType, true, $responseLogs, $logContext);
+        }
 
         return $this->formatResult($isCancel, $resultOrderId, $insertId);
     }
@@ -193,44 +241,83 @@ class OrderActionService
         $isCancel = $action === 'cancel';
         $failedMessage = $isCancel ? self::CANCEL_FAILED : self::REFILL_FAILED;
         $nextField = $isCancel ? 'next_cancel' : 'next_refill';
+        $logType = $isCancel
+            ? ProviderResponseLogger::TYPE_ORDER_CANCEL_CREATE
+            : ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE;
 
-        [$resultOrderId, $insertId] = DB::transaction(function () use ($orderId, $action, $isCancel, $failedMessage, $nextField, $cooldownMinutes): array {
-            $lockedOrder = OrderList::query()
-                ->whereKey($orderId)
-                ->lockForUpdate()
-                ->first();
+        try {
+            [$resultOrderId, $insertId, $responseLogs, $logContext] = DB::transaction(function () use ($orderId, $action, $isCancel, $failedMessage, $nextField, $cooldownMinutes): array {
+                $lockedOrder = OrderList::query()
+                    ->whereKey($orderId)
+                    ->lockForUpdate()
+                    ->first();
 
-            if (! $lockedOrder) {
-                throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+                if (! $lockedOrder) {
+                    throw new LegacyOrderActionException('Pesanan tidak ditemukan');
+                }
+
+                if (! $this->actionAllowed($lockedOrder, $isCancel)) {
+                    throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
+                }
+
+                $now = now();
+                $nowString = $now->toDateTimeString();
+
+                // Force admin melewati gerbang waktu/cooldown, tetapi klaim
+                // next_* tetap dilakukan sebelum panggilan provider di dalam
+                // transaksi yang sama.
+                $lockedOrder->forceFill([
+                    $nextField => $now->copy()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
+                ])->save();
+
+                [$providerId, $providerLog, $responseLogs] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
+
+                $insertId = $this->createActionRow(
+                    $lockedOrder,
+                    $isCancel,
+                    (int) $lockedOrder->user_id,
+                    $providerId,
+                    $providerLog,
+                    $nowString
+                );
+
+                $logContext = [
+                    'user_id' => (int) $lockedOrder->user_id,
+                    'order_id' => (int) $lockedOrder->id,
+                    'service_id' => (int) $lockedOrder->service_id,
+                    'service_provider_id' => (int) $lockedOrder->api_id,
+                    'order_cancel_id' => $isCancel ? $insertId : null,
+                    'order_refill_id' => $isCancel ? null : $insertId,
+                ];
+
+                return [(int) $lockedOrder->id, $insertId, $responseLogs, $logContext];
+            });
+        } catch (LegacyOrderActionException $e) {
+            // Log kegagalan provider SETELAH rollback agar tidak ikut hilang.
+            if ($e->providerLogs !== null) {
+                $order = OrderList::query()->find($orderId);
+
+                app(ProviderResponseLogger::class)->record(
+                    $logType,
+                    false,
+                    $e->providerLogs,
+                    [
+                        'user_id' => $order?->user_id,
+                        'order_id' => $orderId,
+                        'service_id' => $order?->service_id,
+                        'service_provider_id' => $order?->api_id,
+                        'order_refill_id' => null,
+                        'order_cancel_id' => null,
+                    ]
+                );
             }
 
-            if (! $this->actionAllowed($lockedOrder, $isCancel)) {
-                throw new LegacyOrderActionException($isCancel ? self::CANCEL_UNAVAILABLE : self::REFILL_UNAVAILABLE);
-            }
+            throw $e;
+        }
 
-            $now = now();
-            $nowString = $now->toDateTimeString();
-
-            // Force admin melewati gerbang waktu/cooldown, tetapi klaim
-            // next_* tetap dilakukan sebelum panggilan provider di dalam
-            // transaksi yang sama.
-            $lockedOrder->forceFill([
-                $nextField => $now->copy()->addMinutes($cooldownMinutes ?? 1440)->toDateTimeString(),
-            ])->save();
-
-            [$providerId, $providerLog] = $this->resolveProviderAction($lockedOrder, $action, $failedMessage);
-
-            $insertId = $this->createActionRow(
-                $lockedOrder,
-                $isCancel,
-                (int) $lockedOrder->user_id,
-                $providerId,
-                $providerLog,
-                $nowString
-            );
-
-            return [(int) $lockedOrder->id, $insertId];
-        });
+        if ($responseLogs !== null) {
+            app(ProviderResponseLogger::class)->record($logType, true, $responseLogs, $logContext);
+        }
 
         return $this->formatResult($isCancel, $resultOrderId, $insertId);
     }
@@ -277,8 +364,8 @@ class OrderActionService
             'user_id' => $userId,
             'order_id' => (int) $lockedOrder->id,
             'api_id' => $apiId,
-            'service' => $lockedOrder->service,
-            'target' => $lockedOrder->target,
+            'service' => $this->fitLegacyActionVarchar($lockedOrder->service),
+            'target' => $this->fitLegacyActionVarchar($lockedOrder->target),
             'created_at' => $nowString,
             'updated_at' => $nowString,
         ];
@@ -292,18 +379,32 @@ class OrderActionService
         }
 
         if ($isCancel) {
-            $attributes['api_cancel_id'] = $providerId;
-            $attributes['api_log_cancel'] = $providerLog;
+            $attributes['api_cancel_id'] = $this->fitLegacyActionVarchar($providerId);
+            $attributes['api_log_cancel'] = $this->fitLegacyActionVarchar($providerLog);
 
             $row = CancelList::query()->create($attributes);
         } else {
-            $attributes['api_refill_id'] = $providerId;
-            $attributes['api_log_refill'] = $providerLog;
+            $attributes['api_refill_id'] = $this->fitLegacyActionVarchar($providerId);
+            $attributes['api_log_refill'] = $this->fitLegacyActionVarchar($providerLog);
 
             $row = RefillList::query()->create($attributes);
         }
 
         return (int) $row->id;
+    }
+
+    /**
+     * Potong nilai menjadi maksimal 111 karakter (batas varchar(111) legacy,
+     * setara skema `cancel_list`/`refill_list`) tanpa memecah multibyte UTF-8.
+     * Nilai <= 111 karakter (atau null) dikembalikan apa adanya.
+     */
+    private function fitLegacyActionVarchar(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        return mb_substr((string) $value, 0, self::LEGACY_ACTION_VARCHAR_LIMIT, 'UTF-8');
     }
 
     /**
@@ -349,9 +450,9 @@ class OrderActionService
     /**
      * Menentukan id + log provider untuk satu aksi.
      *
-     * @return array{0: mixed, 1: mixed} [provider id, provider log]
+     * @return array{0: mixed, 1: mixed, 2: mixed} [provider id, provider log, JSON respons penuh (null untuk manual)]
      *
-     * @throws LegacyOrderActionException pesan gagal aksi
+     * @throws LegacyOrderActionException pesan gagal aksi (dengan providerLogs terisi untuk kegagalan provider)
      */
     private function resolveProviderAction(OrderList $order, string $action, string $failedMessage): array
     {
@@ -360,12 +461,15 @@ class OrderActionService
 
         // Cabang manual ala CI: tanpa HTTP, id & log = 0.
         if ($apiProvider !== null && (int) $apiProvider->is_manual === 1) {
-            return [0, 0];
+            return [0, 0, null];
         }
 
         // Bukan manual — satu-satunya jalur HTTP di sini.
         if (! $apiProvider) {
-            throw new LegacyOrderActionException($failedMessage);
+            throw new LegacyOrderActionException($failedMessage, 0, null, [
+                'error' => 'Provider tidak ditemukan',
+                'api_id' => $apiId,
+            ]);
         }
 
         if ($action === 'cancel') {
@@ -380,14 +484,22 @@ class OrderActionService
 
         if (! $config || ! is_string($endPoint) || trim($endPoint) === ''
             || ! is_string($idKey) || trim($idKey) === '') {
-            throw new LegacyOrderActionException($failedMessage);
+            throw new LegacyOrderActionException($failedMessage, 0, null, [
+                'error' => 'Konfigurasi API tidak lengkap',
+                'action' => $action,
+                'api_id' => $apiId,
+            ]);
         }
 
         try {
             $safe = SafeOutboundUrl::assertSafeResolved((string) $endPoint);
             $endPoint = $safe['url'];
         } catch (\InvalidArgumentException $e) {
-            throw new LegacyOrderActionException($failedMessage, 0, $e);
+            throw new LegacyOrderActionException($failedMessage, 0, $e, [
+                'error' => 'Endpoint provider tidak aman',
+                'action' => $action,
+                'message' => $e->getMessage(),
+            ]);
         }
 
         $params = $this->buildProviderParams((int) $apiId, $action, $order);
@@ -395,30 +507,39 @@ class OrderActionService
         try {
             $response = Http::withOptions($safe['options'])->timeout(15)->withoutRedirecting()->asForm()->post($endPoint, $params);
         } catch (Throwable $e) {
-            throw new LegacyOrderActionException($failedMessage, 0, $e);
+            throw new LegacyOrderActionException($failedMessage, 0, $e, [
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
         }
 
         if ($response->status() !== 200) {
-            throw new LegacyOrderActionException($failedMessage);
+            throw new LegacyOrderActionException($failedMessage, 0, null, [
+                'http_status' => $response->status(),
+                'body' => mb_substr($response->body(), 0, 60000),
+            ]);
         }
 
         $body = $response->body();
         $jsonResult = json_decode($body, true);
 
         if (! is_array($jsonResult)) {
-            throw new LegacyOrderActionException($failedMessage);
+            throw new LegacyOrderActionException($failedMessage, 0, null, [
+                'http_status' => 200,
+                'body' => mb_substr($body, 0, 60000),
+            ]);
         }
 
         $providerId = $this->orderPlacementService->searchKey($jsonResult, $idKey);
 
         if (empty($providerId) || is_array($providerId) || is_object($providerId)) {
-            throw new LegacyOrderActionException($failedMessage);
+            throw new LegacyOrderActionException($failedMessage, 0, null, $jsonResult);
         }
 
         // Kolom log hanya varchar(111): respons full CI dipotong aman.
         $providerLog = mb_substr($body, 0, 100);
 
-        return [(string) $providerId, $providerLog];
+        return [(string) $providerId, $providerLog, $jsonResult];
     }
 
     /**

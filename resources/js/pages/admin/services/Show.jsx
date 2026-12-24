@@ -122,40 +122,66 @@ export function ServiceDetailContent({ service, orderStats = {}, inDialog = fals
         });
     };
 
+    const headerBadges = (
+        <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={Number(service?.status) === 1 ? 'green' : 'red'}>
+                {Number(service?.status) === 1 ? 'AKTIF' : 'NON AKTIF'}
+            </Badge>
+            {service?.type && <Badge variant="outline">{String(service.type).toUpperCase()}</Badge>}
+        </div>
+    );
+
+    const detailTable = (
+        <DataTable
+            columns={detailColumns}
+            data={rows}
+            getRowId={(row, index) => String(row.id ?? index)}
+            card={false}
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+            showPagination={false}
+            defaultPageSize={100}
+            storageKey={null}
+        />
+    );
+
+    const actions = (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="destructive" onClick={destroy}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Hapus
+            </Button>
+        </div>
+    );
+
+    if (inDialog) {
+        return (
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-base font-semibold text-foreground">{displayValue(service?.name)}</div>
+                    {headerBadges}
+                </div>
+
+                {detailTable}
+            </div>
+        );
+    }
+
     return (
-        <Card className={inDialog ? 'shadow-none' : undefined}>
+        <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <CardTitle>{displayValue(service?.name)}</CardTitle>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={Number(service?.status) === 1 ? 'green' : 'red'}>
-                        {Number(service?.status) === 1 ? 'AKTIF' : 'NON AKTIF'}
-                    </Badge>
-                    {service?.type && <Badge variant="outline">{String(service.type).toUpperCase()}</Badge>}
-                </div>
+                {headerBadges}
             </CardHeader>
             <CardContent>
-                <DataTable
-                    columns={detailColumns}
-                    data={rows}
-                    getRowId={(row, index) => String(row.id ?? index)}
-                    card={false}
-                    showSearch={false}
-                    showFilterToggle={false}
-                    showRowsPerPage={false}
-                    showColumnVisibility={false}
-                    showToolbar={false}
-                    defaultPageSize={100}
-                    storageKey={null}
-                />
+                {detailTable}
 
                 <Separator className="my-5" />
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Button type="button" variant="destructive" onClick={destroy}>
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        Hapus
-                    </Button>
-                </div>
+                {actions}
             </CardContent>
         </Card>
     );

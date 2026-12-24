@@ -8,6 +8,7 @@ use App\Models\OrderList;
 use App\Models\RefillList;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Order\OrderPlacementService;
+use App\Services\Provider\ProviderResponseLogger;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -140,6 +141,14 @@ class CronRunRefillsCommand extends Command
                 // berikutnya fail-closed (status Error, tidak auto-resend).
                 $httpStarted = true;
 
+                $logContext = [
+                    'user_id' => $value->user_id,
+                    'order_id' => $value->order_id,
+                    'order_refill_id' => $value->id,
+                    'service_id' => $order?->service_id,
+                    'service_provider_id' => $value->api_id,
+                ];
+
                 try {
                     $response = Http::withOptions($safe['options'])
                         ->timeout(30)
@@ -148,23 +157,53 @@ class CronRunRefillsCommand extends Command
                         ->asForm()
                         ->post($endPoint, $params);
                 } catch (Throwable $e) {
+                    app(ProviderResponseLogger::class)->record(
+                        ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+                        false,
+                        ['exception' => get_class($e), 'message' => $e->getMessage()],
+                        $logContext
+                    );
+
                     $this->error('Refill #'.$value->id.' gagal memanggil provider refill: '.$e->getMessage());
                     $this->failAfterHttp($value->id, $now);
 
                     return;
                 }
 
+                $body = $response->body();
+                $json = json_decode($body, true);
+                $responseLogs = is_array($json) ? $json : [
+                    'http_status' => $response->status(),
+                    'body' => mb_substr($body, 0, 60000),
+                ];
+
                 if ($response->status() !== 200) {
+                    app(ProviderResponseLogger::class)->record(
+                        ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+                        false,
+                        [
+                            'http_status' => $response->status(),
+                            'body' => mb_substr($body, 0, 60000),
+                        ],
+                        $logContext
+                    );
+
                     $this->warn('Refill #'.$value->id.' HTTP '.$response->status().' saat minta refill');
                     $this->failAfterHttp($value->id, $now);
 
                     return;
                 }
 
-                $body = $response->body();
                 $jsonResult = $response->json();
 
                 if (! is_array($jsonResult)) {
+                    app(ProviderResponseLogger::class)->record(
+                        ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+                        false,
+                        $responseLogs,
+                        $logContext
+                    );
+
                     $this->warn('Refill #'.$value->id.' respons provider refill bukan JSON valid');
                     $this->failAfterHttp($value->id, $now);
 
@@ -174,11 +213,25 @@ class CronRunRefillsCommand extends Command
                 $providerRefillId = $orderPlacement->searchKey($jsonResult, (string) $apiRefill->refill_id_key);
 
                 if (empty($providerRefillId) || is_array($providerRefillId) || is_object($providerRefillId)) {
+                    app(ProviderResponseLogger::class)->record(
+                        ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+                        false,
+                        $responseLogs,
+                        $logContext
+                    );
+
                     $this->warn('Refill #'.$value->id.' id refill provider tidak ditemukan pada respons');
                     $this->failAfterHttp($value->id, $now);
 
                     return;
                 }
+
+                app(ProviderResponseLogger::class)->record(
+                    ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+                    true,
+                    $responseLogs,
+                    $logContext
+                );
 
                 $providerLog = mb_substr($body, 0, 100);
             }

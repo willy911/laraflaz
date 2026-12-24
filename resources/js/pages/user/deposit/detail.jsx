@@ -50,8 +50,23 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
         ['Tanggal Pembaruan', displayValue(deposit?.updated_at)],
     ];
 
+    const detailList = (
+        <dl className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+            {rows.map(([label, value]) => (
+                <div key={label} className="space-y-1">
+                    <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+                    <dd className="text-sm break-words whitespace-pre-line">{value}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+
+    if (inDialog) {
+        return detailList;
+    }
+
     return (
-        <Card className={inDialog ? 'shadow-none' : undefined}>
+        <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                     <FileText className="size-4" aria-hidden="true" />
@@ -59,25 +74,16 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
                 </CardTitle>
             </CardHeader>
             <CardContent>
-                <dl className="grid gap-x-6 gap-y-4 md:grid-cols-2">
-                    {rows.map(([label, value]) => (
-                        <div key={label} className="space-y-1">
-                            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-                            <dd className="text-sm break-words whitespace-pre-line">{value}</dd>
-                        </div>
-                    ))}
-                </dl>
+                {detailList}
 
-                {!inDialog && (
-                    <div className="mt-6 flex justify-end border-t pt-4">
-                        <Button asChild variant="outline">
-                            <Link href="/deposit/history">
-                                <ArrowLeft className="size-4" aria-hidden="true" />
-                                Kembali
-                            </Link>
-                        </Button>
-                    </div>
-                )}
+                <div className="mt-6 flex justify-end border-t pt-4">
+                    <Button asChild variant="outline">
+                        <Link href="/deposit/history">
+                            <ArrowLeft className="size-4" aria-hidden="true" />
+                            Kembali
+                        </Link>
+                    </Button>
+                </div>
             </CardContent>
         </Card>
     );

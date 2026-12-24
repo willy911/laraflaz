@@ -7,6 +7,7 @@ use App\Models\OrderList;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Order\OrderPlacementService;
 use App\Services\Order\OrderRefundService;
+use App\Services\Provider\ProviderResponseLogger;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
@@ -108,6 +109,13 @@ class CronSyncOrderStatusCommand extends Command
 
         $params = $paramBuilder->forOrderStatus($apiId, $value->api_order_id);
 
+        $logContext = [
+            'user_id' => $value->user_id,
+            'order_id' => $value->id,
+            'service_id' => $value->service_id,
+            'service_provider_id' => $value->api_id,
+        ];
+
         try {
             $safe = SafeOutboundUrl::assertSafeResolved((string) $apiStatus->end_point);
             $endPoint = $safe['url'];
@@ -118,21 +126,48 @@ class CronSyncOrderStatusCommand extends Command
                 ->asForm()
                 ->post($endPoint, $params);
         } catch (Throwable $e) {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_STATUS,
+                false,
+                ['exception' => get_class($e), 'message' => $e->getMessage()],
+                $logContext
+            );
+
             $this->error('Order #'.$value->id.' gagal memanggil provider status: '.$e->getMessage());
 
             return;
         }
 
+        $body = $response->body();
+        $json = json_decode($body, true);
+        $responseLogs = is_array($json) ? $json : [
+            'http_status' => $response->status(),
+            'body' => mb_substr($body, 0, 60000),
+        ];
+
         if ($response->status() !== 200) {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_STATUS,
+                false,
+                $responseLogs,
+                $logContext
+            );
+
             $this->warn('Order #'.$value->id.' HTTP '.$response->status().' saat cek status');
 
             return;
         }
 
-        $body = $response->body();
         $jsonResult = $response->json();
 
         if (! is_array($jsonResult)) {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_STATUS,
+                false,
+                $responseLogs,
+                $logContext
+            );
+
             $this->warn('Order #'.$value->id.' respons status provider bukan JSON valid');
 
             return;
@@ -147,6 +182,17 @@ class CronSyncOrderStatusCommand extends Command
         $status = $orderPlacement->searchKey($jsonResult, (string) $apiStatus->status_key);
         $startCount = $orderPlacement->searchKey($jsonResult, (string) $apiStatus->start_count_key);
         $remains = $orderPlacement->searchKey($jsonResult, (string) $apiStatus->remains_key);
+
+        $statusExtracted = is_scalar($status)
+            && ! is_bool($status)
+            && trim((string) $status) !== '';
+
+        app(ProviderResponseLogger::class)->record(
+            ProviderResponseLogger::TYPE_ORDER_STATUS,
+            $response->status() === 200 && is_array($json) && $statusExtracted,
+            $responseLogs,
+            $logContext
+        );
 
         if (! $status || ! is_string($status)) {
             $this->info('ID : '.$value->id.' | Status: '.(is_scalar($status) ? (string) $status : ''));

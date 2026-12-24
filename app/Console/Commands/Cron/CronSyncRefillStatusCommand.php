@@ -7,6 +7,7 @@ use App\Models\OrderList;
 use App\Models\RefillList;
 use App\Services\Cron\ProviderParamBuilder;
 use App\Services\Order\OrderPlacementService;
+use App\Services\Provider\ProviderResponseLogger;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
@@ -79,6 +80,16 @@ class CronSyncRefillStatusCommand extends Command
 
         $params = $paramBuilder->forRefillStatus((int) $value->api_id, $value->api_refill_id);
 
+        $logContext = [
+            'user_id' => $value->user_id,
+            'order_id' => $value->order_id,
+            'order_refill_id' => $value->id,
+            'service_id' => $value->order_id
+                ? OrderList::query()->whereKey($value->order_id)->value('service_id')
+                : null,
+            'service_provider_id' => $value->api_id,
+        ];
+
         try {
             $safe = SafeOutboundUrl::assertSafeResolved((string) $apiStatus->end_point);
             $endPoint = $safe['url'];
@@ -89,12 +100,33 @@ class CronSyncRefillStatusCommand extends Command
                 ->asForm()
                 ->post($endPoint, $params);
         } catch (Throwable $e) {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_REFILL_STATUS,
+                false,
+                ['exception' => get_class($e), 'message' => $e->getMessage()],
+                $logContext
+            );
+
             $this->error('Refill #'.$value->id.' gagal memanggil provider status refill: '.$e->getMessage());
 
             return;
         }
 
+        $body = $response->body();
+        $json = json_decode($body, true);
+        $responseLogs = is_array($json) ? $json : [
+            'http_status' => $response->status(),
+            'body' => mb_substr($body, 0, 60000),
+        ];
+
         if ($response->status() !== 200) {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_REFILL_STATUS,
+                false,
+                $responseLogs,
+                $logContext
+            );
+
             $this->warn('Refill #'.$value->id.' HTTP '.$response->status().' saat cek status refill');
 
             return;
@@ -103,6 +135,13 @@ class CronSyncRefillStatusCommand extends Command
         $jsonResult = $response->json();
 
         if (! is_array($jsonResult)) {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_REFILL_STATUS,
+                false,
+                $responseLogs,
+                $logContext
+            );
+
             $this->warn('Refill #'.$value->id.' respons status refill provider bukan JSON valid');
 
             return;
@@ -115,6 +154,17 @@ class CronSyncRefillStatusCommand extends Command
         }
 
         $status = $orderPlacement->searchKey($jsonResult, (string) $apiStatus->refill_id_key);
+
+        $statusExtracted = is_scalar($status)
+            && ! is_bool($status)
+            && trim((string) $status) !== '';
+
+        app(ProviderResponseLogger::class)->record(
+            ProviderResponseLogger::TYPE_ORDER_REFILL_STATUS,
+            $response->status() === 200 && is_array($json) && $statusExtracted,
+            $responseLogs,
+            $logContext
+        );
 
         if (! $status || ! is_string($status)) {
             $this->info('ID: '.$value->id.' - status refill provider tidak terbaca');

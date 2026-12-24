@@ -11,6 +11,7 @@ use App\Models\OrderList;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Pricing\CustomPriceCalculator;
+use App\Services\Provider\ProviderResponseLogger;
 use App\Support\ProviderParam;
 use App\Support\SafeOutboundUrl;
 use Illuminate\Support\Facades\Cache;
@@ -323,6 +324,13 @@ class OrderPlacementService
             return $order;
         }
 
+        $logContext = [
+            'user_id' => (int) $user->id,
+            'order_id' => (int) $order->id,
+            'service_id' => (int) $service->id,
+            'service_provider_id' => (int) $provider['api_id'],
+        ];
+
         // Provider non-manual: HTTP HANYA setelah order + debit committed.
         try {
             $response = Http::withOptions($provider['options'])
@@ -331,33 +339,55 @@ class OrderPlacementService
                 ->asForm()
                 ->post((string) $provider['end_point'], $provider['params']);
         } catch (Throwable $e) {
+            try {
+                app(ProviderResponseLogger::class)->record(
+                    ProviderResponseLogger::TYPE_ORDER_CREATE,
+                    false,
+                    ['exception' => get_class($e), 'message' => $e->getMessage()],
+                    $logContext
+                );
+            } catch (Throwable) {
+                // Logging best-effort tidak boleh mengubah exception utama.
+            }
+
             $this->compensateFailedProviderOrder($order);
 
             throw new OrderPlacementException('Layanan sedang mengalami gangguan', 0, $e);
         }
 
         $failure = null;
+        $failureLogs = null;
         $providerOrderId = null;
         $apiLogOrder = null;
 
         if ($response->status() !== 200) {
             $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+            $failureLogs = [
+                'http_status' => $response->status(),
+                'body' => mb_substr($response->body(), 0, 60000),
+            ];
         } else {
             $body = $response->body();
             $jsonResult = json_decode($body, true);
 
             if (! is_array($jsonResult)) {
                 $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+                $failureLogs = [
+                    'http_status' => 200,
+                    'body' => mb_substr($response->body(), 0, 60000),
+                ];
             } else {
                 $candidate = $this->searchKey($jsonResult, (string) $provider['order_id_key']);
 
                 if (! is_scalar($candidate) || is_bool($candidate)) {
                     $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+                    $failureLogs = $jsonResult;
                 } else {
                     $candidate = trim((string) $candidate);
 
                     if ($candidate === '' || $candidate === '0') {
                         $failure = new OrderPlacementException('Layanan sedang mengalami gangguan');
+                        $failureLogs = $jsonResult;
                     } else {
                         $providerOrderId = $candidate;
                         // Respons dipotong wajar sebelum disimpan ke kolom text.
@@ -368,9 +398,31 @@ class OrderPlacementService
         }
 
         if ($failure !== null) {
+            try {
+                app(ProviderResponseLogger::class)->record(
+                    ProviderResponseLogger::TYPE_ORDER_CREATE,
+                    false,
+                    $failureLogs,
+                    $logContext
+                );
+            } catch (Throwable) {
+                // Logging best-effort tidak boleh mengubah alur kegagalan.
+            }
+
             $this->compensateFailedProviderOrder($order);
 
             throw $failure;
+        }
+
+        try {
+            app(ProviderResponseLogger::class)->record(
+                ProviderResponseLogger::TYPE_ORDER_CREATE,
+                true,
+                $jsonResult,
+                $logContext
+            );
+        } catch (Throwable) {
+            // Logging best-effort tidak boleh menggagalkan order sukses.
         }
 
         OrderList::query()->whereKey($order->id)->update([

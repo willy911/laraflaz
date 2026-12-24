@@ -13,6 +13,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '../ui/dialog.jsx';
+import { Separator } from '../ui/separator.jsx';
 
 const DETAIL_ERROR = 'Gagal memuat detail layanan.';
 
@@ -218,6 +219,7 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
                                 data={rows}
                                 card={false}
                                 showToolbar={false}
+                                showPagination={false}
                                 showSearch={false}
                                 showFilterToggle={false}
                                 showRowsPerPage={false}
@@ -229,7 +231,9 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
                                 getRowId={(row, index) => String(row?.key ?? index)}
                             />
 
-                            <section className="space-y-2 rounded-md border p-3">
+                            <Separator />
+
+                            <section className="space-y-2">
                                 <h3 className="flex items-center gap-2 text-sm font-semibold">
                                     <BarChart3 className="size-4 text-primary" aria-hidden="true" />
                                     Statistik Pesanan
@@ -260,7 +264,9 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
                                 </div>
                             </section>
 
-                            <section className="space-y-2 rounded-md border p-3">
+                            <Separator />
+
+                            <section className="space-y-2">
                                 <h3 className="flex items-center gap-2 text-sm font-semibold">
                                     <History className="size-4 text-primary" aria-hidden="true" />
                                     Pesanan Terakhir
@@ -280,7 +286,9 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
                                 )}
                             </section>
 
-                            <section className="space-y-2 rounded-md border p-3">
+                            <Separator />
+
+                            <section className="space-y-2">
                                 <h3 className="flex items-center gap-2 text-sm font-semibold">
                                     <Timer className="size-4 text-primary" aria-hidden="true" />
                                     Estimasi Waktu Layanan

@@ -101,72 +101,100 @@ export function ProviderDetailContent({ provider, profileConfig = null, inDialog
         { label: 'BALANCE KEY', value: displayValue(profileConfig?.balance_key) },
     ];
 
-    const card = (
-        <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle>Detail Provider #{provider.id}</CardTitle>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={provider.status === 1 ? 'green' : 'secondary'}>
-                        {provider.status === 1 ? 'Aktif' : 'Nonaktif'}
-                    </Badge>
-                    <Badge variant={provider.is_manual ? 'amber' : 'outline'}>
-                        {provider.is_manual ? 'Manual' : 'Otomatis'}
-                    </Badge>
-                    <Badge variant={provider.is_auto_update ? 'blue' : 'outline'}>
-                        {provider.is_auto_update ? 'Auto update' : 'Update manual'}
-                    </Badge>
-                </div>
-            </CardHeader>
-            <CardContent>
-                <DataTable
-                    columns={detailColumns}
-                    data={rows}
-                    getRowId={(row, index) => String(row.id ?? index)}
-                    card={false}
-                    showSearch={false}
-                    showFilterToggle={false}
-                    showRowsPerPage={false}
-                    showColumnVisibility={false}
-                    showToolbar={false}
-                    defaultPageSize={100}
-                    storageKey={null}
+    const headerBadges = (
+        <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={provider.status === 1 ? 'green' : 'secondary'}>
+                {provider.status === 1 ? 'Aktif' : 'Nonaktif'}
+            </Badge>
+            <Badge variant={provider.is_manual ? 'amber' : 'outline'}>
+                {provider.is_manual ? 'Manual' : 'Otomatis'}
+            </Badge>
+            <Badge variant={provider.is_auto_update ? 'blue' : 'outline'}>
+                {provider.is_auto_update ? 'Auto update' : 'Update manual'}
+            </Badge>
+        </div>
+    );
+
+    const detailTable = (
+        <DataTable
+            columns={detailColumns}
+            data={rows}
+            getRowId={(row, index) => String(row.id ?? index)}
+            card={false}
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+            showPagination={false}
+            defaultPageSize={100}
+            storageKey={null}
+        />
+    );
+
+    const actions = (
+        <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
+                <Switch
+                    checked={Number(provider.status) === 1}
+                    onCheckedChange={toggleStatus}
+                    aria-label="Status provider"
                 />
-
-                <Separator className="my-5" />
-
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-2">
-                        <Switch
-                            checked={Number(provider.status) === 1}
-                            onCheckedChange={toggleStatus}
-                            aria-label="Status provider"
-                        />
-                        <span
-                            className={`text-xs font-medium ${
-                                Number(provider.status) === 1 ? 'text-emerald-600' : 'text-red-600'
-                            }`}
-                        >
-                            {Number(provider.status) === 1 ? 'Aktif' : 'Nonaktif'}
-                        </span>
-                    </div>
-                    <Button type="button" variant="outline" onClick={refreshProfile}>
-                        <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                        Ambil Profil
-                    </Button>
-                    <Button type="button" variant="destructive" onClick={destroy}>
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        Hapus
-                    </Button>
-                </div>
-            </CardContent>
-        </Card>
+                <span
+                    className={`text-xs font-medium ${
+                        Number(provider.status) === 1 ? 'text-emerald-600' : 'text-red-600'
+                    }`}
+                >
+                    {Number(provider.status) === 1 ? 'Aktif' : 'Nonaktif'}
+                </span>
+            </div>
+            <Button type="button" variant="outline" onClick={refreshProfile}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Ambil Profil
+            </Button>
+            {!inDialog && (
+                <Button type="button" variant="destructive" onClick={destroy}>
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Hapus
+                </Button>
+            )}
+        </div>
     );
 
     if (inDialog) {
-        return card;
+        return (
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-base font-semibold text-foreground">{displayValue(provider.name)}</div>
+                    {headerBadges}
+                </div>
+
+                {detailTable}
+
+                <Separator className="my-5" />
+
+                {actions}
+            </div>
+        );
     }
 
-    return <div className="space-y-6">{card}</div>;
+    return (
+        <div className="space-y-6">
+            <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                    <CardTitle>Detail Provider #{provider.id}</CardTitle>
+                    {headerBadges}
+                </CardHeader>
+                <CardContent>
+                    {detailTable}
+
+                    <Separator className="my-5" />
+
+                    {actions}
+                </CardContent>
+            </Card>
+        </div>
+    );
 }
 
 export default function ProviderShow({ provider, profileConfig = null }) {

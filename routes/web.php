@@ -33,6 +33,7 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\OrderReportController as AdminOrderReportController;
 use App\Http\Controllers\Admin\PageController as AdminPageController;
 use App\Http\Controllers\Admin\ProfitLossController as AdminProfitLossController;
+use App\Http\Controllers\Admin\ProviderResponseController;
 use App\Http\Controllers\Admin\ReferralController as AdminReferralController;
 use App\Http\Controllers\Admin\RefillController as AdminRefillController;
 use App\Http\Controllers\Admin\ReplaceKeywordController as AdminReplaceKeywordController;
@@ -63,7 +64,6 @@ use App\Http\Controllers\User\AccountLogController;
 use App\Http\Controllers\User\DashboardController;
 use App\Http\Controllers\User\DepositController;
 use App\Http\Controllers\User\DepositHistoryController;
-use App\Http\Controllers\User\DepositManualController;
 use App\Http\Controllers\User\GraphController;
 use App\Http\Controllers\User\OrderController;
 use App\Http\Controllers\User\OrderHistoryController;
@@ -141,17 +141,6 @@ Route::middleware(['auth', 'user.active'])->group(function () {
     Route::get('/deposit/history/{id}', [DepositHistoryController::class, 'show'])
         ->whereNumber('id')
         ->name('user.deposit.history.show');
-
-    // Deposit manual: instruksi transfer, polling status, dan konfirmasi user.
-    Route::get('/deposit/{id}/manual', [DepositManualController::class, 'show'])
-        ->whereNumber('id')
-        ->name('user.deposit.manual');
-    Route::get('/deposit/{id}/status', [DepositManualController::class, 'status'])
-        ->whereNumber('id')
-        ->name('user.deposit.status');
-    Route::post('/deposit/{id}/confirm', [DepositManualController::class, 'confirm'])
-        ->whereNumber('id')
-        ->name('user.deposit.confirm');
 
     // Profil & preferensi akun (CI User::setting/mode/layout/read_popup/log_*).
     Route::get('/user/settings', [ProfileController::class, 'index'])->name('user.settings');
@@ -266,6 +255,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('/service/{id}/status', [AdminServiceController::class, 'toggleStatus'])->whereNumber('id')->name('service.status');
             Route::post('/service/bulk', [AdminServiceController::class, 'bulkAction'])->name('service.bulk');
 
+            // Log perubahan layanan (CI Page::service_log) — owner-only.
+            Route::get('/service-log', [ServiceLogController::class, 'index'])->name('service-log.index');
+
             // Service categories (CI admin/Service_category)
             Route::get('/service-category', [AdminServiceCategoryController::class, 'index'])->name('service-category.index');
             Route::get('/service-category/get-data', [AdminServiceCategoryController::class, 'getData'])->name('service-category.get-data');
@@ -280,6 +272,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // Orders (CI admin/Order): index/detail boleh non-owner, aksi lain owner-only.
         Route::get('/order', [AdminOrderController::class, 'index'])->name('order.index');
+        Route::get('/monitoring', [GuestPageController::class, 'monitoring'])->name('monitoring.index');
         Route::middleware('admin.owner')->group(function () {
             Route::get('/order/report', [AdminOrderReportController::class, 'index'])->name('order.report');
             Route::match(['get', 'post'], '/order/mass-edit', [AdminOrderController::class, 'massEdit'])->name('order.mass-edit');
@@ -350,6 +343,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::delete('/api-providers/{id}', [AdminApiProviderController::class, 'destroy'])->whereNumber('id')->name('api-providers.destroy');
             Route::post('/api-providers/{id}/status', [AdminApiProviderController::class, 'toggleStatus'])->whereNumber('id')->name('api-providers.status');
             Route::post('/api-providers/{id}/profile', [AdminApiProviderController::class, 'profile'])->whereNumber('id')->name('api-providers.profile');
+
+            // Log respon API provider upstream (CI admin/Service/Provider/Response) — owner-only.
+            Route::get('/services/providers/response', [ProviderResponseController::class, 'index'])->name('provider-responses.index');
 
             // Fetch layanan provider (CI Fetch_service_* + Get_services) — owner-only ditegakkan controller.
             Route::get('/fetch-service/by-id', [AdminServiceFetchController::class, 'byId'])->name('fetch-service.by-id');

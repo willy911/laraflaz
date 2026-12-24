@@ -95,6 +95,23 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
         { label: 'Pembaruan Terbaru', value: formatDateTime(deposit.updated_at) },
     ];
 
+    const detailTable = (
+        <DataTable
+            columns={detailColumns}
+            data={rows}
+            getRowId={(row, index) => String(row.id ?? index)}
+            card={false}
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+            showPagination={false}
+            defaultPageSize={100}
+            storageKey={null}
+        />
+    );
+
     return (
         <div className="space-y-6">
             {!inDialog && (
@@ -106,26 +123,16 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
                 </Button>
             )}
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Detail Deposit #{deposit.id}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <DataTable
-                        columns={detailColumns}
-                        data={rows}
-                        getRowId={(row, index) => String(row.id ?? index)}
-                        card={false}
-                        showSearch={false}
-                        showFilterToggle={false}
-                        showRowsPerPage={false}
-                        showColumnVisibility={false}
-                        showToolbar={false}
-                        defaultPageSize={100}
-                        storageKey={null}
-                    />
-                </CardContent>
-            </Card>
+            {inDialog ? (
+                detailTable
+            ) : (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Detail Deposit #{deposit.id}</CardTitle>
+                    </CardHeader>
+                    <CardContent>{detailTable}</CardContent>
+                </Card>
+            )}
 
             {!inDialog && (
                 <Card>

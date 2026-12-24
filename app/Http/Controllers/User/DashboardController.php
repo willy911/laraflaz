@@ -35,7 +35,7 @@ use Inertia\Response as InertiaResponse;
  *  - log: service_log terbaru 5. Di CI dimuat (`$log`) tetapi tidak
  *    dipakai view dashboard/template header; tetap dikirim sebagai
  *    prop aman sesuai kontrak unit ini.
- *  - lastOrders: 10 order terbaru (order_list LEFT JOIN user) untuk
+ *  - lastOrders: 5 order terbaru (order_list LEFT JOIN user) untuk
  *    marquee dashboard ala wuzzuser; hanya username yang di-mask
  *    server-side (App\Support\UsernameMask, fallback 'User' saat kosong)
  *    + nama layanan (tanpa target/id/field sensitif; username mentah
@@ -169,7 +169,7 @@ class DashboardController extends Controller
             'lastOrders' => DB::table('order_list')
                 ->leftJoin('user', 'user.id', '=', 'order_list.user_id')
                 ->orderByDesc('order_list.id')
-                ->limit(10)
+                ->limit(5)
                 ->get(['order_list.service', 'user.username'])
                 ->map(function ($row): array {
                     $masked = UsernameMask::mask($row->username !== null ? (string) $row->username : null);

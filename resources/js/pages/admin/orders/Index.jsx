@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import {
     Ban,
     ChevronDown,
@@ -42,6 +42,35 @@ const DEFAULT_ROWS_OPTIONS = [10, 15, 25, 50, 100];
 
 function filterValue(value) {
     return value === null || value === undefined ? '' : String(value);
+}
+
+function readUrlQueryParams(rawUrl) {
+    try {
+        const raw = String(rawUrl ?? '');
+        const queryIndex = raw.indexOf('?');
+
+        if (queryIndex === -1) {
+            return new URLSearchParams();
+        }
+
+        return new URLSearchParams(raw.slice(queryIndex + 1).split('#')[0]);
+    } catch {
+        return new URLSearchParams();
+    }
+}
+
+function getCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+}
+
+function firstValidationError(payload) {
+    if (!payload || typeof payload !== 'object' || !payload.errors || typeof payload.errors !== 'object') {
+        return '';
+    }
+
+    const first = Object.values(payload.errors).find((value) => typeof value === 'string' && value !== '');
+
+    return typeof first === 'string' ? first : '';
 }
 
 function displayValue(value) {
@@ -215,8 +244,129 @@ export default function OrderIndex({
 }) {
     const confirm = useConfirm();
     const rows = orders?.data ?? [];
+    const page = usePage();
 
-    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
+    const queryRef = useRef(null);
+
+    if (queryRef.current === null) {
+        const urlParams = readUrlQueryParams(page?.url);
+
+        queryRef.current = {
+            sort: urlParams.get('sort') ?? '',
+            direction: urlParams.get('direction') ?? '',
+            page: urlParams.get('page') ?? '',
+        };
+    }
+
+    const { formRef, loading, onSubmit, onChange, submitNow, submitParams } = useLiveFilterForm({
+        debounce: 200,
+        extraParams: () => {
+            queryRef.current.page = '';
+
+            return {
+                sort: queryRef.current.sort,
+                direction: queryRef.current.direction,
+                page: '',
+            };
+        },
+    });
+
+    const collectFormParams = () => {
+        const form = formRef.current;
+        const params = {};
+
+        if (!form) {
+            return params;
+        }
+
+        const formData = new FormData(form);
+
+        formData.forEach((value, key) => {
+            if (typeof value === 'string' && value !== '') {
+                params[key] = value;
+            }
+        });
+
+        return params;
+    };
+
+    const submitLiveQuery = (overrides = {}) => {
+        const patch = overrides && typeof overrides === 'object' ? overrides : {};
+        const mergeValue = (key) => {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+                return filterValue(patch[key]);
+            }
+
+            return filterValue(queryRef.current?.[key]);
+        };
+
+        queryRef.current = {
+            sort: mergeValue('sort'),
+            direction: mergeValue('direction'),
+            page: mergeValue('page'),
+        };
+
+        submitParams({
+            ...collectFormParams(),
+            sort: queryRef.current.sort,
+            direction: queryRef.current.direction,
+            page: queryRef.current.page,
+        });
+    };
+
+    const runOrderAction = async ({ endpoint, method = 'POST', body, fallbackMessage }) => {
+        const csrf = getCsrfToken();
+        let response;
+
+        try {
+            response = await fetch(endpoint, {
+                method,
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...(body ? { 'Content-Type': 'application/json' } : {}),
+                    ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
+                },
+                body: body ? JSON.stringify(body) : undefined,
+            });
+        } catch {
+            toast.error('Gagal!', { description: fallbackMessage });
+
+            return false;
+        }
+
+        let payload = null;
+
+        try {
+            payload = await response.json();
+        } catch {
+            payload = null;
+        }
+
+        if (response.ok && payload?.status !== false) {
+            const message =
+                payload && typeof payload.message === 'string' && payload.message !== ''
+                    ? payload.message
+                    : fallbackMessage;
+
+            toast.success('Berhasil!', { description: message });
+            submitLiveQuery({});
+
+            return true;
+        }
+
+        const errorMessage =
+            (payload && typeof payload.message === 'string' && payload.message !== ''
+                ? payload.message
+                : '') ||
+            firstValidationError(payload) ||
+            fallbackMessage;
+
+        toast.error('Gagal!', { description: errorMessage });
+
+        return false;
+    };
 
     // Filter Kategori/Layanan memakai Combobox: nilai disimpan di hidden input
     // uncontrolled agar FormData langsung berisi nilai baru saat submitNow().
@@ -371,31 +521,25 @@ export default function OrderIndex({
         router.get('/admin/order/mass-edit', { ids: selectedIds.join(',') });
     };
 
-    const handleStatusChange = (order, nextStatus) => {
+    const handleStatusChange = async (order, nextStatus) => {
         if (!order || order.status === nextStatus) {
             return;
         }
 
         const id = Number(order.id);
 
-        router.post(
-            `/admin/order/${order.id}/status`,
-            { status: nextStatus },
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onStart: () => setStatusUpdatingId(id),
-                onFinish: () => setStatusUpdatingId((current) => (current === id ? null : current)),
-                onError: (errors) => {
-                    const firstError =
-                        errors && typeof errors === 'object'
-                            ? Object.values(errors).find((value) => typeof value === 'string' && value !== '')
-                            : null;
+        setStatusUpdatingId(id);
 
-                    toast.error(firstError || 'Gagal mengubah status order.');
-                },
-            },
-        );
+        try {
+            await runOrderAction({
+                endpoint: `/admin/order/${order.id}/status`,
+                method: 'POST',
+                body: { status: nextStatus },
+                fallbackMessage: 'Gagal mengubah status order.',
+            });
+        } finally {
+            setStatusUpdatingId((current) => (current === id ? null : current));
+        }
     };
 
     const handleForceRefill = (order) => {
@@ -404,9 +548,12 @@ export default function OrderIndex({
             description: `Force refill order #${order.id}?`,
             confirmLabel: 'Force Refill',
             confirmVariant: 'success',
-            onConfirm: () => {
-                router.post(`/admin/order/${order.id}/force-refill`, {}, { preserveScroll: true });
-            },
+            onConfirm: () =>
+                runOrderAction({
+                    endpoint: `/admin/order/${order.id}/force-refill`,
+                    method: 'POST',
+                    fallbackMessage: 'Gagal memproses force refill order.',
+                }),
         });
     };
 
@@ -416,9 +563,12 @@ export default function OrderIndex({
             description: `Force cancel order #${order.id}?`,
             confirmLabel: 'Force Cancel',
             confirmVariant: 'warning',
-            onConfirm: () => {
-                router.post(`/admin/order/${order.id}/force-cancel`, {}, { preserveScroll: true });
-            },
+            onConfirm: () =>
+                runOrderAction({
+                    endpoint: `/admin/order/${order.id}/force-cancel`,
+                    method: 'POST',
+                    fallbackMessage: 'Gagal memproses force cancel order.',
+                }),
         });
     };
 
@@ -428,24 +578,13 @@ export default function OrderIndex({
             description: `Refund order #${order.id} ke saldo pengguna? Status order akan diubah menjadi Error dan saldo langsung dikreditkan.`,
             confirmLabel: 'Refund',
             confirmVariant: 'warning',
-            onConfirm: () => {
-                router.post(
-                    `/admin/order/${order.id}/refund`,
-                    { status: 'Error' },
-                    {
-                        preserveScroll: true,
-                        preserveState: true,
-                        onError: (errors) => {
-                            const firstError =
-                                errors && typeof errors === 'object'
-                                    ? Object.values(errors).find((value) => typeof value === 'string' && value !== '')
-                                    : null;
-
-                            toast.error(firstError || 'Gagal memproses refund order.');
-                        },
-                    },
-                );
-            },
+            onConfirm: () =>
+                runOrderAction({
+                    endpoint: `/admin/order/${order.id}/refund`,
+                    method: 'POST',
+                    body: { status: 'Error' },
+                    fallbackMessage: 'Gagal memproses refund order.',
+                }),
         });
     };
 
@@ -455,10 +594,51 @@ export default function OrderIndex({
             description: `Hapus order #${order.id}?`,
             confirmLabel: 'Hapus',
             confirmVariant: 'destructive',
-            onConfirm: () => {
-                router.delete(`/admin/order/${order.id}`, { preserveScroll: true });
-            },
+            onConfirm: () =>
+                runOrderAction({
+                    endpoint: `/admin/order/${order.id}`,
+                    method: 'DELETE',
+                    fallbackMessage: 'Gagal menghapus order.',
+                }),
         });
+    };
+
+    const resetFilters = () => {
+        const form = formRef.current;
+
+        if (form) {
+            ['search', 'api_id', 'status'].forEach((name) => {
+                const field = form.elements.namedItem(name);
+
+                if (field && 'value' in field) {
+                    field.value = '';
+                }
+            });
+
+            const rowsField = form.elements.namedItem('rows');
+
+            if (rowsField && 'value' in rowsField) {
+                const defaultRows = resolvedRowsOptions.includes('15')
+                    ? '15'
+                    : (resolvedRowsOptions[0] ?? '15');
+
+                rowsField.value = defaultRows;
+            }
+        }
+
+        setCategoryId('');
+        setServiceId('');
+
+        if (categoryInputRef.current) {
+            categoryInputRef.current.value = '';
+        }
+
+        if (serviceInputRef.current) {
+            serviceInputRef.current.value = '';
+        }
+
+        queryRef.current = { ...queryRef.current, page: '' };
+        submitLiveQuery({ page: '' });
     };
 
     const openDetail = async (id) => {
@@ -864,11 +1044,9 @@ export default function OrderIndex({
                             </div>
                             <div className="flex items-center gap-2">
                                 <Button type="submit">Filter</Button>
-                                <Button variant="outline" asChild>
-                                    <Link href="/admin/order">
-                                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                        Reset
-                                    </Link>
+                                <Button type="button" variant="outline" onClick={resetFilters}>
+                                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                                    Reset
                                 </Button>
                             </div>
                         </form>
@@ -886,6 +1064,7 @@ export default function OrderIndex({
                     showRowsPerPage={false}
                     showFilterCard={false}
                     storageKey="table_admin_orders_index"
+                    onServerQueryChange={(changes) => submitLiveQuery(changes)}
                     rowSelection={rowSelection}
                     onRowSelectionChange={handleRowSelectionChange}
                     additionalButton={

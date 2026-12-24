@@ -94,6 +94,7 @@ const NAV_MENU = [
             { label: 'Rekomendasi Layanan', href: '/admin/service-recommended' },
             { label: 'Kategori Layanan', href: '/admin/service-category' },
             { label: 'Layanan', href: '/admin/service' },
+            { label: 'Service Log', href: '/admin/service-log' },
             { label: 'Harga Khusus', href: '/admin/custom-prices' },
         ],
     },
@@ -113,6 +114,7 @@ const NAV_MENU = [
         children: [
             { label: 'Pesanan', href: '/admin/order' },
             { label: 'Refill', href: '/admin/refill' },
+            { label: 'Monitoring', href: '/admin/monitoring' },
         ],
     },
     {
@@ -144,6 +146,7 @@ const NAV_MENU = [
             { label: 'Admin Masuk', href: '/admin/login-admin-log' },
             { label: 'Penggunaan Saldo', href: '/admin/balance-log' },
             { label: 'Mutasi Bank', href: '/admin/bank-mutation' },
+            { label: 'Respon API', href: '/admin/services/providers/response' },
         ],
     },
     { label: 'Informasi', href: '/admin/info', icon: Newspaper },

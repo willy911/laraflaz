@@ -284,6 +284,37 @@ class CronSyncServicesCommand extends Command
             }
         }
 
+        $oldRefill = (int) $service->is_refill;
+        $newRefill = (int) $refill;
+        $oldCancel = (int) $service->is_cancel;
+        $newCancel = (int) $cancel;
+
+        if ($oldRefill !== $newRefill) {
+            $refillEnabled = $newRefill === 1;
+
+            ServiceLog::query()->create([
+                'service_id' => $service->id,
+                'name' => $service->name,
+                'type' => $refillEnabled ? 'REFILL AKTIF' : 'REFILL NONAKTIF',
+                'note' => 'Dari '.$this->supportLabel($oldRefill, 'Refill').' menjadi '.$this->supportLabel($newRefill, 'Refill'),
+                'update_type' => $refillEnabled ? 'REFILL ENABLED' : 'REFILL DISABLED',
+                'updated_at' => $now,
+            ]);
+        }
+
+        if ($oldCancel !== $newCancel) {
+            $cancelEnabled = $newCancel === 1;
+
+            ServiceLog::query()->create([
+                'service_id' => $service->id,
+                'name' => $service->name,
+                'type' => $cancelEnabled ? 'CANCEL AKTIF' : 'CANCEL NONAKTIF',
+                'note' => 'Dari '.$this->supportLabel($oldCancel, 'Cancel').' menjadi '.$this->supportLabel($newCancel, 'Cancel'),
+                'update_type' => $cancelEnabled ? 'CANCEL ENABLED' : 'CANCEL DISABLED',
+                'updated_at' => $now,
+            ]);
+        }
+
         Service::query()
             ->where('api_id', $api->id)
             ->where('api_service_id', $key)
@@ -300,6 +331,14 @@ class CronSyncServicesCommand extends Command
             ]);
 
         $this->info('ID: '.$service->id.' | Layanan: '.$service->name);
+    }
+
+    /**
+     * Label dukungan refill/cancel untuk note service_log.
+     */
+    private function supportLabel(int $flag, string $feature): string
+    {
+        return $flag === 1 ? 'support '.$feature : 'Tidak support '.$feature;
     }
 
     /**

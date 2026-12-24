@@ -1,8 +1,119 @@
-import { Link } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import { cn, formatInteger } from '../../lib/utils.js';
+import { useApplyLiveProps } from '../live-props.jsx';
 import { Button } from '../ui/button.jsx';
+
+const VERSION_RELOAD_KEY = 'flazpedia.live-pagination.version-reload';
+
+/**
+ * Versi aset Inertia untuk header `X-Inertia-Version`. Utamakan dari
+ * `usePage().version`; bila tidak ada, fallback ke JSON `data-page` di DOM.
+ */
+function resolveInertiaVersion(pageVersion) {
+    if (pageVersion !== undefined && pageVersion !== null && String(pageVersion) !== '') {
+        return String(pageVersion);
+    }
+
+    try {
+        const raw = document.getElementById('app')?.dataset?.page;
+
+        if (!raw) {
+            return '';
+        }
+
+        const parsed = JSON.parse(raw);
+        const version = parsed?.version;
+
+        return version !== undefined && version !== null ? String(version) : '';
+    } catch {
+        return '';
+    }
+}
+
+function readPageFromUrl(url) {
+    if (typeof url !== 'string' || url === '') {
+        return null;
+    }
+
+    const queryIndex = url.indexOf('?');
+
+    if (queryIndex === -1) {
+        return null;
+    }
+
+    try {
+        const search = url.slice(queryIndex + 1).split('#')[0];
+        const raw = new URLSearchParams(search).get('page');
+
+        if (raw === null || raw === '') {
+            return null;
+        }
+
+        const page = Number.parseInt(raw, 10);
+
+        return Number.isFinite(page) && page > 0 ? page : null;
+    } catch {
+        return null;
+    }
+}
+
+function isPreviousLinkLabel(label) {
+    const rawLabel = String(label ?? '');
+
+    return (
+        /prev/i.test(rawLabel) ||
+        /sebelumnya/i.test(rawLabel) ||
+        rawLabel.includes('&laquo;') ||
+        rawLabel.includes('«')
+    );
+}
+
+function isNextLinkLabel(label) {
+    const rawLabel = String(label ?? '');
+
+    return (
+        /next/i.test(rawLabel) ||
+        /berikutnya/i.test(rawLabel) ||
+        /selanjutnya/i.test(rawLabel) ||
+        rawLabel.includes('&raquo;') ||
+        rawLabel.includes('»')
+    );
+}
+
+function resolvePageNumber(link, { isPrevious = false, isNext = false, currentPage = 1 } = {}) {
+    const fromUrl = readPageFromUrl(link?.url);
+
+    if (fromUrl !== null) {
+        return fromUrl;
+    }
+
+    const label = String(link?.label ?? '')
+        .replace(/<[^>]*>/g, '')
+        .trim();
+
+    if (/^\d+$/.test(label)) {
+        const page = Number.parseInt(label, 10);
+
+        if (Number.isFinite(page) && page > 0) {
+            return page;
+        }
+    }
+
+    const current = Number.parseInt(String(currentPage ?? 1), 10) || 1;
+
+    if (isPrevious && current > 1) {
+        return current - 1;
+    }
+
+    if (isNext) {
+        return current + 1;
+    }
+
+    return null;
+}
 
 function buildPageNumbers(pageCount, currentPage) {
     if (pageCount <= 7) {
@@ -30,7 +141,109 @@ function buildPageNumbers(pageCount, currentPage) {
     return pages;
 }
 
-export function DataTablePagination({ table, tableData, serverPaginated }) {
+export function DataTablePagination({ table, tableData, serverPaginated, onPageChange, onLoadingChange }) {
+    const page = usePage();
+    const applyLiveProps = useApplyLiveProps();
+    const [pageLoading, setPageLoading] = useState(false);
+    const loadingRef = useRef(false);
+    const reloadAttemptedRef = useRef(false);
+    const pageVersionRef = useRef(page?.version);
+
+    pageVersionRef.current = page?.version;
+
+    const goToPage = async (linkUrl) => {
+        if (typeof linkUrl !== 'string' || linkUrl === '' || loadingRef.current) {
+            return;
+        }
+
+        if (typeof applyLiveProps !== 'function') {
+            router.get(
+                linkUrl,
+                {},
+                {
+                    preserveState: true,
+                    preserveScroll: true,
+                    preserveUrl: true,
+                    replace: true,
+                },
+            );
+
+            return;
+        }
+
+        const version = resolveInertiaVersion(pageVersionRef.current);
+        const headers = {
+            Accept: 'text/html, application/xhtml+xml',
+            'X-Inertia': 'true',
+            'X-Inertia-Version': version,
+            'X-Requested-With': 'XMLHttpRequest',
+        };
+
+        loadingRef.current = true;
+        setPageLoading(true);
+        onLoadingChange?.(true);
+
+        try {
+            const response = await fetch(linkUrl, {
+                method: 'GET',
+                headers,
+                credentials: 'same-origin',
+            });
+
+            if (response.status === 409) {
+                // Versi aset berubah: Inertia meminta reload penuh; lakukan sekali saja.
+                if (!reloadAttemptedRef.current) {
+                    reloadAttemptedRef.current = true;
+
+                    let alreadyTried = false;
+
+                    try {
+                        const stored = window.sessionStorage.getItem(VERSION_RELOAD_KEY);
+
+                        if (stored !== null && stored === version) {
+                            alreadyTried = true;
+                        } else {
+                            window.sessionStorage.setItem(VERSION_RELOAD_KEY, version);
+                        }
+                    } catch {
+                        // sessionStorage tidak tersedia: cukup guard per-mount.
+                    }
+
+                    if (!alreadyTried) {
+                        window.location.reload();
+                    }
+                }
+
+                return;
+            }
+
+            if (!response.ok) {
+                return;
+            }
+
+            let data = null;
+
+            try {
+                data = await response.json();
+            } catch {
+                return;
+            }
+
+            if (!data || typeof data !== 'object' || !data.props || typeof data.props !== 'object') {
+                return;
+            }
+
+            applyLiveProps(data.props);
+            reloadAttemptedRef.current = false;
+        } catch {
+            // Gagal jaringan: biarkan data lama tanpa crash.
+        } finally {
+            loadingRef.current = false;
+            setPageLoading(false);
+            onLoadingChange?.(false);
+        }
+    };
+
     const selectedCount = Object.keys(table.getState().rowSelection ?? {}).length;
     const isServer =
         serverPaginated !== undefined
@@ -50,11 +263,13 @@ export function DataTablePagination({ table, tableData, serverPaginated }) {
             ? `Menampilkan ${formatInteger(from)} sampai ${formatInteger(to)} dari ${formatInteger(total)} data`
             : `Total ${formatInteger(total)} data`;
         const links = Array.isArray(tableData?.links) ? tableData.links : [];
+        const hasPageChangeHandler = typeof onPageChange === 'function';
+        const currentPage = Number.parseInt(String(tableData?.current_page ?? 1), 10) || 1;
 
         const renderLinkContent = (link) => {
             const rawLabel = String(link?.label ?? '');
-            const isPrevious = /prev/i.test(rawLabel) || rawLabel.includes('&laquo;') || rawLabel.includes('«');
-            const isNext = /next/i.test(rawLabel) || rawLabel.includes('&raquo;') || rawLabel.includes('»');
+            const isPrevious = isPreviousLinkLabel(rawLabel);
+            const isNext = isNextLinkLabel(rawLabel);
 
             if (isPrevious) {
                 return <ChevronLeft className="h-4 w-4" />;
@@ -75,7 +290,7 @@ export function DataTablePagination({ table, tableData, serverPaginated }) {
                 </div>
 
                 {links.length > 0 && (
-                    <div className="flex items-center space-x-2">
+                    <div className="flex items-center space-x-2" aria-busy={pageLoading}>
                         {links.map((link, index) => {
                             const rawLabel = String(link?.label ?? '');
                             const isDots =
@@ -91,10 +306,8 @@ export function DataTablePagination({ table, tableData, serverPaginated }) {
                                 );
                             }
 
-                            const isPrevious =
-                                /prev/i.test(rawLabel) || rawLabel.includes('&laquo;') || rawLabel.includes('«');
-                            const isNext =
-                                /next/i.test(rawLabel) || rawLabel.includes('&raquo;') || rawLabel.includes('»');
+                            const isPrevious = isPreviousLinkLabel(rawLabel);
+                            const isNext = isNextLinkLabel(rawLabel);
                             const isDisabled = Boolean(link?.active) || !link?.url;
                             const labelText = isPrevious
                                 ? 'Halaman sebelumnya'
@@ -120,22 +333,56 @@ export function DataTablePagination({ table, tableData, serverPaginated }) {
                                 );
                             }
 
-                            return (
-                                <Button
-                                    key={index}
-                                    variant="outline"
-                                    size="sm"
-                                    className={buttonClass}
-                                    asChild
-                                >
-                                    <Link
-                                        href={link.url}
-                                        preserveScroll
-                                        preserveState
+                            if (hasPageChangeHandler) {
+                                const pageNumber = resolvePageNumber(link, {
+                                    isPrevious,
+                                    isNext,
+                                    currentPage,
+                                });
+
+                                if (pageNumber === null) {
+                                    return (
+                                        <Button
+                                            key={index}
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className={buttonClass}
+                                            disabled
+                                            aria-label={labelText}
+                                        >
+                                            {renderLinkContent(link)}
+                                        </Button>
+                                    );
+                                }
+
+                                return (
+                                    <Button
+                                        key={index}
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className={buttonClass}
+                                        onClick={() => onPageChange(pageNumber)}
                                         aria-label={labelText}
                                     >
                                         {renderLinkContent(link)}
-                                    </Link>
+                                    </Button>
+                                );
+                            }
+
+                            return (
+                                <Button
+                                    key={index}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className={buttonClass}
+                                    onClick={() => goToPage(link.url)}
+                                    disabled={pageLoading}
+                                    aria-label={labelText}
+                                >
+                                    {renderLinkContent(link)}
                                 </Button>
                             );
                         })}

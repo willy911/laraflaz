@@ -115,6 +115,8 @@ class RouteSmokeTest extends TestCase
             '/admin/service-category' => 'admin/service-categories/Index',
             '/admin/service-category/create' => 'admin/service-categories/Create',
             '/admin/order' => 'admin/orders/Index',
+            '/admin/service-log' => 'guest/ServiceLog',
+            '/admin/monitoring' => 'guest/Monitoring',
             '/admin/deposit' => 'admin/deposits/Index',
             '/admin/deposit-method' => 'admin/deposit-methods/Index',
             '/admin/deposit-method/create' => 'admin/deposit-methods/Create',
@@ -249,6 +251,25 @@ class RouteSmokeTest extends TestCase
 
         // CI Auth::index: user yang sudah login membuka "/" diarahkan ke Dashboard.
         $this->get('/')->assertRedirect('/dashboard');
+    }
+
+    public function test_admin_monitoring_renders_when_public_feature_is_off(): void
+    {
+        $admin = Admin::query()->first();
+        if (! $admin) {
+            $this->markTestSkipped('Tidak ada baris admin di database untuk smoke test.');
+        }
+
+        $this->actingAs($admin, 'admin');
+
+        $this->withWebsiteConfig(['monitoring_show' => 'off'], function (): void {
+            $this->get('/admin/monitoring')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('guest/Monitoring')
+                    ->where('enabled', false)
+                );
+        });
     }
 
     public function test_feature_gated_pages_return_not_found_when_disabled(): void

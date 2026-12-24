@@ -792,6 +792,94 @@ class UserOrderActionsTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_refill_and_cancel_truncate_long_service_and_target_to_legacy_varchar_width(): void
+    {
+        // order_list.service/target bertipe text (utf8mb3), sedangkan kolom
+        // cancel_list/refill_list adalah varchar(111). Susun nilai >111 karakter:
+        // 111 karakter pertama memuat multibyte BMP (é, 中) dan emoji 4-byte
+        // diletakkan SETELAH batas potong (via mojibake agar bisa disimpan di
+        // order_list utf8mb3 lalu dipulihkan accessor service).
+        $emojiMojibake = mb_convert_encoding('🚀', 'UTF-8', 'Windows-1252');
+
+        $serviceCore = str_repeat('S', 108) . 'é中Z';
+        $this->assertSame(111, mb_strlen($serviceCore, 'UTF-8'));
+        $serviceStored = $serviceCore . $emojiMojibake . str_repeat('x', 20);
+
+        $targetCore = 'https://example.test/' . self::PREFIX . '/' . str_repeat('t', 70) . 'é中Z';
+        $this->assertSame(111, mb_strlen($targetCore, 'UTF-8'));
+        $targetStored = $targetCore . $emojiMojibake . str_repeat('y', 20);
+
+        $refillOrderId = $this->createOrderRow($this->testUser, [
+            'service' => $serviceStored,
+            'target' => $targetStored,
+            'status' => 'Success',
+            'is_refill' => 1,
+            'next_refill' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $cancelOrderId = $this->createOrderRow($this->testUser, [
+            'service' => $serviceStored,
+            'target' => $targetStored,
+            'status' => 'Pending',
+            'is_cancel' => 1,
+            'next_cancel' => now()->subDay()->toDateTimeString(),
+        ]);
+
+        $refillOrder = OrderList::query()->findOrFail($refillOrderId);
+        $this->assertStringContainsString('🚀', (string) $refillOrder->service);
+        $expectedService = mb_substr((string) $refillOrder->service, 0, 111, 'UTF-8');
+        $this->assertSame($serviceCore, $expectedService);
+
+        $refillResponse = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/refill/' . $refillOrderId)
+            ->assertOk()
+            ->assertJson([
+                'status' => true,
+                'message' => 'Refill berhasil diproses',
+                'data' => ['order_id' => $refillOrderId],
+            ]);
+
+        $refillId = (int) $refillResponse->json('data.refill_id');
+        $this->assertGreaterThan(0, $refillId);
+
+        $refill = DB::table('refill_list')->where('id', $refillId)->first();
+        $this->assertNotNull($refill, 'Refill dengan service/target panjang harus membuat baris refill_list.');
+        $this->assertSame($expectedService, $refill->service);
+        $this->assertSame($serviceCore, $refill->service);
+        $this->assertSame($targetCore, $refill->target);
+        $this->assertSame(111, mb_strlen((string) $refill->service, 'UTF-8'));
+        $this->assertSame(111, mb_strlen((string) $refill->target, 'UTF-8'));
+        $this->assertTrue(mb_check_encoding((string) $refill->service, 'UTF-8'));
+        $this->assertTrue(mb_check_encoding((string) $refill->target, 'UTF-8'));
+        $this->assertSame('Pending', (string) $refill->status);
+
+        $cancelResponse = $this->actingAs($this->testUser, 'web')
+            ->postJson('/order/cancel/' . $cancelOrderId)
+            ->assertOk()
+            ->assertJson([
+                'status' => true,
+                'message' => 'Cancel berhasil diproses, Mohon tunggu 10-20 Menit',
+                'data' => ['order_id' => $cancelOrderId],
+            ]);
+
+        $cancelId = (int) $cancelResponse->json('data.cancel_id');
+        $this->assertGreaterThan(0, $cancelId);
+
+        $cancel = DB::table('cancel_list')->where('id', $cancelId)->first();
+        $this->assertNotNull($cancel, 'Cancel dengan service/target panjang harus membuat baris cancel_list.');
+        $this->assertSame($expectedService, $cancel->service);
+        $this->assertSame($serviceCore, $cancel->service);
+        $this->assertSame($targetCore, $cancel->target);
+        $this->assertSame(111, mb_strlen((string) $cancel->service, 'UTF-8'));
+        $this->assertSame(111, mb_strlen((string) $cancel->target, 'UTF-8'));
+        $this->assertTrue(mb_check_encoding((string) $cancel->service, 'UTF-8'));
+        $this->assertTrue(mb_check_encoding((string) $cancel->target, 'UTF-8'));
+        $this->assertLessThanOrEqual(111, mb_strlen((string) $cancel->api_cancel_id, 'UTF-8'));
+        $this->assertLessThanOrEqual(111, mb_strlen((string) $cancel->api_log_cancel, 'UTF-8'));
+
+        Http::assertSentCount(2);
+    }
+
     public function test_manual_provider_refill_and_cancel_run_without_http(): void
     {
         $manualApiId = $this->createApiFixture(manual: true);

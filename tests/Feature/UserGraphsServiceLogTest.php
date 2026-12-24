@@ -360,6 +360,48 @@ class UserGraphsServiceLogTest extends TestCase
         }
     }
 
+    public function test_service_log_accepts_refill_enabled_filter(): void
+    {
+        $logId = (int) DB::table('service_log')->insertGetId([
+            'service_id' => '999999',
+            'name' => self::LOG_NAME,
+            'type' => 'REFILL AKTIF',
+            'note' => 'Dari 0 menjadi 1',
+            'update_type' => 'REFILL ENABLED',
+            'updated_at' => now()->toDateTimeString(),
+        ]);
+        $this->ids['service_log'] = $logId;
+
+        [$component, $props] = $this->inertia(
+            app(ServiceLogController::class)->index(
+                Request::create(
+                    '/page/service-log',
+                    'GET',
+                    ['type' => 'REFILL ENABLED'],
+                    [],
+                    [],
+                    ['HTTP_X_INERTIA' => 'true']
+                )
+            )
+        );
+
+        $this->assertSame('guest/ServiceLog', $component);
+        $this->assertSame('REFILL ENABLED', $props['filters']['type']);
+
+        $options = collect($props['typeOptions'] ?? [])->pluck('label', 'value');
+        $this->assertSame('Refill Diaktifkan', $options['REFILL ENABLED'] ?? null);
+        foreach (['REFILL ENABLED', 'REFILL DISABLED', 'CANCEL ENABLED', 'CANCEL DISABLED'] as $value) {
+            $this->assertTrue($options->has($value), 'Opsi filter '.$value.' harus tersedia.');
+        }
+
+        $rows = $props['logs']['data'] ?? [];
+        $this->assertNotEmpty($rows);
+        $this->assertContains($logId, array_column($rows, 'id'));
+        foreach ($rows as $row) {
+            $this->assertSame('REFILL ENABLED', $row['update_type']);
+        }
+    }
+
     /**
      * @return array{0: string|null, 1: array<string, mixed>}
      */

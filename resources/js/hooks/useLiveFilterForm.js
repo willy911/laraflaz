@@ -61,18 +61,20 @@ function buildUrl(action, params) {
  * @param {string[]} [options.only] prop parsial Inertia yang ingin dimuat ulang
  * @param {number} [options.debounce] jeda (ms) sebelum submit otomatis
  * @param {string} [options.action] endpoint tujuan; default pathname saat ini
- * @returns {{formRef: React.RefObject<HTMLFormElement>, loading: boolean, onSubmit: (event?: Event) => void, onChange: (event?: Event) => void, submitNow: () => void}}
+ * @param {() => object} [options.extraParams] parameter tambahan yang di-merge
+ *   setelah FormData (nilai `''`/null/undefined menghapus key terkait)
+ * @returns {{formRef: React.RefObject<HTMLFormElement>, loading: boolean, onSubmit: (event?: Event) => void, onChange: (event?: Event) => void, submitNow: () => void, submitParams: (params: object) => void}}
  */
-export default function useLiveFilterForm({ only = [], debounce = 250, action } = {}) {
+export default function useLiveFilterForm({ only = [], debounce = 250, action, extraParams } = {}) {
     const formRef = useRef(null);
     const timerRef = useRef(null);
     const abortRef = useRef(null);
     const sequenceRef = useRef(0);
     const reloadAttemptedRef = useRef(false);
     const [loading, setLoading] = useState(false);
-    const optionsRef = useRef({ only, debounce, action });
+    const optionsRef = useRef({ only, debounce, action, extraParams });
 
-    optionsRef.current = { only, debounce, action };
+    optionsRef.current = { only, debounce, action, extraParams };
 
     const page = usePage();
     const pageVersionRef = useRef(page?.version);
@@ -93,21 +95,32 @@ export default function useLiveFilterForm({ only = [], debounce = 250, action } 
         }
     }, []);
 
-    const submit = useCallback(() => {
-        const form = formRef.current;
-
-        if (!form) {
-            return;
-        }
-
-        const formData = new FormData(form);
+    const runRequest = useCallback((rawParams) => {
         const params = {};
 
-        formData.forEach((value, key) => {
-            if (typeof value === 'string' && value !== '') {
-                params[key] = value;
-            }
-        });
+        if (rawParams && typeof rawParams === 'object') {
+            Object.entries(rawParams).forEach(([key, value]) => {
+                if (value === null || value === undefined) {
+                    return;
+                }
+
+                if (typeof value === 'string') {
+                    if (value !== '') {
+                        params[key] = value;
+                    }
+
+                    return;
+                }
+
+                if (typeof value === 'number' || typeof value === 'boolean') {
+                    const normalized = String(value);
+
+                    if (normalized !== '') {
+                        params[key] = normalized;
+                    }
+                }
+            });
+        }
 
         const current = optionsRef.current;
         const onlyFields = (Array.isArray(current.only) ? current.only : []).filter(
@@ -217,6 +230,58 @@ export default function useLiveFilterForm({ only = [], debounce = 250, action } 
         })();
     }, []);
 
+    const submit = useCallback(() => {
+        const form = formRef.current;
+
+        if (!form) {
+            return;
+        }
+
+        const formData = new FormData(form);
+        const params = {};
+
+        formData.forEach((value, key) => {
+            if (typeof value === 'string' && value !== '') {
+                params[key] = value;
+            }
+        });
+
+        const extra =
+            typeof optionsRef.current.extraParams === 'function'
+                ? optionsRef.current.extraParams()
+                : null;
+
+        if (extra && typeof extra === 'object') {
+            Object.entries(extra).forEach(([key, value]) => {
+                if (value === null || value === undefined || value === '') {
+                    delete params[key];
+
+                    return;
+                }
+
+                if (typeof value === 'string') {
+                    params[key] = value;
+
+                    return;
+                }
+
+                if (typeof value === 'number' || typeof value === 'boolean') {
+                    params[key] = String(value);
+                }
+            });
+        }
+
+        runRequest(params);
+    }, [runRequest]);
+
+    const submitParams = useCallback(
+        (params) => {
+            clearTimer();
+            runRequest(params);
+        },
+        [clearTimer, runRequest],
+    );
+
     const submitNow = useCallback(() => {
         clearTimer();
         submit();
@@ -278,5 +343,5 @@ export default function useLiveFilterForm({ only = [], debounce = 250, action } 
         [clearTimer],
     );
 
-    return { formRef, loading, onSubmit, onChange, submitNow };
+    return { formRef, loading, onSubmit, onChange, submitNow, submitParams };
 }

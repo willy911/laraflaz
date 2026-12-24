@@ -7,6 +7,7 @@ import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { Separator } from '../../../components/ui/separator.jsx';
 import { Textarea } from '../../../components/ui/textarea.jsx';
 import { formatDateTime } from '../../../lib/utils.js';
 
@@ -139,6 +140,91 @@ export function TicketDetailContent({ ticket, replies = [], statuses = [], inDia
         { label: 'Pembaharuan Terakhir', value: formatDateTime(ticket.updated_at) },
     ];
 
+    const detailTable = (
+        <DataTable
+            columns={detailColumns}
+            data={rows}
+            getRowId={(row, index) => String(row.id ?? index)}
+            card={false}
+            showSearch={false}
+            showFilterToggle={false}
+            showRowsPerPage={false}
+            showColumnVisibility={false}
+            showToolbar={false}
+            showPagination={false}
+            defaultPageSize={100}
+            storageKey={null}
+        />
+    );
+
+    const conversationContent =
+        replies.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Belum ada balasan.</p>
+        ) : (
+            <ol className="space-y-4">
+                {replies.map((reply) => (
+                    <li
+                        key={reply.id}
+                        className={`w-fit max-w-[85%] rounded-lg border p-4 ${
+                            reply.sender === 'admin'
+                                ? 'ml-auto border-primary/20 bg-primary/10'
+                                : 'mr-auto bg-muted/50'
+                        }`}
+                    >
+                        <p className="mb-1 text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                            {reply.sender_label ?? (reply.sender === 'admin' ? 'Admin' : 'User')}
+                            {reply.created_at ? ` • ${formatDateTime(reply.created_at)}` : ''}
+                        </p>
+                        <p className="text-sm break-words whitespace-pre-wrap">{reply.message ?? reply.msg}</p>
+                    </li>
+                ))}
+            </ol>
+        );
+
+    const replyFormContent = (
+        <form onSubmit={submitReply} className="space-y-3">
+            <div className="grid gap-2">
+                <Label htmlFor="ticket-reply">Pesan balasan</Label>
+                <Textarea
+                    id="ticket-reply"
+                    value={replyForm.data.message}
+                    onChange={(e) => replyForm.setData('message', e.target.value)}
+                    rows={4}
+                    placeholder="Tulis balasan..."
+                />
+                {replyForm.errors.message && <p className="text-sm text-destructive">{replyForm.errors.message}</p>}
+            </div>
+            <Button type="submit" disabled={replyForm.processing}>
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {replyForm.processing ? 'Mengirim...' : 'Kirim Balasan'}
+            </Button>
+        </form>
+    );
+
+    const statusFormContent = (
+        <form onSubmit={submitStatus} className="flex flex-wrap items-end gap-3">
+            <div className="grid w-52 gap-2">
+                <Label htmlFor="ticket-status">Status</Label>
+                <select
+                    id="ticket-status"
+                    value={statusForm.data.status}
+                    onChange={(e) => statusForm.setData('status', e.target.value)}
+                    className={SELECT_CLASS}
+                >
+                    {statuses.map((status) => (
+                        <option key={status} value={status}>
+                            {status}
+                        </option>
+                    ))}
+                </select>
+                {statusForm.errors.status && <p className="text-sm text-destructive">{statusForm.errors.status}</p>}
+            </div>
+            <Button type="submit" disabled={statusForm.processing}>
+                {statusForm.processing ? 'Menyimpan...' : 'Simpan Status'}
+            </Button>
+        </form>
+    );
+
     return (
         <div className="space-y-6">
             {!inDialog && (
@@ -150,123 +236,76 @@ export function TicketDetailContent({ ticket, replies = [], statuses = [], inDia
                 </Button>
             )}
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Detail Tiket #{ticket.id}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <DataTable
-                        columns={detailColumns}
-                        data={rows}
-                        getRowId={(row, index) => String(row.id ?? index)}
-                        card={false}
-                        showSearch={false}
-                        showFilterToggle={false}
-                        showRowsPerPage={false}
-                        showColumnVisibility={false}
-                        showToolbar={false}
-                        defaultPageSize={100}
-                        storageKey={null}
-                    />
-                </CardContent>
-            </Card>
+            {inDialog ? (
+                <>
+                    <section className="space-y-3">
+                        <h3 className="text-base font-semibold text-foreground">Informasi Tiket</h3>
+                        {detailTable}
+                    </section>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Percakapan</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    {replies.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">Belum ada balasan.</p>
-                    ) : (
-                        <ol className="space-y-4">
-                            {replies.map((reply) => (
-                                <li
-                                    key={reply.id}
-                                    className={`w-fit max-w-[85%] rounded-lg border p-4 ${
-                                        reply.sender === 'admin'
-                                            ? 'ml-auto border-primary/20 bg-primary/10'
-                                            : 'mr-auto bg-muted/50'
-                                    }`}
-                                >
-                                    <p className="mb-1 text-xs font-bold tracking-wide text-muted-foreground uppercase">
-                                        {reply.sender_label ?? (reply.sender === 'admin' ? 'Admin' : 'User')}
-                                        {reply.created_at ? ` • ${formatDateTime(reply.created_at)}` : ''}
-                                    </p>
-                                    <p className="text-sm break-words whitespace-pre-wrap">{reply.message ?? reply.msg}</p>
-                                </li>
-                            ))}
-                        </ol>
-                    )}
-                </CardContent>
-            </Card>
+                    <Separator />
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Balas Tiket</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={submitReply} className="space-y-3">
-                        <div className="grid gap-2">
-                            <Label htmlFor="ticket-reply">Pesan balasan</Label>
-                            <Textarea
-                                id="ticket-reply"
-                                value={replyForm.data.message}
-                                onChange={(e) => replyForm.setData('message', e.target.value)}
-                                rows={4}
-                                placeholder="Tulis balasan..."
-                            />
-                            {replyForm.errors.message && <p className="text-sm text-destructive">{replyForm.errors.message}</p>}
-                        </div>
-                        <Button type="submit" disabled={replyForm.processing}>
-                            <Send className="h-4 w-4" aria-hidden="true" />
-                            {replyForm.processing ? 'Mengirim...' : 'Kirim Balasan'}
-                        </Button>
-                    </form>
-                </CardContent>
-            </Card>
+                    <section className="space-y-3">
+                        <h3 className="text-base font-semibold text-foreground">Percakapan</h3>
+                        {conversationContent}
+                    </section>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>Ubah Status</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={submitStatus} className="flex flex-wrap items-end gap-3">
-                        <div className="grid w-52 gap-2">
-                            <Label htmlFor="ticket-status">Status</Label>
-                            <select
-                                id="ticket-status"
-                                value={statusForm.data.status}
-                                onChange={(e) => statusForm.setData('status', e.target.value)}
-                                className={SELECT_CLASS}
-                            >
-                                {statuses.map((status) => (
-                                    <option key={status} value={status}>
-                                        {status}
-                                    </option>
-                                ))}
-                            </select>
-                            {statusForm.errors.status && <p className="text-sm text-destructive">{statusForm.errors.status}</p>}
-                        </div>
-                        <Button type="submit" disabled={statusForm.processing}>
-                            {statusForm.processing ? 'Menyimpan...' : 'Simpan Status'}
-                        </Button>
-                    </form>
-                </CardContent>
-            </Card>
+                    <Separator />
 
-            {!inDialog && (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Aksi Admin</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <Button type="button" variant="destructive" onClick={handleDelete}>
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            Hapus Tiket
-                        </Button>
-                    </CardContent>
-                </Card>
+                    <section className="space-y-3">
+                        <h3 className="text-base font-semibold text-foreground">Balas Tiket</h3>
+                        {replyFormContent}
+                    </section>
+
+                    <Separator />
+
+                    <section className="space-y-3">
+                        <h3 className="text-base font-semibold text-foreground">Ubah Status</h3>
+                        {statusFormContent}
+                    </section>
+                </>
+            ) : (
+                <>
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Detail Tiket #{ticket.id}</CardTitle>
+                        </CardHeader>
+                        <CardContent>{detailTable}</CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Percakapan</CardTitle>
+                        </CardHeader>
+                        <CardContent>{conversationContent}</CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Balas Tiket</CardTitle>
+                        </CardHeader>
+                        <CardContent>{replyFormContent}</CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Ubah Status</CardTitle>
+                        </CardHeader>
+                        <CardContent>{statusFormContent}</CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Aksi Admin</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <Button type="button" variant="destructive" onClick={handleDelete}>
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                Hapus Tiket
+                            </Button>
+                        </CardContent>
+                    </Card>
+                </>
             )}
         </div>
     );

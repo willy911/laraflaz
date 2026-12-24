@@ -657,21 +657,12 @@ function MainPanel({ data, setData, errors, activePreset, onApplyPreset, provide
         syncRows([...defaultParameters, { key: nextKey, value: '' }]);
     }
 
-    function changeApiId(value) {
-        if (defaultParameters.some((row) => row.key === 'api_id')) {
-            syncRows(defaultParameters.map((row) => (row.key === 'api_id' ? { ...row, value } : row)));
-            return;
-        }
-
-        syncRows([...defaultParameters, { key: 'api_id', value }]);
-    }
-
     return (
         <div className="space-y-4">
             <div className="grid gap-2">
                 <h5 className="text-base font-semibold">1. Settings</h5>
 
-                <div className="grid items-start gap-4 lg:grid-cols-4">
+                <div className="grid items-start gap-4 lg:grid-cols-3">
                     <div className="grid gap-2">
                         <Label htmlFor="provider-name" isRequired>
                             Name
@@ -683,17 +674,6 @@ function MainPanel({ data, setData, errors, activePreset, onApplyPreset, provide
                             onChange={(event) => setData('name', event.target.value)}
                         />
                         <FieldError errors={errors} name="name" />
-                    </div>
-
-                    <div className="grid gap-2">
-                        <Label htmlFor="provider-api-id">API ID</Label>
-                        <Input
-                            id="provider-api-id"
-                            type="text"
-                            value={data.api_id}
-                            onChange={(event) => changeApiId(event.target.value)}
-                        />
-                        <FieldError errors={errors} name="api_id" />
                     </div>
 
                     <div className="grid gap-2">

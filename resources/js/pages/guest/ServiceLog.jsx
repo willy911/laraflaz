@@ -10,6 +10,7 @@ import {
     Filter,
     PlusCircle,
     RotateCcw,
+    XCircle,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { DataTable } from '../../components/datatable/data-table.jsx';
@@ -36,6 +37,7 @@ import {
 } from '../../components/ui/select.jsx';
 import useLiveFilterForm from '../../hooks/useLiveFilterForm.js';
 import { cn } from '../../lib/utils.js';
+import AdminLayout from '../../Layouts/AdminLayout.jsx';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import {
@@ -55,6 +57,10 @@ const TYPE_BADGES = {
     'PRICE DECREASE': { variant: 'blue', Icon: ArrowDownCircle },
     'MIN CHANGE': { variant: 'blue', Icon: CircleDot },
     'MAX CHANGE': { variant: 'blue', Icon: CircleDot },
+    'REFILL ENABLED': { variant: 'green', Icon: RotateCcw },
+    'REFILL DISABLED': { variant: 'red', Icon: RotateCcw },
+    'CANCEL ENABLED': { variant: 'green', Icon: XCircle },
+    'CANCEL DISABLED': { variant: 'red', Icon: XCircle },
 };
 
 function displayValue(value) {
@@ -83,69 +89,118 @@ function TypeBadge({ log }) {
     );
 }
 
+function readUrlQueryParams(url) {
+    try {
+        const raw = typeof url === 'string' ? url : '';
+        const queryIndex = raw.indexOf('?');
+
+        if (queryIndex === -1) {
+            return new URLSearchParams();
+        }
+
+        return new URLSearchParams(raw.slice(queryIndex + 1).split('#')[0]);
+    } catch {
+        return new URLSearchParams();
+    }
+}
+
 /**
  * Log Layanan — presentasi Tailwind + shadcn (pola wuzzuser: header halaman,
- * Card filter/dialog, Card tabel, Badge status). Filter baris/tipe memakai
- * `useLiveFilterForm` (submit via FormData, `preserveUrl: true`) sehingga
- * URL browser tidak berubah saat memfilter.
+ * Card filter/dialog, Card tabel, Badge status). Filter baris/tipe, sorting,
+ * dan pagination memakai `useLiveFilterForm().submitParams` (fetch JSON Inertia
+ * in-place) sehingga URL browser tidak berubah dan tidak ada kunjungan Inertia.
  */
 export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 50, 100], typeOptions = [] }) {
     const page = usePage();
     const { auth } = page.props;
-    const isUser = Boolean(auth?.user);
-    const Layout = isUser ? UserLayout : GuestLayout;
-    const pathname = (page.url ?? '').split('?')[0] || '/page/service-log';
+    const isAdmin = Boolean(auth?.admin);
+    const isUser = !isAdmin && Boolean(auth?.user);
+    const Layout = isAdmin ? AdminLayout : isUser ? UserLayout : GuestLayout;
+    const pathname = (page.url ?? '').split('?')[0] || (isAdmin ? '/admin/service-log' : '/service-log');
+    const layoutProps = isAdmin
+        ? {
+              title: 'Service Log',
+              breadcrumbs: [
+                  { label: 'Layanan', href: '/admin/service' },
+                  { label: 'Service Log', href: '/admin/service-log' },
+              ],
+          }
+        : {};
 
-    const [limit, setLimit] = useState(filters?.rows ? String(filters.rows) : '20');
-    const [type, setType] = useState(filters?.type ?? '');
+    const queryRef = useRef(null);
+
+    if (queryRef.current === null) {
+        const urlParams = readUrlQueryParams(page.url);
+
+        queryRef.current = {
+            rows: filters?.rows ? String(filters.rows) : '20',
+            type: filters?.type ?? '',
+            sort: urlParams.get('sort') ?? '',
+            direction: urlParams.get('direction') ?? '',
+            page: urlParams.get('page') ?? '',
+        };
+    }
+
+    const [limit, setLimit] = useState(() => queryRef.current.rows);
+    const [type, setType] = useState(() => queryRef.current.type);
     const [filterOpen, setFilterOpen] = useState(false);
     const [selectedService, setSelectedService] = useState(null);
 
-    // Hook live-filter: submit via FormData tanpa mengubah URL browser.
-    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({
+    // Hook live-filter: kirim params eksplisit tanpa mengubah URL browser.
+    const { loading, submitParams } = useLiveFilterForm({
         action: pathname,
     });
 
-    // Nilai rows/type disimpan di hidden input uncontrolled agar langsung
-    // terbaca FormData saat submitNow dipanggil pada handler yang sama.
-    const rowsInputRef = useRef(null);
-    const typeInputRef = useRef(null);
+    const commitQuery = (patch) => {
+        const next = { ...queryRef.current, ...patch };
+        queryRef.current = next;
+        submitParams({
+            rows: next.rows,
+            type: next.type,
+            sort: next.sort,
+            direction: next.direction,
+            page: next.page,
+        });
+    };
 
     const applyLimit = (value) => {
         const next = String(value);
         setLimit(next);
-
-        if (rowsInputRef.current) {
-            rowsInputRef.current.value = next;
-        }
-
-        submitNow();
+        commitQuery({ rows: next, page: '' });
     };
 
     const applyType = (value) => {
         const next = fromSelectValue(value) ?? '';
         setType(next);
-
-        if (typeInputRef.current) {
-            typeInputRef.current.value = next;
-        }
-
-        submitNow();
+        commitQuery({ type: next, page: '' });
     };
 
     const resetFilters = () => {
         setLimit('20');
         setType('');
+        commitQuery({ rows: '20', type: '', page: '' });
+    };
 
-        if (rowsInputRef.current) {
-            rowsInputRef.current.value = '20';
+    const handleFilterSubmit = (event) => {
+        event?.preventDefault?.();
+        commitQuery({ rows: String(limit), type, page: '' });
+    };
+
+    const handleServerQueryChange = (changes) => {
+        if (!changes || typeof changes !== 'object') {
+            return;
         }
 
-        if (typeInputRef.current) {
-            typeInputRef.current.value = '';
-        }
+        const patch = {};
 
-        submitNow();
+        ['sort', 'direction', 'page'].forEach((key) => {
+            if (Object.prototype.hasOwnProperty.call(changes, key)) {
+                const value = changes[key];
+                patch[key] = value === null || value === undefined ? '' : String(value);
+            }
+        });
+
+        commitQuery(patch);
     };
 
     const columns = [
@@ -218,10 +273,10 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
     ];
 
     return (
-        <Layout>
+        <Layout {...layoutProps}>
             <Head title="Log Layanan" />
 
-            <div className={cn('space-y-6', !isUser && 'mx-auto w-full max-w-7xl px-4 py-8')}>
+            <div className={cn('space-y-6', !isAdmin && !isUser && 'mx-auto w-full max-w-7xl px-4 py-8')}>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
                         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Log Layanan</h1>
@@ -247,14 +302,7 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
                             </DialogDescription>
                         </DialogHeader>
 
-                        <form
-                            ref={formRef}
-                            onSubmit={onSubmit}
-                            onChange={onChange}
-                            className="space-y-4"
-                        >
-                            <input ref={rowsInputRef} type="hidden" name="rows" defaultValue={limit} />
-                            <input ref={typeInputRef} type="hidden" name="type" defaultValue={type} />
+                        <form onSubmit={handleFilterSubmit} className="space-y-4">
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div
                                     className="grid gap-2"
@@ -332,6 +380,7 @@ export default function ServiceLog({ logs, filters = {}, rowsOptions = [10, 25, 
                             showFilterToggle={false}
                             showRowsPerPage={false}
                             getRowId={(row, index) => String(row?.id ?? index)}
+                            onServerQueryChange={handleServerQueryChange}
                         />
                     </CardContent>
                 </Card>

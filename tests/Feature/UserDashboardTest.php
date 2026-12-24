@@ -220,11 +220,22 @@ class UserDashboardTest extends TestCase
 
     public function test_last_orders_only_expose_user_and_service_strings(): void
     {
+        // Tambah 6 order disposable (total 8 > batas 5) agar pemotongan dan
+        // urutan terbaru (id DESC) dapat diverifikasi secara deterministik.
+        $this->assertNotNull($this->testUser);
+        $latestServices = [];
+        foreach (range(1, 6) as $i) {
+            $service = 'ZZ Dash Latest '.$i;
+            $this->insertDisposableOrder($this->testUser->id, $service, 1000.0);
+            $latestServices[] = $service;
+        }
+
         $props = $this->dashboardProps();
 
         $this->assertArrayHasKey('lastOrders', $props);
         $this->assertIsArray($props['lastOrders']);
-        $this->assertLessThanOrEqual(10, count($props['lastOrders']));
+        $this->assertLessThanOrEqual(5, count($props['lastOrders']));
+        $this->assertCount(5, $props['lastOrders']);
 
         $sensitive = ['password', 'pin', 'api_key', 'token', 'remember_token', 'log_token', 'verification_key'];
 
@@ -248,8 +259,13 @@ class UserDashboardTest extends TestCase
         $maskedUsername = UsernameMask::mask(self::TEST_USERNAME);
         $this->assertSame('zz_***st', $maskedUsername);
         $users = array_column($props['lastOrders'], 'user');
-        $this->assertContains($maskedUsername, $users);
+        $this->assertSame(array_fill(0, 5, $maskedUsername), $users);
         $this->assertNotContains(self::TEST_USERNAME, $users);
+
+        // Urutan id DESC: 5 order terbaru (Latest 6..2), Latest 1 dan 2 order
+        // fixture awal tidak ikut terpotong ke feed.
+        $expectedServices = array_reverse(array_slice($latestServices, -5));
+        $this->assertSame($expectedServices, array_column($props['lastOrders'], 'service'));
     }
 
     public function test_infos_are_latest_five(): void
@@ -387,26 +403,7 @@ class UserDashboardTest extends TestCase
         $this->testUser = User::query()->findOrFail($userId);
 
         foreach ([10000.0, 2500.0] as $price) {
-            DB::table('order_list')->insert([
-                'user_id' => $userId,
-                'service_id' => null,
-                'service' => 'ZZ Dash Service',
-                'target' => 'https://example.test/zz_dash_test',
-                'quantity' => 100,
-                'price' => $price,
-                'profit' => 0.0,
-                'status' => 'Success',
-                'is_api' => 0,
-                'is_refund' => 0,
-                'is_refill' => 1,
-                'is_cancel' => 1,
-                'total_refund' => 0.0,
-                'api_id' => 0,
-                'next_refill' => now()->addDays(30)->toDateTimeString(),
-                'next_cancel' => now()->addDays(30)->toDateTimeString(),
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            $this->insertDisposableOrder($userId, 'ZZ Dash Service', $price);
         }
 
         foreach ([['Success', 50000.0], ['Success', 25000.0], ['Pending', 999999.0]] as [$status, $amount]) {
@@ -422,6 +419,32 @@ class UserDashboardTest extends TestCase
                 'updated_at' => $now,
             ]);
         }
+    }
+
+    private function insertDisposableOrder(int $userId, string $service, float $price): void
+    {
+        $now = now()->toDateTimeString();
+
+        DB::table('order_list')->insert([
+            'user_id' => $userId,
+            'service_id' => null,
+            'service' => $service,
+            'target' => 'https://example.test/zz_dash_test',
+            'quantity' => 100,
+            'price' => $price,
+            'profit' => 0.0,
+            'status' => 'Success',
+            'is_api' => 0,
+            'is_refund' => 0,
+            'is_refill' => 1,
+            'is_cancel' => 1,
+            'total_refund' => 0.0,
+            'api_id' => 0,
+            'next_refill' => now()->addDays(30)->toDateTimeString(),
+            'next_cancel' => now()->addDays(30)->toDateTimeString(),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     private function cleanupTestData(): void

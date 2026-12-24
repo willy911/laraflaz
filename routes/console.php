@@ -58,13 +58,13 @@ Artisan::command('service-category:auto-sort', function () {
 |
 */
 
-Schedule::command('flaz:cron-sync-order-status')->everyFiveMinutes()->withoutOverlapping();
-Schedule::command('flaz:cron-run-refills')->everyFiveMinutes()->withoutOverlapping();
-Schedule::command('flaz:cron-sync-refill-status')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('flaz:cron-sync-order-status')->everyMinute()->withoutOverlapping();
+Schedule::command('flaz:cron-run-refills')->everyMinute()->withoutOverlapping();
+Schedule::command('flaz:cron-sync-refill-status')->everyMinute()->withoutOverlapping();
 Schedule::command('flaz:cron-refund-orders')->hourly()->withoutOverlapping();
 Schedule::command('flaz:cron-deposit-run')->everyMinute()->withoutOverlapping();
 Schedule::command('flaz:cron-sync-mutations')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('flaz:cron-dana-balance')->hourly()->withoutOverlapping();
-Schedule::command('flaz:cron-sync-services')->everySixHours()->withoutOverlapping();
+Schedule::command('flaz:cron-sync-services')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('flaz:cron-refresh-stats')->everyTwoMinutes()->withoutOverlapping();
 Schedule::command('flaz:cron-backfill-stats')->hourly()->withoutOverlapping();

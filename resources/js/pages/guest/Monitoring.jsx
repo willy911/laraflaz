@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, Info, Loader2, Search, ShoppingCart } from 'lu
 import { useRef, useState } from 'react';
 import { DataTable } from '../../components/datatable/data-table.jsx';
 import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
+import Combobox from '../../components/order/combobox.jsx';
 import ServiceDetailDialog from '../../components/service/ServiceDetailDialog.jsx';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
@@ -27,6 +28,7 @@ import {
 } from '../../components/ui/select.jsx';
 import useLiveFilterForm from '../../hooks/useLiveFilterForm.js';
 import { cn } from '../../lib/utils.js';
+import AdminLayout from '../../Layouts/AdminLayout.jsx';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
 import {
@@ -57,9 +59,21 @@ export default function Monitoring({
     filters = {},
     rowsOptions = [10, 25, 50, 100],
 }) {
-    const { auth } = usePage().props;
-    const isUser = Boolean(auth?.user);
-    const Layout = isUser ? UserLayout : GuestLayout;
+    const page = usePage();
+    const { auth } = page.props;
+    const isAdmin = Boolean(auth?.admin);
+    const isUser = !isAdmin && Boolean(auth?.user);
+    const Layout = isAdmin ? AdminLayout : isUser ? UserLayout : GuestLayout;
+    const pathname = (page.url ?? '').split('?')[0] || (isAdmin ? '/admin/monitoring' : '/monitoring');
+    const layoutProps = isAdmin
+        ? {
+              title: 'Monitoring',
+              breadcrumbs: [
+                  { label: 'Pesanan', href: '/admin/order' },
+                  { label: 'Monitoring', href: '/admin/monitoring' },
+              ],
+          }
+        : {};
     const [category, setCategory] = useState(filters?.category ? String(filters.category) : '');
     const [limit, setLimit] = useState(filters?.rows ? String(filters.rows) : '50');
     const [infoOpen, setInfoOpen] = useState(false);
@@ -67,7 +81,7 @@ export default function Monitoring({
 
     // Hook live-filter: submit via FormData tanpa mengubah URL browser.
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({
-        action: '/monitoring',
+        action: pathname,
         debounce: SEARCH_DEBOUNCE_MS,
     });
 
@@ -75,6 +89,11 @@ export default function Monitoring({
     // terbaca FormData saat submitNow dipanggil pada handler yang sama.
     const categoryInputRef = useRef(null);
     const rowsInputRef = useRef(null);
+
+    const categoryOptions = [
+        { value: ALL_SELECT_VALUE, label: 'Semua Kategori' },
+        ...categories.map((item) => ({ value: String(item.id), label: item.name })),
+    ];
 
     const applyCategory = (value) => {
         const next = fromSelectValue(value) ?? '';
@@ -205,10 +224,10 @@ export default function Monitoring({
     );
 
     return (
-        <Layout>
+        <Layout {...layoutProps}>
             <Head title="Monitoring Layanan" />
 
-            <div className={cn('space-y-6', !isUser && 'mx-auto w-full max-w-7xl px-4 py-8')}>
+            <div className={cn('space-y-6', !isAdmin && !isUser && 'mx-auto w-full max-w-7xl px-4 py-8')}>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
                         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Monitoring Layanan</h1>
@@ -340,29 +359,22 @@ export default function Monitoring({
 
                             <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                                 {/* Perubahan Kategori dikirim eksplisit via submitNow;
-                                    stopPropagation mencegah event change Radix memicu
-                                    debounce form (tidak double submit). */}
+                                    stopPropagation mencegah event change pada input cari
+                                    di dalam portal Combobox memicu debounce form. */}
                                 <div
                                     className="grid gap-2"
                                     onChange={(event) => event.stopPropagation()}
                                 >
                                     <Label htmlFor="monitoring-category">Kategori</Label>
-                                    <Select
+                                    <Combobox
+                                        id="monitoring-category"
+                                        options={categoryOptions}
                                         value={toSelectValue(category)}
-                                        onValueChange={applyCategory}
-                                    >
-                                        <SelectTrigger id="monitoring-category">
-                                            <SelectValue placeholder="Semua Kategori" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value={ALL_SELECT_VALUE}>Semua Kategori</SelectItem>
-                                            {categories.map((item) => (
-                                                <SelectItem key={item.id} value={String(item.id)}>
-                                                    {item.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
+                                        onChange={applyCategory}
+                                        placeholder="Semua Kategori"
+                                        searchPlaceholder="Cari kategori..."
+                                        emptyText="Kategori tidak ditemukan."
+                                    />
                                 </div>
                                 <div
                                     className="grid gap-2 sm:w-40"
