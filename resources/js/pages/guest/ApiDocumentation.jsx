@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '../../components/datatable/data-table.jsx';
+import BreadcrumbJsonLd from '../../components/seo/BreadcrumbJsonLd.jsx';
 import { Alert, AlertDescription } from '../../components/ui/alert.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
@@ -839,7 +840,14 @@ export default function ApiDocumentation({ version, secretKey, apiKey, apiUrl, a
 
     return (
         <Layout>
-            <Head title={isV2 ? 'Dokumentasi API V2' : 'Dokumentasi API'} />
+            <Head title={isV2 ? 'Dokumentasi API V2' : 'Dokumentasi API'}>
+                <BreadcrumbJsonLd
+                    items={[
+                        { name: 'Beranda', path: '/' },
+                        { name: 'Dokumentasi API', path: '/api/documentation' },
+                    ]}
+                />
+            </Head>
 
             <div className={cn('space-y-6', !isUser && 'mx-auto w-full max-w-7xl px-4 py-8')}>
                 <div className="space-y-1">

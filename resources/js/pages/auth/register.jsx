@@ -55,6 +55,10 @@ export default function Register() {
             title="Daftar"
             heading="Daftar"
             description="Lengkapi data berikut untuk membuat akun baru."
+            breadcrumbItems={[
+                { name: 'Beranda', path: '/' },
+                { name: 'Daftar', path: '/register' },
+            ]}
         >
             <form onSubmit={submit} id="auth" className="grid gap-4">
                 <input type="hidden" name="refferal" value={data.refferal} readOnly />

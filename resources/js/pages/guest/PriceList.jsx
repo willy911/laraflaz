@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { DataTable } from '../../components/datatable/data-table.jsx';
 import { DataTableColumnHeader } from '../../components/datatable/data-table-column-header.jsx';
 import Combobox from '../../components/order/combobox.jsx';
+import BreadcrumbJsonLd from '../../components/seo/BreadcrumbJsonLd.jsx';
 import ServiceDetailDialog from '../../components/service/ServiceDetailDialog.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
@@ -31,6 +32,10 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 200;
 const FAVORITE_ERROR = 'Terjadi kesalahan, silahkan coba lagi.';
+const BREADCRUMB_ITEMS = [
+    { name: 'Beranda', path: '/' },
+    { name: 'Daftar Layanan', path: '/price-list' },
+];
 
 /**
  * Daftar Harga — presentasi Tailwind + shadcn (pola wuzzuser service/index:
@@ -325,7 +330,9 @@ export default function PriceList({
 
     return (
         <Layout>
-            <Head title="Daftar Harga" />
+            <Head title="Daftar Harga">
+                <BreadcrumbJsonLd items={BREADCRUMB_ITEMS} />
+            </Head>
 
             <div className={cn('space-y-6', !isUser && 'mx-auto w-full max-w-7xl px-4 py-8')}>
                 <div className="space-y-1">

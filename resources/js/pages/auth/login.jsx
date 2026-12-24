@@ -25,6 +25,10 @@ export default function Login() {
             title="Masuk"
             heading="Masuk"
             description="Masuk menggunakan username dan password akun Anda."
+            breadcrumbItems={[
+                { name: 'Beranda', path: '/' },
+                { name: 'Masuk', path: '/login' },
+            ]}
         >
             <form onSubmit={submit} id="auth" className="grid gap-4">
                 <div className="grid gap-2">

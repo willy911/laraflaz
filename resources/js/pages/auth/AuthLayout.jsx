@@ -2,6 +2,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import BreadcrumbJsonLd from '../../components/seo/BreadcrumbJsonLd.jsx';
 import { Alert, AlertDescription } from '../../components/ui/alert.jsx';
 import { Card, CardContent } from '../../components/ui/card.jsx';
 import { cn } from '../../lib/utils.js';
@@ -98,7 +99,7 @@ function BrandLogo({ src, alt, onError, className }) {
     return <img src={src} alt={alt} onError={onError} className={cn('object-contain', className)} />;
 }
 
-export default function AuthLayout({ title, heading, description, children }) {
+export default function AuthLayout({ title, heading, description, children, breadcrumbItems = [] }) {
     const { websiteConfig } = usePage().props ?? {};
     const brandText = websiteConfig?.short_title || websiteConfig?.title || 'Flazpedia';
     const siteTitle = websiteConfig?.title || websiteConfig?.short_title || 'Flazpedia';
@@ -141,7 +142,9 @@ export default function AuthLayout({ title, heading, description, children }) {
 
     return (
         <>
-            <Head title={title} />
+            <Head title={title}>
+                <BreadcrumbJsonLd items={breadcrumbItems} />
+            </Head>
 
             <div className="grid min-h-svh bg-background md:grid-cols-2">
                 {/* Panel brand — desktop saja */}

@@ -2,6 +2,7 @@ import { Head, usePage } from '@inertiajs/react';
 import { FileText } from 'lucide-react';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
+import BreadcrumbJsonLd from '../../components/seo/BreadcrumbJsonLd.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import { cn } from '../../lib/utils.js';
 import { toPlainText } from './_shared.js';
@@ -21,7 +22,17 @@ export default function Page({ page }) {
 
     return (
         <Layout>
-            <Head title={current.title || 'Halaman'} />
+            <Head title={current.title || 'Halaman'}>
+                <BreadcrumbJsonLd
+                    items={[
+                        { name: 'Beranda', path: '/' },
+                        {
+                            name: current.title || current.slug || 'Halaman',
+                            path: `/page/${encodeURIComponent(current.slug ?? '')}`,
+                        },
+                    ]}
+                />
+            </Head>
 
             <div className={cn('space-y-4', !isUser && 'mx-auto w-full max-w-5xl px-4 py-8')}>
                 <Card className="shadow-sm">
