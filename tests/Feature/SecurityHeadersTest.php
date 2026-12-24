@@ -53,6 +53,23 @@ class SecurityHeadersTest extends TestCase
         $this->assertContains('https://fonts.bunny.net', $directives['style-src']);
     }
 
+    public function test_csp_allows_cloudflare_insights_beacon_on_script_src_only(): void
+    {
+        $directives = $this->parseCsp(SecurityHeaders::CSP);
+
+        $this->assertArrayHasKey('script-src', $directives);
+        $this->assertArrayHasKey('style-src', $directives);
+
+        $this->assertContains('https://static.cloudflareinsights.com', $directives['script-src']);
+        // Origin lama tetap diizinkan pada script-src.
+        $this->assertContains('https://cdn.jsdelivr.net', $directives['script-src']);
+        $this->assertContains("'self'", $directives['script-src']);
+        $this->assertContains("'unsafe-inline'", $directives['script-src']);
+
+        // Cloudflare Web Analytics hanya untuk script, bukan style.
+        $this->assertNotContains('https://static.cloudflareinsights.com', $directives['style-src']);
+    }
+
     public function test_csp_keeps_other_security_directives_locked_down(): void
     {
         $directives = $this->parseCsp(SecurityHeaders::CSP);

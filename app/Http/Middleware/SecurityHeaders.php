@@ -17,12 +17,15 @@ use Symfony\Component\HttpFoundation\Response;
  *  - TinyMCE beserta skin/plugin-nya dimuat dari CDN jsDelivr
  *    (https://cdn.jsdelivr.net), sehingga origin tersebut diizinkan pada
  *    script-src dan style-src.
+ *  - Cloudflare Web Analytics menyuntikkan beacon otomatis lewat proxy
+ *    Cloudflare (https://static.cloudflareinsights.com/beacon.min.js/...),
+ *    sehingga origin tersebut diizinkan pada script-src saja.
  * HSTS dikirim untuk request secure atau environment production.
  * Header yang sudah ada pada response tidak ditimpa.
  */
 class SecurityHeaders
 {
-    public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+    public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
     public const HSTS = 'max-age=31536000; includeSubDomains';
 
