@@ -68,16 +68,16 @@ function displayValue(value) {
 function StatCard({ label, value, hint, icon: Icon, iconClassName = 'bg-primary/10 text-primary' }) {
     return (
         <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">{label}</CardTitle>
+            <CardHeader className="flex min-w-0 flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="min-w-0 text-sm font-medium break-words text-muted-foreground">{label}</CardTitle>
                 {Icon && (
-                    <span className={`inline-flex items-center justify-center rounded-lg p-2 ${iconClassName}`}>
+                    <span className={`inline-flex shrink-0 items-center justify-center rounded-lg p-2 ${iconClassName}`}>
                         <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
                 )}
             </CardHeader>
             <CardContent>
-                <div className="text-2xl font-bold text-foreground">{value}</div>
+                <div className="text-xl font-bold break-words text-foreground sm:text-2xl">{value}</div>
                 {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
             </CardContent>
         </Card>
@@ -340,7 +340,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
         <AdminLayout>
             <Head title="Dashboard Admin" />
 
-            <div className="space-y-6">
+            <div className="min-w-0 max-w-full space-y-6">
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-foreground">Dashboard Admin</h1>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -353,7 +353,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
 
                 {errorMessage && <Alert variant="destructive">{errorMessage}</Alert>}
 
-                <div className="grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
                     <StatCard
                         label="Profit Kotor Bulan Ini"
                         value={formatRupiah(stats.grossProfitMonth)}
@@ -381,7 +381,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                     />
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
                     <StatCard
                         label="Order Hari Ini"
                         value={formatNumber(stats.orderToday)}
@@ -408,7 +408,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                     />
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
                     <StatCard
                         label="Total User"
                         value={formatNumber(stats.totalUser)}
@@ -431,7 +431,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                     />
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 min-w-0 lg:grid-cols-2">
                     <Card>
                         <CardHeader>
                             <CardTitle>Target Bulanan</CardTitle>
@@ -453,7 +453,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                     </Card>
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 min-w-0 lg:grid-cols-2">
                     <Card>
                         <CardHeader>
                             <CardTitle>Deposit Terbaru</CardTitle>

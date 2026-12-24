@@ -16,7 +16,7 @@ function Pagination({
       role="navigation"
       aria-label="pagination"
       data-slot="pagination"
-      className={cn("mx-auto flex w-full justify-center", className)}
+      className={cn("mx-auto flex w-full justify-center min-w-0 max-w-full", className)}
       {...props} />)
   );
 }
@@ -28,15 +28,16 @@ function PaginationContent({
   return (
     (<ul
       data-slot="pagination-content"
-      className={cn("flex flex-row items-center gap-1", className)}
+      className={cn("flex flex-row flex-wrap items-center justify-center gap-1", className)}
       {...props} />)
   );
 }
 
 function PaginationItem({
+  className,
   ...props
 }) {
-  return <li data-slot="pagination-item" {...props} />;
+  return <li data-slot="pagination-item" className={cn("shrink-0", className)} {...props} />;
 }
 
 function PaginationLink({
@@ -53,7 +54,7 @@ function PaginationLink({
       className={cn(buttonVariants({
         variant: isActive ? "outline" : "ghost",
         size,
-      }), className)}
+      }), "shrink-0", className)}
       {...props} />)
   );
 }

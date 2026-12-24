@@ -1350,7 +1350,7 @@ export default function SettingsIndex({ tabs = {} }) {
                 </div>
 
                 <div
-                    className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7"
+                    className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7"
                     role="group"
                     aria-label="Menu seksi pengaturan website"
                 >
@@ -1363,7 +1363,7 @@ export default function SettingsIndex({ tabs = {} }) {
                                 key={section}
                                 type="button"
                                 variant={active ? 'default' : 'outline'}
-                                className="w-full justify-center font-semibold shadow-sm"
+                                className="h-auto min-h-9 w-full justify-center whitespace-normal px-3 py-2 text-center leading-tight font-semibold shadow-sm"
                                 onClick={() => selectSection(section)}
                                 aria-pressed={active}
                                 aria-current={active ? 'true' : undefined}

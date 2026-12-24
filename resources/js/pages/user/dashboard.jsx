@@ -154,15 +154,17 @@ function formatServicePrice(service) {
 
 function StatRow({ icon: Icon, label, value, hint }) {
     return (
-        <div className="flex items-center justify-between space-x-4">
-            <div className="flex items-center space-x-4">
+        <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="border-muted bg-muted relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border">
                     <Icon className="text-primary h-5 w-5" aria-hidden="true" />
                 </span>
-                <div className="min-w-0">
-                    <p className="text-muted-foreground text-sm leading-none">{label}</p>
+                <div className="min-w-0 flex-1">
+                    <p className="text-muted-foreground text-sm leading-none break-words">{label}</p>
                     <p className="text-sm font-medium break-words">{value}</p>
-                    {hint ? <p className="text-muted-foreground mt-0.5 text-xs">{hint}</p> : null}
+                    {hint ? (
+                        <p className="text-muted-foreground mt-0.5 text-xs break-words">{hint}</p>
+                    ) : null}
                 </div>
             </div>
         </div>
@@ -244,7 +246,7 @@ function BannerCarousel({ banners }) {
                 </CardTitle>
             </CardHeader>
             <CardContent>
-                <div className="relative mx-auto w-full max-w-[400px]">
+                <div className="relative mx-auto w-full min-w-0 max-w-[400px]">
                     {active?.url ? (
                         <a
                             href={active.url}
@@ -285,7 +287,7 @@ function BannerCarousel({ banners }) {
                 </div>
 
                 {count > 1 && (
-                    <div className="mt-2 flex justify-center gap-1.5">
+                    <div className="mt-2 flex flex-wrap justify-center gap-1.5">
                         {banners.map((_, dotIndex) => (
                             <button
                                 key={dotIndex}
@@ -315,12 +317,12 @@ function ServiceCard({ service }) {
     return (
         <Link
             href={`/order?id=${serviceId}`}
-            className="hover:bg-primary/10 text-input-foreground hover:ring-primary hover:ring-offset-background relative flex min-h-[85px] w-full cursor-pointer gap-4 rounded-lg border text-start shadow-sm duration-300 outline-none hover:ring-2 hover:ring-offset-2"
+            className="hover:bg-primary/10 text-input-foreground hover:ring-primary hover:ring-offset-background relative flex min-h-[85px] w-full min-w-0 max-w-full cursor-pointer gap-4 rounded-lg border text-start shadow-sm duration-300 outline-none hover:ring-2 hover:ring-offset-2"
         >
-            <span className="relative w-full">
+            <span className="relative w-full min-w-0">
                 <span className="divide-muted-foreground/10 flex h-full flex-col justify-between divide-y">
                     <div className="flex flex-col justify-start gap-1 p-3">
-                        <span className="block text-[13px] font-semibold">
+                        <span className="block text-[13px] font-semibold break-words">
                             #{serviceId} - {service?.name}
                         </span>
                         <div className="flex w-full items-center gap-2 md:gap-3">
@@ -389,7 +391,7 @@ export default function UserDashboard({
         <UserLayout>
             <Head title="Dashboard" />
 
-            <div className="space-y-6">
+            <div className="min-w-0 max-w-full space-y-6">
                 <Alert className="border-amber-200 bg-amber-50 text-amber-900">
                     <Megaphone className="size-4" aria-hidden="true" />
                     <AlertTitle>Penting!</AlertTitle>
@@ -406,19 +408,19 @@ export default function UserDashboard({
                     </AlertDescription>
                 </Alert>
 
-                <div className="grid gap-6 xl:grid-cols-3 items-start">
-                    <div className="xl:col-span-1 xl:sticky xl:top-20 space-y-6">
+                <div className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-3">
+                    <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:col-span-1">
                         <Card>
                             <CardHeader className="from-primary to-foreground/40 relative overflow-hidden bg-gradient-to-r py-0">
                                 <CardTitle className="py-0">
-                                    <div className="flex flex-row items-center">
-                                        <div className="w-7/12">
+                                    <div className="flex min-w-0 flex-row items-center">
+                                        <div className="min-w-0 w-7/12">
                                             <div className="p-2 text-white">
                                                 <div className="text-base text-white">Selamat datang,</div>
-                                                <span className="block text-sm">{displayName}</span>
+                                                <span className="block text-sm break-words">{displayName}</span>
                                             </div>
                                         </div>
-                                        <div className="w-5/12 self-end">
+                                        <div className="w-5/12 shrink-0 self-end">
                                             <Sparkles
                                                 className="ml-auto size-16 text-white/20"
                                                 aria-hidden="true"
@@ -453,17 +455,17 @@ export default function UserDashboard({
                                     />
                                 </div>
                             </CardContent>
-                            <CardFooter className="flex justify-center gap-3">
+                            <CardFooter className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                 <Link
                                     href="/deposit/new"
-                                    className={cn('w-full', buttonVariants({ variant: 'success' }))}
+                                    className={cn('w-full min-w-0', buttonVariants({ variant: 'success' }))}
                                 >
                                     <Wallet className="size-4" aria-hidden="true" />
                                     Buat Deposit
                                 </Link>
                                 <Link
                                     href="/order"
-                                    className={cn('w-full', buttonVariants({ variant: 'default' }))}
+                                    className={cn('w-full min-w-0', buttonVariants({ variant: 'default' }))}
                                 >
                                     <ShoppingCart className="size-4" aria-hidden="true" />
                                     Buat Pesanan
@@ -500,11 +502,11 @@ export default function UserDashboard({
                         )}
                     </div>
 
-                    <div className="xl:col-span-2 space-y-5">
+                    <div className="min-w-0 space-y-5 xl:col-span-2">
                         <BannerCarousel banners={banners} />
 
                         {showLastOrders && lastOrders.length > 0 && (
-                            <div className="relative overflow-hidden">
+                            <div className="relative w-full min-w-0 max-w-full overflow-hidden">
                                 <div className="animate-marquee flex w-max">
                                     {[0, 1].map((copyIndex) => (
                                         <div
@@ -554,7 +556,7 @@ export default function UserDashboard({
                                                     id="layanan-rekomendasi"
                                                     className="max-h-[300px] overflow-y-auto xl:max-h-[380px]"
                                                 >
-                                                    <div className="grid gap-4 border-t px-4 pt-4 pb-4">
+                                                    <div className="grid min-w-0 grid-cols-1 gap-4 border-t px-4 pt-4 pb-4">
                                                         {recomended.map((service, index) => (
                                                             <ServiceCard
                                                                 key={`${service?.service_id ?? service?.id}-${index}`}
@@ -581,7 +583,7 @@ export default function UserDashboard({
                                                     id="layanan-terlaris"
                                                     className="max-h-[300px] overflow-y-auto xl:max-h-[380px]"
                                                 >
-                                                    <div className="grid gap-4 border-t px-4 pt-4 pb-4">
+                                                    <div className="grid min-w-0 grid-cols-1 gap-4 border-t px-4 pt-4 pb-4">
                                                         {top.map((service, index) => (
                                                             <ServiceCard
                                                                 key={`${service?.id ?? index}-${index}`}
@@ -611,7 +613,7 @@ export default function UserDashboard({
                                     {infos.map((info, index) => (
                                         <div
                                             key={index}
-                                            className="bg-primary/10 mb-4 rounded-xl border p-4 text-wrap shadow-sm last:mb-0"
+                                            className="bg-primary/10 mb-4 min-w-0 rounded-xl border p-4 text-wrap break-words shadow-sm last:mb-0"
                                         >
                                             <div className="flex flex-wrap gap-2">
                                                 <Button type="button" className="h-7 rounded-md text-xs">

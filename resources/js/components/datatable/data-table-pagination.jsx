@@ -283,14 +283,17 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
         };
 
         return (
-            <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-                <div className="text-muted-foreground flex-1 text-sm">
+            <div className="flex w-full min-w-0 max-w-full flex-col items-center justify-between gap-2 sm:flex-row">
+                <div className="text-muted-foreground w-full min-w-0 flex-1 text-center text-sm break-words sm:w-auto sm:text-left">
                     {infoText}
                     {selectedCount > 0 && <> {selectedCount} baris dipilih</>}
                 </div>
 
                 {links.length > 0 && (
-                    <div className="flex items-center space-x-2" aria-busy={pageLoading}>
+                    <div
+                        className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1.5 sm:justify-end"
+                        aria-busy={pageLoading}
+                    >
                         {links.map((link, index) => {
                             const rawLabel = String(link?.label ?? '');
                             const isDots =
@@ -300,7 +303,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
 
                             if (isDots) {
                                 return (
-                                    <span key={`dots-${index}`} className="px-2 text-sm">
+                                    <span key={`dots-${index}`} className="shrink-0 px-1.5 text-sm">
                                         ...
                                     </span>
                                 );
@@ -315,7 +318,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
                                   ? 'Halaman berikutnya'
                                   : `Halaman ${rawLabel.trim()}`;
 
-                            const buttonClass = cn('h-8 w-8 p-0');
+                            const buttonClass = cn('h-8 w-8 shrink-0 p-0');
 
                             if (isDisabled) {
                                 return (
@@ -403,17 +406,17 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
     const pageNumbers = pageCount > 0 ? buildPageNumbers(pageCount, pageIndex + 1) : [];
 
     return (
-        <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <div className="text-muted-foreground flex-1 text-sm">
+        <div className="flex w-full min-w-0 max-w-full flex-col items-center justify-between gap-2 sm:flex-row">
+            <div className="text-muted-foreground w-full min-w-0 flex-1 text-center text-sm break-words sm:w-auto sm:text-left">
                 Menampilkan {formatInteger(from)} sampai {formatInteger(to)} dari {formatInteger(total)} data
                 {selectedCount > 0 && <> {selectedCount} baris dipilih</>}
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1.5 sm:justify-end">
                 <Button
                     variant="outline"
                     size="sm"
-                    className="hidden h-8 w-8 p-0 md:flex"
+                    className="hidden h-8 w-8 shrink-0 p-0 md:flex"
                     onClick={() => table.setPageIndex(0)}
                     disabled={!table.getCanPreviousPage()}
                     aria-label="Halaman pertama"
@@ -423,7 +426,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
                 <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 w-8 p-0"
+                    className="h-8 w-8 shrink-0 p-0"
                     onClick={() => table.previousPage()}
                     disabled={!table.getCanPreviousPage()}
                     aria-label="Halaman sebelumnya"
@@ -434,7 +437,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
                 {pageNumbers.map((page, index) => {
                     if (page === '...') {
                         return (
-                            <span key={`dots-${index}`} className="px-2 text-sm">
+                            <span key={`dots-${index}`} className="shrink-0 px-1.5 text-sm">
                                 ...
                             </span>
                         );
@@ -447,7 +450,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
                             key={`page-${page}`}
                             variant={isActive ? 'default' : 'outline'}
                             size="sm"
-                            className="h-8 min-w-8 p-0"
+                            className="h-8 min-w-8 shrink-0 p-0"
                             onClick={() => table.setPageIndex(page - 1)}
                             disabled={isActive}
                             aria-current={isActive ? 'page' : undefined}
@@ -460,7 +463,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
                 <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 w-8 p-0"
+                    className="h-8 w-8 shrink-0 p-0"
                     onClick={() => table.nextPage()}
                     disabled={!table.getCanNextPage()}
                     aria-label="Halaman berikutnya"
@@ -470,7 +473,7 @@ export function DataTablePagination({ table, tableData, serverPaginated, onPageC
                 <Button
                     variant="outline"
                     size="sm"
-                    className="hidden h-8 w-8 p-0 md:flex"
+                    className="hidden h-8 w-8 shrink-0 p-0 md:flex"
                     onClick={() => table.setPageIndex(Math.max(0, (table.getPageCount?.() ?? 0) - 1))}
                     disabled={!table.getCanNextPage()}
                     aria-label="Halaman terakhir"

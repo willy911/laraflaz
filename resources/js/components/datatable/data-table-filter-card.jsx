@@ -29,11 +29,11 @@ export function DataTableFilterCard({
     };
 
     return (
-        <div className="space-y-4 lg:col-span-4">
+        <div className="min-w-0 max-w-full space-y-4 lg:col-span-4">
             <Card>
                 <CardContent>
-                    <div className="flex items-center">
-                        <div className="flex flex-1 flex-col items-center space-y-2.5">
+                    <div className="flex min-w-0 items-center">
+                        <div className="flex min-w-0 flex-1 flex-col items-center space-y-2.5">
                             {filterList.map((filter, index) => {
                                 if (!filter) {
                                     return null;
@@ -61,7 +61,7 @@ export function DataTableFilterCard({
                                 }
 
                                 return (
-                                    <div className="grid w-full gap-1" key={index}>
+                                    <div className="grid w-full min-w-0 gap-1" key={index}>
                                         <Label className="text-[13px]">{filter.label}</Label>
                                         <DataTableFacetedFilter
                                             column={column}
@@ -71,7 +71,7 @@ export function DataTableFilterCard({
                                     </div>
                                 );
                             })}
-                            <div className="grid w-full gap-2">
+                            <div className="grid w-full min-w-0 gap-2">
                                 <Label>Cari</Label>
                                 <Textarea
                                     className="min-h-28"

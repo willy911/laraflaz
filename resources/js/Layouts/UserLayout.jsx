@@ -872,8 +872,8 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     );
 
     return (
-        <div className="user-sidebar min-h-screen bg-fixed" style={themeStyle}>
-            <div className="flex">
+        <div className="user-sidebar min-h-screen w-full max-w-full bg-fixed" style={themeStyle}>
+            <div className="flex min-w-0 w-full max-w-full">
                 <aside
                     className={cn(
                         'sticky top-0 hidden h-screen w-64 shrink-0 flex-col text-white md:flex',
@@ -885,14 +885,14 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
 
                 <div
                     className={cn(
-                        'flex min-h-screen min-w-0 flex-1 flex-col bg-muted px-3 pt-3 pb-4 dark:bg-background md:sticky md:top-0 md:h-screen md:overflow-y-auto md:px-4 md:pt-4',
+                        'flex min-h-screen min-w-0 w-full max-w-full flex-1 flex-col overflow-x-clip bg-muted px-3 pt-3 pb-4 dark:bg-background md:sticky md:top-0 md:h-screen md:overflow-y-auto md:px-4 md:pt-4',
                         desktopSidebarOpen && 'md:rounded-tl-[32px] md:rounded-bl-[32px]',
                     )}
                 >
-                    <header className="sticky top-3 z-30 flex h-14 items-center gap-3 rounded-2xl bg-transparent md:top-4">
+                    <header className="sticky top-3 z-30 flex h-14 min-w-0 max-w-full items-center gap-2 rounded-2xl bg-transparent sm:gap-3 md:top-4">
                         <Button
                             variant="outline"
-                            className="h-9 gap-2 rounded-xl px-3 md:hidden"
+                            className="h-9 shrink-0 gap-2 rounded-xl px-3 md:hidden"
                             aria-label="Buka menu"
                             aria-expanded={sidebarOpen}
                             onClick={() => setSidebarOpen(true)}
@@ -903,7 +903,7 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
 
                         <Button
                             variant="outline"
-                            className="hidden h-9 gap-2 rounded-xl px-3 md:inline-flex"
+                            className="hidden h-9 shrink-0 gap-2 rounded-xl px-3 md:inline-flex"
                             aria-label={desktopSidebarOpen ? 'Sembunyikan menu' : 'Tampilkan menu'}
                             aria-expanded={desktopSidebarOpen}
                             onClick={() => setDesktopSidebarOpen((open) => !open)}
@@ -912,21 +912,21 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                             <span>Menu</span>
                         </Button>
 
-                        <div className="flex min-w-0 items-center gap-1.5 text-sm">
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
                             <span className="hidden truncate text-muted-foreground sm:inline">{siteTitle}</span>
                             <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
-                            <h1 className="truncate text-sm font-semibold">{pageTitle}</h1>
+                            <h1 className="min-w-0 truncate text-sm font-semibold">{pageTitle}</h1>
                         </div>
 
-                        <div className="ml-auto flex items-center gap-2">
+                        <div className="ml-auto flex shrink-0 items-center gap-2">
                             {balanceChip}
                             <ThemeToggle />
                             {userMenu}
                         </div>
                     </header>
 
-                    <main className="flex-1 py-4 md:py-6">
-                        <div className="w-full">{children}</div>
+                    <main className="min-w-0 max-w-full flex-1 py-4 md:py-6">
+                        <div className="min-w-0 w-full max-w-full">{children}</div>
                     </main>
                 </div>
             </div>

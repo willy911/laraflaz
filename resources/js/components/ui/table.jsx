@@ -5,7 +5,7 @@ function Table({
   ...props
 }) {
   return (
-    (<div data-slot="table-container" className="relative w-full overflow-auto">
+    (<div data-slot="table-container" className="relative w-full max-w-full overflow-auto">
       <table
         data-slot="table"
         className={cn("w-full caption-bottom text-sm", className)}

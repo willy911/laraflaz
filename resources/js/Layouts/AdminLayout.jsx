@@ -688,7 +688,7 @@ export default function AdminLayout({ children, title, breadcrumbs, websiteConfi
     );
 
     return (
-        <div className="group/sidebar-wrapper flex min-h-svh w-full bg-sidebar">
+        <div className="group/sidebar-wrapper flex min-h-svh w-full min-w-0 max-w-full bg-sidebar">
             <aside
                 className={cn(
                     'sticky top-0 hidden h-svh shrink-0 overflow-hidden transition-[width] duration-200 ease-linear md:block',
@@ -700,15 +700,15 @@ export default function AdminLayout({ children, title, breadcrumbs, websiteConfi
 
             <div
                 className={cn(
-                    'relative m-2 flex min-h-[calc(100svh-1rem)] min-w-0 flex-1 flex-col rounded-xl bg-background shadow-sm',
+                    'relative m-2 flex min-h-[calc(100svh-1rem)] min-w-0 w-full max-w-full flex-1 flex-col overflow-x-clip rounded-xl bg-background shadow-sm',
                     desktopSidebarOpen ? 'ml-0' : 'ml-2',
                 )}
             >
-                <header className="flex h-16 shrink-0 items-center gap-2">
-                    <div className="flex w-full items-center gap-2 px-4">
+                <header className="flex h-16 min-w-0 max-w-full shrink-0 items-center gap-2">
+                    <div className="flex w-full min-w-0 items-center gap-2 px-3 sm:px-4">
                         <Button
                             variant="outline"
-                            className="h-8 gap-2 px-2.5 text-sm font-normal"
+                            className="h-8 shrink-0 gap-2 px-2.5 text-sm font-normal"
                             aria-label={isDesktop ? (desktopSidebarOpen ? 'Sembunyikan menu' : 'Tampilkan menu') : 'Buka menu'}
                             aria-expanded={isDesktop ? desktopSidebarOpen : sidebarOpen}
                             onClick={toggleSidebar}
@@ -716,9 +716,9 @@ export default function AdminLayout({ children, title, breadcrumbs, websiteConfi
                             <PanelLeft className="size-4" />
                             Menu
                         </Button>
-                        <Separator orientation="vertical" className="mr-2 h-4" />
-                        <nav className="hidden sm:block" aria-label="Breadcrumb">
-                            <ol className="flex items-center gap-1.5 text-sm">
+                        <Separator orientation="vertical" className="mr-2 h-4 shrink-0" />
+                        <nav className="hidden min-w-0 sm:block" aria-label="Breadcrumb">
+                            <ol className="flex min-w-0 items-center gap-1.5 text-sm">
                                 {breadcrumbItems.map((item, index) => {
                                     const isLast = index === breadcrumbItems.length - 1;
 
@@ -739,14 +739,14 @@ export default function AdminLayout({ children, title, breadcrumbs, websiteConfi
                                 })}
                             </ol>
                         </nav>
-                        <div className="ml-auto flex items-center gap-2">
+                        <div className="ml-auto flex shrink-0 items-center gap-2">
                             {adminMenu}
                             <AppearanceDropdown />
                         </div>
                     </div>
                 </header>
 
-                <main className="flex flex-1 flex-col gap-4 p-4 pt-0">{children}</main>
+                <main className="flex min-w-0 max-w-full flex-1 flex-col gap-4 p-4 pt-0">{children}</main>
             </div>
 
             {sidebarOpen && (

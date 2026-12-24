@@ -8,7 +8,7 @@ function Card({
     (<div
       data-slot="card"
       className={cn(
-        "rounded-xl border bg-card text-card-foreground shadow-xl",
+        "rounded-xl border bg-card text-card-foreground shadow-xl min-w-0 max-w-full",
         className
       )}
       {...props} />)
@@ -23,7 +23,7 @@ function CardHeader({
     (<div
       data-slot="card-header"
       className={cn(
-        "flex flex-col space-y-1.5 p-4 bg-primary/10 rounded-t-xl",
+        "flex flex-col space-y-1.5 p-4 bg-primary/10 rounded-t-xl min-w-0",
         className
       )}
       {...props} />)
@@ -37,7 +37,7 @@ function CardTitle({
   return (
     (<div
       data-slot="card-title"
-      className={cn("font-medium leading-none tracking-tight", className)}
+      className={cn("font-medium leading-none tracking-tight min-w-0 break-words", className)}
       {...props} />)
   );
 }
@@ -49,7 +49,7 @@ function CardDescription({
   return (
     (<div
       data-slot="card-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("text-sm text-muted-foreground min-w-0 break-words", className)}
       {...props} />)
   );
 }
@@ -73,7 +73,7 @@ function CardContent({
   className,
   ...props
 }) {
-  return (<div data-slot="card-content" className={cn("p-4", className)} {...props} />);
+  return (<div data-slot="card-content" className={cn("p-4 min-w-0", className)} {...props} />);
 }
 
 function CardFooter({
@@ -83,7 +83,7 @@ function CardFooter({
   return (
     (<div
       data-slot="card-footer"
-      className={cn("flex items-center p-4 pt-0", className)}
+      className={cn("flex flex-wrap items-center p-4 pt-0 min-w-0", className)}
       {...props} />)
   );
 }

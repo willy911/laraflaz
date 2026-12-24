@@ -156,6 +156,26 @@
         @apply bg-background text-foreground font-sans;
     }
 
+    /* Fondasi mobile: cegah overflow horizontal tanpa merusak sticky. */
+    html,
+    body,
+    #app {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    body {
+        overflow-x: clip;
+    }
+
+    .grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .grid > * {
+        min-width: 0;
+    }
+
     /* Sama seperti <style> inline di head template CI vertical/horizontal. */
     .hide {
         display: none !important;

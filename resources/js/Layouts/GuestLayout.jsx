@@ -192,7 +192,7 @@ export default function GuestLayout({ children, title, websiteConfig: websiteCon
     const morePages = Array.isArray(page.props?.more_pages) ? page.props.more_pages : [];
 
     const brand = (
-        <Link href="/" className="flex items-center gap-2" aria-label={siteTitle} title={title || siteTitle}>
+        <Link href="/" className="flex min-w-0 items-center gap-2" aria-label={siteTitle} title={title || siteTitle}>
             {logoSrc && !logoBroken ? (
                 <Logo src={logoSrc} alt={siteTitle} onBroken={() => setLogoBroken(true)} />
             ) : (
@@ -264,16 +264,16 @@ export default function GuestLayout({ children, title, websiteConfig: websiteCon
         );
 
     return (
-        <div className="flex min-h-screen flex-col bg-background" style={style}>
+        <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-background" style={style}>
             <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
-                <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4">
+                <div className="mx-auto flex h-16 w-full max-w-7xl min-w-0 items-center gap-3 px-4">
                     {brand}
 
                     <nav className="ml-auto hidden items-center gap-1 md:flex" aria-label="Navigasi utama">
                         {navLinks(false)}
                     </nav>
 
-                    <div className="ml-auto flex items-center gap-2 md:ml-3">
+                    <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-3">
                         <ThemeToggle />
                         <div className="hidden items-center gap-2 md:flex">{authActions(false)}</div>
                         <Button
@@ -299,7 +299,7 @@ export default function GuestLayout({ children, title, websiteConfig: websiteCon
                 )}
             </header>
 
-            <main className="flex-1">{children}</main>
+            <main className="min-w-0 w-full max-w-full flex-1">{children}</main>
 
             <footer className="border-t bg-muted/30">
                 <div className="mx-auto w-full max-w-7xl px-4 py-6">

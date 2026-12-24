@@ -689,7 +689,7 @@ export function DataTable({
     );
 
     const content = (
-        <div className="space-y-2 lg:space-y-4">
+        <div className="min-w-0 max-w-full space-y-2 lg:space-y-4">
             {showToolbar && (
                 <DataTableToolbar
                     table={table}
@@ -707,7 +707,7 @@ export function DataTable({
                 />
             )}
 
-            <div className="rounded-md border">
+            <div className="min-w-0 max-w-full rounded-md border">
                 <Table>
                     <TableHeader>
                         {table.getHeaderGroups().map((headerGroup) => (
@@ -748,12 +748,16 @@ export function DataTable({
         </div>
     );
 
-    const contentClassName = cn(filterCardVisible && 'lg:col-span-8 lg:self-start', cardClassName);
+    const contentClassName = cn(
+        'min-w-0 max-w-full',
+        filterCardVisible && 'lg:col-span-8 lg:self-start',
+        cardClassName,
+    );
 
     return (
         <div
             className={cn(
-                'flex flex-1 flex-col gap-4',
+                'flex w-full min-w-0 max-w-full flex-1 flex-col gap-4',
                 filterCardVisible && 'lg:grid lg:flex-none lg:grid-cols-12',
                 className,
             )}

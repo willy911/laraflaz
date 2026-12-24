@@ -32,7 +32,7 @@ export function SearchInput({ table }) {
     const searchValue = getSearchValue(table.getState().globalFilter);
 
     return (
-        <div className="relative w-full">
+        <div className="relative w-full min-w-0">
             <Search className="text-muted-foreground absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2" />
             <Input
                 placeholder="Cari..."
@@ -184,10 +184,10 @@ export function DataTableToolbar({
     const filterLabel = isFilterCardOpen ? 'Tutup Filter' : 'Filter';
 
     return (
-        <div className="flex flex-1 flex-col gap-2 xl:flex-row xl:justify-between">
-            <div className="flex flex-1 items-center gap-2">
+        <div className="flex w-full min-w-0 flex-1 flex-col gap-2 xl:flex-row xl:justify-between">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 {showSearch && (
-                    <div className="w-full xl:w-[250px]">
+                    <div className="w-full min-w-0 xl:w-[250px]">
                         <SearchInput table={table} />
                     </div>
                 )}
@@ -210,7 +210,7 @@ export function DataTableToolbar({
                 {additionalButton && <div className="hidden min-w-0 flex-1 xl:flex">{additionalButton}</div>}
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {additionalButton && <div className="min-w-0 flex-1 xl:hidden">{additionalButton}</div>}
                 {canToggleFilter && (
                     <Button

@@ -816,7 +816,7 @@ function MainPanel({ data, setData, errors, activePreset, onApplyPreset, provide
 
                 {defaultParameters.map((row, index) => (
                     <div className="mb-3 flex items-end space-x-4" key={index}>
-                        <div className="grid w-full grid-cols-2 gap-4">
+                        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
                             <div className="grid gap-2">
                                 <Label htmlFor={`provider-default-${index}-key`} isRequired>
                                     Key
@@ -996,12 +996,12 @@ function ProviderFormBody({ provider = null, endpoints: endpointsProp = null, on
             {errorMessage && <Alert variant="destructive">{errorMessage}</Alert>}
 
             <form onSubmit={submit} className="grid gap-4" autoComplete="off">
-                <div className="grid w-full grid-cols-2 items-center gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                <div className="grid w-full grid-cols-1 items-center gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
                     <Button
                         type="button"
                         size="sm"
                         variant={activeTab === 'main' ? 'default' : 'outline'}
-                        className="w-full"
+                        className="h-auto min-h-9 w-full whitespace-normal py-2 leading-tight"
                         onClick={() => handleTabChange('main')}
                     >
                         Main
@@ -1012,7 +1012,7 @@ function ProviderFormBody({ provider = null, endpoints: endpointsProp = null, on
                             type="button"
                             size="sm"
                             variant={activeTab === tab.type ? 'default' : 'outline'}
-                            className="w-full"
+                            className="h-auto min-h-9 w-full whitespace-normal py-2 leading-tight"
                             disabled={data.is_manual}
                             onClick={() => handleTabChange(tab.type)}
                         >
