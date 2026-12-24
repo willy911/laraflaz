@@ -172,6 +172,93 @@ function normalizeHeaderImage(value) {
 }
 
 /**
+ * URL absolut logo situs untuk JSON-LD, mengikuti pola
+ * GuestLayout.resolveBrandImage: URL http(s) dipakai apa adanya, path yang
+ * diawali '/' dipertahankan, selain itu fallback ke /images/brand/<file>.
+ * Path relatif hanya dijadikan absolut bila origin tersedia; tanpa origin
+ * (mis. SSR) kembalian null agar tidak menghasilkan URL yang tidak valid.
+ */
+function resolveSiteLogoUrl(value, origin) {
+    const raw = textOf(value);
+
+    if (raw === '' || /[\s"'<>\\]/.test(raw) || /^(javascript|data|blob):/i.test(raw)) {
+        return null;
+    }
+
+    let path;
+
+    if (/^https?:\/\//i.test(raw)) {
+        path = raw;
+    } else if (raw.startsWith('//')) {
+        return null;
+    } else if (raw.startsWith('/')) {
+        path = raw;
+    } else {
+        const fileName = raw.split('/').pop();
+
+        if (!fileName) {
+            return null;
+        }
+
+        path = `/images/brand/${fileName}`;
+    }
+
+    if (/^https?:\/\//i.test(path)) {
+        try {
+            const parsed = new URL(path);
+
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? path : null;
+        } catch {
+            return null;
+        }
+    }
+
+    if (!origin) {
+        return null;
+    }
+
+    try {
+        const parsed = new URL(`${origin}${path}`);
+
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Kumpulkan URL media sosial untuk `sameAs`: hanya URL http(s) valid yang
+ * tidak duplikat; nilai kosong / nomor WhatsApp polos dibuang.
+ */
+function collectSameAsUrls(values) {
+    const seen = new Set();
+    const urls = [];
+
+    values.forEach((value) => {
+        const url = textOf(value);
+
+        if (!/^https?:\/\//i.test(url) || seen.has(url)) {
+            return;
+        }
+
+        try {
+            const parsed = new URL(url);
+
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                return;
+            }
+        } catch {
+            return;
+        }
+
+        seen.add(url);
+        urls.push(url);
+    });
+
+    return urls;
+}
+
+/**
  * Halaman beranda publik — presentasi Tailwind + shadcn (pola wuzzuser)
  * dengan identitas Flazpedia. Seluruh isi tetap berasal dari props yang
  * sudah ada: shared `websiteConfig` + `auth` dan props halaman `stats`
@@ -272,21 +359,66 @@ export default function Landing(pageProps = {}) {
 
     const isLoggedIn = Boolean(auth?.user);
 
-    const homeUrl =
-        typeof window !== 'undefined' && window.location?.origin
-            ? `${window.location.origin}/`
-            : '/';
-    const breadcrumbJsonLd = {
+    const siteOrigin =
+        typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    const homeUrl = siteOrigin ? `${siteOrigin}/` : '/';
+    const websiteId = `${homeUrl}#website`;
+    const organizationId = `${homeUrl}#organization`;
+    const siteLogoUrl =
+        resolveSiteLogoUrl(websiteConfig.logo, siteOrigin) ??
+        resolveSiteLogoUrl(websiteConfig.logo_sm, siteOrigin) ??
+        resolveSiteLogoUrl(websiteConfig.meta_tags_image, siteOrigin);
+    const sameAs = collectSameAsUrls([
+        websiteConfig.social_media_facebook,
+        websiteConfig.social_media_instagram,
+        websiteConfig.social_media_twitter,
+        websiteConfig.social_media_whatsapp,
+        websiteConfig.social_media_youtube,
+    ]);
+
+    const organizationJsonLd = {
+        '@type': 'Organization',
+        '@id': organizationId,
+        name: siteTitle,
+        url: homeUrl,
+    };
+
+    if (siteLogoUrl) {
+        organizationJsonLd.logo = {
+            '@type': 'ImageObject',
+            url: siteLogoUrl,
+        };
+    }
+
+    if (sameAs.length > 0) {
+        organizationJsonLd.sameAs = sameAs;
+    }
+
+    const websiteJsonLd = {
+        '@type': 'WebSite',
+        '@id': websiteId,
+        name: siteTitle,
+        url: homeUrl,
+        inLanguage: 'id-ID',
+        publisher: { '@id': organizationId },
+    };
+
+    const shortTitle = textOf(websiteConfig.short_title);
+
+    if (shortTitle !== '') {
+        websiteJsonLd.alternateName = shortTitle;
+    }
+
+    const siteDescription =
+        toPlainText(websiteConfig.meta_tags_description, siteTitle) || slogan;
+
+    if (siteDescription !== '') {
+        websiteJsonLd.description = siteDescription;
+    }
+
+    const siteJsonLd = {
         '@context': 'https://schema.org',
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-            {
-                '@type': 'ListItem',
-                position: 1,
-                name: 'Beranda',
-                item: homeUrl,
-            },
-        ],
+        '@graph': [websiteJsonLd, organizationJsonLd],
     };
 
     return (
@@ -294,7 +426,7 @@ export default function Landing(pageProps = {}) {
             <Head title={landingTitle}>
                 <script
                     type="application/ld+json"
-                    dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
+                    dangerouslySetInnerHTML={{ __html: serializeJsonLd(siteJsonLd) }}
                 />
             </Head>
 
