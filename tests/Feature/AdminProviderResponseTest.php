@@ -124,10 +124,10 @@ class AdminProviderResponseTest extends TestCase
             'service_provider_id' => $this->providerId,
         ];
 
-        $logger->record(ProviderResponseLogger::TYPE_ORDER_CREATE, true, $logs, $context);
+        $logger->record(ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE, true, $logs, $context);
         $successRow = DB::table('service_provider_responses')
             ->where('service_provider_id', $this->providerId)
-            ->where('type', ProviderResponseLogger::TYPE_ORDER_CREATE)
+            ->where('type', ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE)
             ->orderByDesc('id')
             ->first();
         $this->assertNotNull($successRow, 'Logger record must insert a success row.');
@@ -147,14 +147,14 @@ class AdminProviderResponseTest extends TestCase
             'search_marker' => $searchMarker,
         ];
         $logger->record(
-            ProviderResponseLogger::TYPE_ORDER_STATUS,
+            ProviderResponseLogger::TYPE_ORDER_CANCEL_CREATE,
             false,
             (string) json_encode($failLogs),
             $context
         );
         $failRow = DB::table('service_provider_responses')
             ->where('service_provider_id', $this->providerId)
-            ->where('type', ProviderResponseLogger::TYPE_ORDER_STATUS)
+            ->where('type', ProviderResponseLogger::TYPE_ORDER_CANCEL_CREATE)
             ->orderByDesc('id')
             ->first();
         $this->assertNotNull($failRow, 'Logger record must insert a failure row.');
@@ -182,12 +182,8 @@ class AdminProviderResponseTest extends TestCase
             $types[(string) ($item['value'] ?? '')] = (string) ($item['label'] ?? '');
         }
         $this->assertSame([
-            'account_profile' => 'Account Profile',
-            'order_create' => 'Order Create',
-            'order_status' => 'Order Status',
             'order_cancel_create' => 'Order Cancel',
             'order_refill_create' => 'Order Refill',
-            'order_refill_status' => 'Order Refill Status',
         ], $types);
         $this->assertArrayNotHasKey('fetch_services', $types);
         $this->assertSame([
@@ -209,7 +205,7 @@ class AdminProviderResponseTest extends TestCase
 
         $row = $this->findResponseRow($props, $successId);
         $this->assertNotNull($row, 'Success row must be present in index.');
-        $this->assertSame(ProviderResponseLogger::TYPE_ORDER_CREATE, $row['type'] ?? null);
+        $this->assertSame(ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE, $row['type'] ?? null);
         $this->assertSame('success', $row['status'] ?? null);
         $this->assertSame(self::USER_USERNAME, $row['username'] ?? null);
         $this->assertSame($this->serviceId, $row['service_id'] ?? null);
@@ -235,10 +231,10 @@ class AdminProviderResponseTest extends TestCase
 
         // Filter type.
         $byType = $this->inertiaPayload('/admin/services/providers/response', [
-            'type' => ProviderResponseLogger::TYPE_ORDER_CREATE,
+            'type' => ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
         ]);
         $this->assertSame(
-            ProviderResponseLogger::TYPE_ORDER_CREATE,
+            ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
             $byType['props']['filters']['type'] ?? null
         );
         $this->assertNotNull($this->findResponseRow($byType['props'], $successId));
@@ -293,6 +289,90 @@ class AdminProviderResponseTest extends TestCase
         $this->assertSame('', $invalid['props']['filters']['date_to'] ?? null);
         $this->assertNotNull($this->findResponseRow($invalid['props'], $successId));
         $this->assertNotNull($this->findResponseRow($invalid['props'], $failId));
+    }
+
+    public function test_logger_ignores_types_outside_whitelist(): void
+    {
+        $logger = app(ProviderResponseLogger::class);
+        $context = [
+            'user_id' => $this->userId,
+            'order_id' => $this->orderId,
+            'service_id' => $this->serviceId,
+            'service_provider_id' => $this->providerId,
+        ];
+
+        $before = DB::table('service_provider_responses')
+            ->where('service_provider_id', $this->providerId)
+            ->count();
+
+        foreach ([
+            ProviderResponseLogger::TYPE_ACCOUNT_PROFILE,
+            ProviderResponseLogger::TYPE_ORDER_CREATE,
+            ProviderResponseLogger::TYPE_ORDER_STATUS,
+            ProviderResponseLogger::TYPE_ORDER_REFILL_STATUS,
+            'unknown_type',
+        ] as $type) {
+            $logger->record($type, true, ['message' => 'ignored'], $context);
+            $logger->record($type, false, ['message' => 'ignored'], $context);
+        }
+
+        $this->assertSame(
+            $before,
+            DB::table('service_provider_responses')
+                ->where('service_provider_id', $this->providerId)
+                ->count(),
+            'Non-whitelisted types must not insert rows.'
+        );
+        $this->assertSame([
+            ProviderResponseLogger::TYPE_ORDER_CANCEL_CREATE,
+            ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+        ], ProviderResponseLogger::RECORDABLE_TYPES);
+    }
+
+    public function test_legacy_non_recordable_rows_are_hidden_from_index(): void
+    {
+        $this->actingAs($this->owner, 'admin');
+
+        $legacyId = (int) DB::table('service_provider_responses')->insertGetId([
+            'type' => ProviderResponseLogger::TYPE_ORDER_STATUS,
+            'status' => 'success',
+            'user_id' => $this->userId,
+            'order_id' => $this->orderId,
+            'service_id' => $this->serviceId,
+            'service_provider_id' => $this->providerId,
+            'logs' => (string) json_encode(['legacy' => true]),
+            'created_at' => now(),
+        ]);
+        $this->assertNotNull(
+            DB::table('service_provider_responses')->where('id', $legacyId)->first(),
+            'Legacy row fixture must exist in DB.'
+        );
+
+        $payload = $this->inertiaPayload('/admin/services/providers/response');
+        $this->assertNull(
+            $this->findResponseRow($payload['props'], $legacyId),
+            'Legacy non-recordable row must not appear in index.'
+        );
+
+        // Baris dengan tipe yang diizinkan tetap tampil.
+        app(ProviderResponseLogger::class)->record(
+            ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE,
+            true,
+            ['message' => 'visible'],
+            [
+                'user_id' => $this->userId,
+                'order_id' => $this->orderId,
+                'service_id' => $this->serviceId,
+                'service_provider_id' => $this->providerId,
+            ]
+        );
+        $allowedId = (int) DB::table('service_provider_responses')
+            ->where('service_provider_id', $this->providerId)
+            ->where('type', ProviderResponseLogger::TYPE_ORDER_REFILL_CREATE)
+            ->orderByDesc('id')
+            ->value('id');
+        $payload = $this->inertiaPayload('/admin/services/providers/response');
+        $this->assertNotNull($this->findResponseRow($payload['props'], $allowedId));
     }
 
     /**

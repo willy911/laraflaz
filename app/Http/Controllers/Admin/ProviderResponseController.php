@@ -25,12 +25,8 @@ class ProviderResponseController extends Controller
 
     /** @var array<string, string> Nilai type yang dikenal => label tampilan. */
     public const TYPES = [
-        'account_profile' => 'Account Profile',
-        'order_create' => 'Order Create',
-        'order_status' => 'Order Status',
         'order_cancel_create' => 'Order Cancel',
         'order_refill_create' => 'Order Refill',
-        'order_refill_status' => 'Order Refill Status',
     ];
 
     /** @var array<string, string> Nilai status yang dikenal => label tampilan. */
@@ -82,6 +78,10 @@ class ProviderResponseController extends Controller
             'orderRefill:id,status',
             'orderCancel:'.$orderCancelColumns,
         ]);
+
+        // Hanya tipe yang diizinkan yang tampil; baris lama tipe lain tetap
+        // tersimpan di DB tetapi tidak ditampilkan di halaman ini.
+        $query->whereIn('type', array_keys(self::TYPES));
 
         if ($type !== '') {
             $query->where('type', $type);

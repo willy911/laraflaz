@@ -10,6 +10,8 @@ use Throwable;
 /**
  * Pencatat respon API provider upstream ke tabel `service_provider_responses`.
  *
+ * Hanya respon request refill (`order_refill_create`) dan request cancel
+ * (`order_cancel_create`) yang dipersist; tipe lain diabaikan tanpa error.
  * Logging bersifat best-effort: kegagalan DB/encoding ditelan agar tidak
  * pernah menggagalkan alur utama (order/refill/cancel/profile/fetch).
  */
@@ -26,6 +28,12 @@ class ProviderResponseLogger
     public const TYPE_ORDER_REFILL_CREATE = 'order_refill_create';
 
     public const TYPE_ORDER_REFILL_STATUS = 'order_refill_status';
+
+    /** @var list<string> Tipe yang boleh dipersist ke tabel. */
+    public const RECORDABLE_TYPES = [
+        self::TYPE_ORDER_CANCEL_CREATE,
+        self::TYPE_ORDER_REFILL_CREATE,
+    ];
 
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE
         | JSON_UNESCAPED_SLASHES
@@ -46,6 +54,10 @@ class ProviderResponseLogger
      */
     public function record(string $type, bool $success, mixed $logs = null, array $context = []): void
     {
+        if (! in_array($type, self::RECORDABLE_TYPES, true)) {
+            return;
+        }
+
         try {
             DB::table('service_provider_responses')->insert([
                 'type' => $type,
