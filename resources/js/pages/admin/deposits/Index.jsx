@@ -1,20 +1,40 @@
 import { useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { Check, Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Eye, Filter, Loader2, RotateCcw, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { DataTable } from '../../../components/datatable/data-table.jsx';
 import { DataTableColumnHeader } from '../../../components/datatable/data-table-column-header.jsx';
 import { Alert } from '../../../components/ui/alert.jsx';
-import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { DepositDetailContent } from './Show.jsx';
+
+function getCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+}
+
+function firstValidationError(payload) {
+    if (!payload || typeof payload !== 'object' || !payload.errors || typeof payload.errors !== 'object') {
+        return '';
+    }
+
+    const first = Object.values(payload.errors).find((value) => typeof value === 'string' && value !== '');
+
+    return typeof first === 'string' ? first : '';
+}
 
 function displayValue(value) {
     if (value === null || value === undefined || value === '') {
@@ -24,18 +44,72 @@ function displayValue(value) {
     return value;
 }
 
-// Mapping status_deposit (Lib.php CI) ke variant Badge token tema.
-const STATUS_BADGE_VARIANTS = {
-    Pending: 'amber',
-    Success: 'green',
-    Canceled: 'red',
+// Mapping status_deposit (Lib.php CI) ke varian Button token tema.
+const STATUS_BUTTON_VARIANTS = {
+    Pending: 'warning',
+    Success: 'success',
+    Canceled: 'destructive',
 };
 
-function StatusBadge({ status }) {
+function statusButtonVariant(status) {
+    return STATUS_BUTTON_VARIANTS[status] ?? 'secondary';
+}
+
+// Legacy CI: hanya deposit Pending yang bisa diubah; Success/Canceled final.
+const FINAL_STATUSES = ['Success', 'Canceled'];
+
+function isFinalStatus(status) {
+    return FINAL_STATUSES.includes(status);
+}
+
+// Dropdown status inline di kolom Status: deposit Pending bisa diubah lewat
+// daftar item dari prop `statuses`; deposit final tampil disabled.
+function StatusDropdown({ deposit, statuses = [], updating = false, onSelect }) {
+    const statusText = displayValue(deposit.status);
+    const final = isFinalStatus(deposit.status);
+    const statusIcon = updating ? (
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+    ) : (
+        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+    );
+
+    const triggerButton = (
+        <Button
+            type="button"
+            variant={statusButtonVariant(deposit.status)}
+            size="sm"
+            disabled={final || updating}
+            title={final ? 'Deposit final tidak dapat diubah' : `Ubah status deposit #${deposit.id}`}
+            aria-label={
+                final
+                    ? `Status deposit #${deposit.id} ${statusText}, deposit final tidak dapat diubah`
+                    : `Ubah status deposit #${deposit.id}, status saat ini ${statusText}`
+            }
+        >
+            <span>{statusText}</span>
+            {statusIcon}
+        </Button>
+    );
+
+    if (final) {
+        return triggerButton;
+    }
+
     return (
-        <Badge variant={STATUS_BADGE_VARIANTS[status] ?? 'secondary'} className="uppercase">
-            {displayValue(status)}
-        </Badge>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-40">
+                {statuses.map((status) => (
+                    <DropdownMenuItem
+                        key={status}
+                        disabled={updating || status === deposit.status}
+                        onSelect={() => onSelect(deposit, status)}
+                    >
+                        {status}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
@@ -46,8 +120,9 @@ const SELECT_CLASS =
 
 export default function DepositIndex({ deposits, filters = {}, statuses = [] }) {
     const confirm = useConfirm();
-    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
+    const [statusUpdatingId, setStatusUpdatingId] = useState(null);
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
@@ -127,6 +202,61 @@ export default function DepositIndex({ deposits, filters = {}, statuses = [] }) 
         });
     };
 
+    const handleStatusChange = async (deposit, nextStatus) => {
+        if (!deposit || deposit.status === nextStatus || isFinalStatus(deposit.status)) {
+            return;
+        }
+
+        const id = Number(deposit.id);
+        setStatusUpdatingId(id);
+
+        try {
+            const csrf = getCsrfToken();
+            let response;
+
+            try {
+                response = await fetch(`/admin/deposit/${deposit.id}/status`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Content-Type': 'application/json',
+                        ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
+                    },
+                    body: JSON.stringify({ status: nextStatus }),
+                });
+            } catch {
+                toast.error('Gagal!', { description: 'Gagal mengubah status deposit.' });
+
+                return;
+            }
+
+            let payload = null;
+
+            try {
+                payload = await response.json();
+            } catch {
+                payload = null;
+            }
+
+            if (response.ok && payload?.status !== false) {
+                toast.success('Berhasil!', {
+                    description: payload?.message || 'Status deposit berhasil diubah.',
+                });
+                submitNow();
+
+                return;
+            }
+
+            toast.error('Gagal!', {
+                description: payload?.message || firstValidationError(payload) || 'Gagal mengubah status deposit.',
+            });
+        } finally {
+            setStatusUpdatingId((current) => (current === id ? null : current));
+        }
+    };
+
     const columns = [
         {
             id: 'id',
@@ -194,12 +324,21 @@ export default function DepositIndex({ deposits, filters = {}, statuses = [] }) 
             accessorKey: 'status',
             headerName: 'Status',
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
-            cell: ({ row }) => (
-                <div className="whitespace-nowrap text-center">
-                    <StatusBadge status={row.original.status} />
-                </div>
-            ),
-            width: '120px',
+            cell: ({ row }) => {
+                const deposit = row.original;
+
+                return (
+                    <div className="flex justify-center whitespace-nowrap">
+                        <StatusDropdown
+                            deposit={deposit}
+                            statuses={statuses}
+                            updating={statusUpdatingId === Number(deposit.id)}
+                            onSelect={handleStatusChange}
+                        />
+                    </div>
+                );
+            },
+            width: '150px',
         },
         {
             id: 'actions',

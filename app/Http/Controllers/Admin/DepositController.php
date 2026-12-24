@@ -129,26 +129,29 @@ class DepositController extends Controller
      * yang diproses lewat service; deposit final dibalas info tanpa
      * memanggil service (tidak ada kredit ganda).
      */
-    public function confirm(Request $request, $id): RedirectResponse
+    public function confirm(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $deposit = Deposit::query()->findOrFail($id);
 
         if ($deposit->status !== 'Pending') {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseSuccess', 'Deposit #'.$deposit->id.' sudah '.$deposit->status.'; tidak ada perubahan.');
+            return $this->actionSuccess($request, 'Deposit #'.$deposit->id.' sudah '.$deposit->status.'; tidak ada perubahan.');
         }
 
         return $this->complete($request, $deposit);
     }
 
-    public function updateStatus(Request $request, $id): RedirectResponse
+    public function updateStatus(Request $request, $id): RedirectResponse|JsonResponse
     {
         if ($denied = $this->ownerDenied($request)) {
-            return $denied;
+            return $this->isJsonActionRequest($request)
+                ? $this->actionError($request, 'Akses Tidak Sah! Anda tidak memiliki akses ke halaman tersebut.', 403)
+                : $denied;
         }
 
         $deposit = Deposit::query()->findOrFail($id);
@@ -164,19 +167,16 @@ class DepositController extends Controller
 
         if ($deposit->status !== 'Pending') {
             if ($requested === $deposit->status) {
-                return back(fallback: self::INDEX_PATH)
-                    ->with('responseSuccess', 'Deposit #'.$deposit->id.' sudah '.$deposit->status.'; tidak ada perubahan.');
+                return $this->actionSuccess($request, 'Deposit #'.$deposit->id.' sudah '.$deposit->status.'; tidak ada perubahan.');
             }
 
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Deposit #'.$deposit->id.' sudah final ('.$deposit->status.') dan tidak bisa diubah.');
+            return $this->actionError($request, 'Deposit #'.$deposit->id.' sudah final ('.$deposit->status.') dan tidak bisa diubah.');
         }
 
         return match ($requested) {
             'Success' => $this->complete($request, $deposit),
             'Canceled' => $this->cancel($request, $deposit),
-            default => back(fallback: self::INDEX_PATH)
-                ->with('responseSuccess', 'Deposit #'.$deposit->id.' tetap Pending.'),
+            default => $this->actionSuccess($request, 'Deposit #'.$deposit->id.' tetap Pending.'),
         };
     }
 
@@ -194,13 +194,12 @@ class DepositController extends Controller
     }
 
     /** Pending -> Success lewat service penyelesaian (jalur callback). */
-    private function complete(Request $request, Deposit $deposit): RedirectResponse
+    private function complete(Request $request, Deposit $deposit): RedirectResponse|JsonResponse
     {
         $reference = trim((string) ($deposit->reference ?? ''));
 
         if ($reference === '') {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Referensi deposit kosong; konfirmasi gagal.');
+            return $this->actionError($request, 'Referensi deposit kosong; konfirmasi gagal.');
         }
 
         $completed = $this->depositCompletionService->completeByReference(
@@ -211,22 +210,19 @@ class DepositController extends Controller
         );
 
         if (! $completed) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Konfirmasi deposit gagal; deposit tidak berubah.');
+            return $this->actionError($request, 'Konfirmasi deposit gagal; deposit tidak berubah.');
         }
 
-        return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Konfirmasi deposit berhasil! Deposit #'.$deposit->id.' Success.');
+        return $this->actionSuccess($request, 'Konfirmasi deposit berhasil! Deposit #'.$deposit->id.' Success.');
     }
 
     /** Pending -> Canceled lewat service penyelesaian (jalur callback). */
-    private function cancel(Request $request, Deposit $deposit): RedirectResponse
+    private function cancel(Request $request, Deposit $deposit): RedirectResponse|JsonResponse
     {
         $reference = trim((string) ($deposit->reference ?? ''));
 
         if ($reference === '') {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Referensi deposit kosong; pembatalan gagal.');
+            return $this->actionError($request, 'Referensi deposit kosong; pembatalan gagal.');
         }
 
         $canceled = $this->depositCompletionService->cancelByReference(
@@ -237,12 +233,46 @@ class DepositController extends Controller
         );
 
         if (! $canceled) {
-            return back(fallback: self::INDEX_PATH)
-                ->with('responseError', 'Pembatalan deposit gagal; deposit tidak berubah.');
+            return $this->actionError($request, 'Pembatalan deposit gagal; deposit tidak berubah.');
+        }
+
+        return $this->actionSuccess($request, 'Deposit #'.$deposit->id.' berhasil dibatalkan.');
+    }
+
+    /**
+     * Request JSON murni mendapat JSON; request Inertia (header X-Inertia)
+     * tetap redirect + flash walau menerima Accept JSON.
+     */
+    private function isJsonActionRequest(Request $request): bool
+    {
+        return ($request->wantsJson() || $request->expectsJson())
+            && ! $request->headers->has('X-Inertia');
+    }
+
+    private function actionSuccess(Request $request, string $message): RedirectResponse|JsonResponse
+    {
+        if ($this->isJsonActionRequest($request)) {
+            return response()->json([
+                'status' => true,
+                'message' => $message,
+            ]);
         }
 
         return back(fallback: self::INDEX_PATH)
-            ->with('responseSuccess', 'Deposit #'.$deposit->id.' berhasil dibatalkan.');
+            ->with('responseSuccess', $message);
+    }
+
+    private function actionError(Request $request, string $message, int $status = 422): RedirectResponse|JsonResponse
+    {
+        if ($this->isJsonActionRequest($request)) {
+            return response()->json([
+                'status' => false,
+                'message' => $message,
+            ], $status);
+        }
+
+        return back(fallback: self::INDEX_PATH)
+            ->with('responseError', $message);
     }
 
     /** Raw callback penanda admin yang disimpan service ke deposit. */

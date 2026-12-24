@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\TicketController;
 use App\Models\Admin;
 use App\Models\OrderList;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -113,6 +114,116 @@ class AdminOrdersDepositsTicketsTest extends TestCase
         $this->assertSame('Success', (string) DB::table('deposit')->where('id', $this->depositId)->value('status'));
         $this->assertSame(self::USER_START_BALANCE + self::DEPOSIT_BALANCE, $this->userBalance());
         $this->assertSame(1, $this->depositLogCount());
+    }
+
+    public function test_deposit_status_json_confirm_is_idempotent_and_rejects_final_transition(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $controller = app(DepositController::class);
+
+        $response = $controller->updateStatus(
+            $this->adminJsonRequest("/admin/deposit/{$this->depositId}/status", ['status' => 'Success']),
+            $this->depositId
+        );
+
+        $this->assertInstanceOf(JsonResponse::class, $response);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame([
+            'status' => true,
+            'message' => 'Konfirmasi deposit berhasil! Deposit #'.$this->depositId.' Success.',
+        ], $response->getData(true));
+
+        $this->assertSame('Success', (string) DB::table('deposit')->where('id', $this->depositId)->value('status'));
+        $this->assertSame(self::USER_START_BALANCE + self::DEPOSIT_BALANCE, $this->userBalance());
+        $this->assertSame(1, $this->depositLogCount());
+
+        // Panggilan kedua dengan status sama: sukses idempoten tanpa kredit ganda.
+        $repeat = $controller->updateStatus(
+            $this->adminJsonRequest("/admin/deposit/{$this->depositId}/status", ['status' => 'Success']),
+            $this->depositId
+        );
+
+        $this->assertInstanceOf(JsonResponse::class, $repeat);
+        $this->assertSame(200, $repeat->getStatusCode());
+        $this->assertSame([
+            'status' => true,
+            'message' => 'Deposit #'.$this->depositId.' sudah Success; tidak ada perubahan.',
+        ], $repeat->getData(true));
+        $this->assertSame(self::USER_START_BALANCE + self::DEPOSIT_BALANCE, $this->userBalance());
+        $this->assertSame(1, $this->depositLogCount());
+
+        // Success -> Canceled pada deposit final ditolak 422 dan status tetap Success.
+        $reject = $controller->updateStatus(
+            $this->adminJsonRequest("/admin/deposit/{$this->depositId}/status", ['status' => 'Canceled']),
+            $this->depositId
+        );
+
+        $this->assertInstanceOf(JsonResponse::class, $reject);
+        $this->assertSame(422, $reject->getStatusCode());
+        $this->assertSame([
+            'status' => false,
+            'message' => 'Deposit #'.$this->depositId.' sudah final (Success) dan tidak bisa diubah.',
+        ], $reject->getData(true));
+        $this->assertSame('Success', (string) DB::table('deposit')->where('id', $this->depositId)->value('status'));
+        $this->assertSame(1, $this->depositLogCount());
+    }
+
+    public function test_deposit_status_json_cancel_without_balance_change_and_rejects_reactivation(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $controller = app(DepositController::class);
+
+        $response = $controller->updateStatus(
+            $this->adminJsonRequest("/admin/deposit/{$this->depositId}/status", ['status' => 'Canceled']),
+            $this->depositId
+        );
+
+        $this->assertInstanceOf(JsonResponse::class, $response);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame([
+            'status' => true,
+            'message' => 'Deposit #'.$this->depositId.' berhasil dibatalkan.',
+        ], $response->getData(true));
+
+        $this->assertSame('Canceled', (string) DB::table('deposit')->where('id', $this->depositId)->value('status'));
+        $this->assertSame(self::USER_START_BALANCE, $this->userBalance());
+        $this->assertSame(0, $this->depositLogCount());
+
+        // Canceled -> Success ditolak 422; saldo tetap dan tanpa log.
+        $reject = $controller->updateStatus(
+            $this->adminJsonRequest("/admin/deposit/{$this->depositId}/status", ['status' => 'Success']),
+            $this->depositId
+        );
+
+        $this->assertInstanceOf(JsonResponse::class, $reject);
+        $this->assertSame(422, $reject->getStatusCode());
+        $this->assertSame([
+            'status' => false,
+            'message' => 'Deposit #'.$this->depositId.' sudah final (Canceled) dan tidak bisa diubah.',
+        ], $reject->getData(true));
+        $this->assertSame('Canceled', (string) DB::table('deposit')->where('id', $this->depositId)->value('status'));
+        $this->assertSame(self::USER_START_BALANCE, $this->userBalance());
+        $this->assertSame(0, $this->depositLogCount());
+    }
+
+    public function test_deposit_status_non_json_request_keeps_redirect_and_flash(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $response = app(DepositController::class)->updateStatus(
+            $this->adminRequest("/admin/deposit/{$this->depositId}/status", ['status' => 'Pending']),
+            $this->depositId
+        );
+
+        $this->assertInstanceOf(RedirectResponse::class, $response);
+        $this->assertSame(
+            'Deposit #'.$this->depositId.' tetap Pending.',
+            $response->getSession()?->get('responseSuccess')
+        );
+        $this->assertNull($response->getSession()?->get('responseError'));
+        $this->assertSame('Pending', (string) DB::table('deposit')->where('id', $this->depositId)->value('status'));
     }
 
     public function test_force_refill_and_force_cancel_use_manual_provider_without_http(): void
@@ -624,6 +735,17 @@ class AdminOrdersDepositsTicketsTest extends TestCase
     private function adminRequest(string $uri, array $params = [], string $method = 'POST'): Request
     {
         $request = Request::create($uri, $method, $params);
+        $request->setUserResolver(fn ($guard = null) => $this->admin);
+
+        return $request;
+    }
+
+    private function adminJsonRequest(string $uri, array $params = [], string $method = 'POST'): Request
+    {
+        $request = Request::create($uri, $method, $params, [], [], [
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
+        ]);
         $request->setUserResolver(fn ($guard = null) => $this->admin);
 
         return $request;
