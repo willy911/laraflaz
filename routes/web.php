@@ -60,6 +60,7 @@ use App\Http\Controllers\Callback\MutationNotifController;
 use App\Http\Controllers\Guest\LandingController;
 use App\Http\Controllers\Guest\PageController as GuestPageController;
 use App\Http\Controllers\Guest\ServiceLogController;
+use App\Http\Controllers\Guest\SitemapController;
 use App\Http\Controllers\User\AccountLogController;
 use App\Http\Controllers\User\DashboardController;
 use App\Http\Controllers\User\DepositController;
@@ -88,6 +89,8 @@ Route::get('/page/price-list', [GuestPageController::class, 'priceList']);
 Route::get('/page/{slug}', [GuestPageController::class, 'site'])
     ->where('slug', '[A-Za-z0-9\-_]+')
     ->name('guest.page');
+// Sitemap XML publik (hanya URL publik yang 200 tanpa login).
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [UserAuthController::class, 'showLogin'])->name('login');
