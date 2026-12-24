@@ -248,16 +248,19 @@ class GatewayCallbackController extends Controller
      * untuk status/amount apa pun. Mitigasi yang tersisa: kredensial dari
      * website_config (kosong/hilang = fail-closed), mid/client_id wajib cocok
      * config, client_secret payload non-kosong wajib cocok config, signature
-     * constant-time, status hanya paid/failed/expired (selain itu Unknown
-     * status), amount bila dikirim wajib valid dan harus sama dengan
-     * deposit.amount (Amount mismatch), deposit hanya payment_gateway
-     * 'flazpay' dengan reference unique_code, idempotensi Success/Canceled,
-     * dan client_secret diredaksi dari payment_gateway_callback/response.
+     * constant-time, status hanya Pending/Success/Canceled (kontrak legacy
+     * FlazPay) beserta alias lama paid/failed/expired/canceled/cancelled
+     * (case-insensitive; selain itu Unknown status), amount bila dikirim
+     * wajib valid dan harus sama dengan deposit.amount (Amount mismatch),
+     * deposit hanya payment_gateway 'flazpay' dengan reference unique_code,
+     * idempotensi Success/Canceled, dan client_secret diredaksi dari
+     * payment_gateway_callback/response.
      *
-     * Status case-insensitive: paid -> Success (kredit sekali); failed /
-     * expired -> Canceled. Amount opsional: bila tidak dikirim, complete/
-     * cancel memakai fallback (float) deposit.amount. client_secret tidak
-     * pernah disimpan/dilog.
+     * Status case-insensitive: paid/success -> Success (kredit sekali);
+     * failed/expired/canceled/cancelled -> Canceled; pending -> deposit
+     * non-final di-set tetap Pending + updated_at (tanpa kredit/log saldo).
+     * Amount opsional: bila tidak dikirim, complete/cancel memakai fallback
+     * (float) deposit.amount. client_secret tidak pernah disimpan/dilog.
      */
     public function notifFlazpay(Request $request): JsonResponse
     {
@@ -337,8 +340,9 @@ class GatewayCallbackController extends Controller
         }
 
         $action = match (strtolower(trim($required['status']))) {
-            'paid' => 'success',
-            'failed', 'expired' => 'cancel',
+            'paid', 'success' => 'success',
+            'failed', 'expired', 'canceled', 'cancelled' => 'cancel',
+            'pending' => 'pending',
             default => null,
         };
 
@@ -386,6 +390,25 @@ class GatewayCallbackController extends Controller
 
         if (in_array($deposit->status, ['Success', 'Canceled'], true)) {
             return response()->json(['success' => true, 'message' => 'Already finalized'], 200);
+        }
+
+        if ($action === 'pending') {
+            // Status non-final di-set tetap Pending + updated_at tanpa
+            // kredit/log saldo; conditional update menjaga idempotensi bila
+            // deposit keburu final oleh callback lain.
+            $updated = Deposit::query()
+                ->whereKey($deposit->getKey())
+                ->whereNotIn('status', ['Success', 'Canceled'])
+                ->update([
+                    'status' => 'Pending',
+                    'updated_at' => now(),
+                ]);
+
+            if ($updated === 0) {
+                return response()->json(['success' => true, 'message' => 'Already finalized'], 200);
+            }
+
+            return response()->json(['success' => true, 'message' => 'Deposit set to Pending'], 200);
         }
 
         // Jangan pernah menyimpan client_secret (maupun raw body yang
