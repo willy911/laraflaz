@@ -30,6 +30,17 @@ function textOf(value) {
     return typeof value === 'string' ? value.trim() : '';
 }
 
+/**
+ * Serialisasi object ke JSON untuk JSON-LD di dalam tag <script>.
+ * Escape karakter yang bisa menutup/mengganggu tag agar aman dari XSS.
+ */
+function serializeJsonLd(data) {
+    return JSON.stringify(data)
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/&/g, '\\u0026');
+}
+
 function applyPlaceholders(text, siteTitle) {
     return text
         .replaceAll('{{ WEBSITE_TITLE }}', siteTitle)
@@ -261,9 +272,31 @@ export default function Landing(pageProps = {}) {
 
     const isLoggedIn = Boolean(auth?.user);
 
+    const homeUrl =
+        typeof window !== 'undefined' && window.location?.origin
+            ? `${window.location.origin}/`
+            : '/';
+    const breadcrumbJsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+            {
+                '@type': 'ListItem',
+                position: 1,
+                name: 'Beranda',
+                item: homeUrl,
+            },
+        ],
+    };
+
     return (
         <GuestLayout style={landingThemeStyle}>
-            <Head title={landingTitle} />
+            <Head title={landingTitle}>
+                <script
+                    type="application/ld+json"
+                    dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
+                />
+            </Head>
 
             <div className="bg-background">
                 {/* Hero */}
