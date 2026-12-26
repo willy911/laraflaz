@@ -810,6 +810,9 @@ export default function ServicesIndex({
                     storageKey="table_admin_services_index"
                     rowSelection={rowSelection}
                     onRowSelectionChange={handleRowSelectionChange}
+                    onBulkDelete={() => runBulkAction('delete')}
+                    bulkDeleteLoading={bulkLoading === 'delete'}
+                    bulkDeleteDisabled={bulkLoading !== null}
                     additionalButton={
                         selectedIds.length > 0 ? (
                             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -863,20 +866,6 @@ export default function ServicesIndex({
                                         <PowerOff className="h-4 w-4" aria-hidden="true" />
                                     )}
                                     Nonaktifkan Layanan
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="destructive"
-                                    size="sm"
-                                    onClick={() => runBulkAction('delete')}
-                                    disabled={bulkLoading !== null}
-                                >
-                                    {bulkLoading === 'delete' ? (
-                                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                                    ) : (
-                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                    )}
-                                    Hapus Layanan
                                 </Button>
                             </div>
                         ) : null

@@ -665,29 +665,9 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                             storageKey="table_admin_tickets_index"
                             rowSelection={rowSelection}
                             onRowSelectionChange={handleRowSelectionChange}
-                            additionalButton={
-                                selectedIds.length > 0 ? (
-                                    <div className="flex w-full flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
-                                        <span className="mr-1 text-sm font-medium text-foreground">
-                                            {selectedIds.length} tiket dipilih
-                                        </span>
-                                        <Button
-                                            type="button"
-                                            variant="destructive"
-                                            size="sm"
-                                            onClick={handleBulkDelete}
-                                            disabled={bulkDeleting}
-                                        >
-                                            {bulkDeleting ? (
-                                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                                            ) : (
-                                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                            )}
-                                            {bulkDeleting ? 'Menghapus...' : 'Hapus Terpilih'}
-                                        </Button>
-                                    </div>
-                                ) : null
-                            }
+                            onBulkDelete={handleBulkDelete}
+                            bulkDeleteLoading={bulkDeleting}
+                            bulkDeleteDisabled={bulkDeleting}
                         />
                     </CardContent>
                 </Card>

@@ -264,23 +264,9 @@ export default function ServiceRecommendedIndex({ recommendations, filters = {} 
                     storageKey="table_admin_service_recommended_index"
                     rowSelection={rowSelection}
                     onRowSelectionChange={handleRowSelectionChange}
-                    additionalButton={
-                        selectedIds.length > 0 ? (
-                            <div className="flex w-full items-center justify-end gap-2">
-                                <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
-                                <Button
-                                    type="button"
-                                    variant="destructive"
-                                    size="sm"
-                                    onClick={bulkDestroy}
-                                    disabled={processing}
-                                >
-                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                    {processing ? 'Menghapus…' : 'Hapus'}
-                                </Button>
-                            </div>
-                        ) : null
-                    }
+                    onBulkDelete={bulkDestroy}
+                    bulkDeleteLoading={processing}
+                    bulkDeleteDisabled={processing}
                 />
             </div>
         </AdminLayout>

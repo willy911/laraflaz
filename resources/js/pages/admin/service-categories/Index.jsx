@@ -862,21 +862,6 @@ export default function ServiceCategoriesIndex({
                                 Seret ikon atau gunakan tombol panah atas/bawah pada handle untuk mengubah urutan kategori.
                             </p>
                         </div>
-                        {selectedIds.length > 0 && (
-                            <div className="flex items-center gap-2">
-                                <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
-                                <Button
-                                    type="button"
-                                    variant="destructive"
-                                    size="sm"
-                                    onClick={bulkDestroy}
-                                    disabled={processing || reorderSaving}
-                                >
-                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                    {processing ? 'Menghapus…' : 'Hapus'}
-                                </Button>
-                            </div>
-                        )}
                     </CardHeader>
                     <CardContent>
                         <DataTable
@@ -893,6 +878,9 @@ export default function ServiceCategoriesIndex({
                             tableState={{ sorting: [] }}
                             rowSelection={rowSelection}
                             onRowSelectionChange={handleRowSelectionChange}
+                            onBulkDelete={bulkDestroy}
+                            bulkDeleteLoading={processing}
+                            bulkDeleteDisabled={processing || reorderSaving}
                             draggableRows
                             onRowReorder={handleRowReorder}
                             getRowId={(row) => String(row.id)}

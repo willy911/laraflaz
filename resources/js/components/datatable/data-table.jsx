@@ -8,7 +8,7 @@ import {
     getSortedRowModel,
     useReactTable,
 } from '@tanstack/react-table';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import Sortable from 'sortablejs';
 
 import { cn } from '../../lib/utils.js';
@@ -186,6 +186,9 @@ export function DataTable({
     isLoading = false,
     rowSelectionActions = [],
     additionalButton = null,
+    onBulkDelete = null,
+    bulkDeleteLoading = false,
+    bulkDeleteDisabled = false,
     draggableRows = false,
     onRowReorder = null,
     storageKey = undefined,
@@ -331,13 +334,16 @@ export function DataTable({
     const currentRowSelection = isRowSelectionControlled
         ? (controlledRowSelection ?? {})
         : internalRowSelection;
-    const selectedRowCount = React.useMemo(() => {
+    const selectedRowIds = React.useMemo(() => {
         if (!currentRowSelection || typeof currentRowSelection !== 'object') {
-            return 0;
+            return [];
         }
 
-        return Object.values(currentRowSelection).filter(Boolean).length;
+        return Object.entries(currentRowSelection)
+            .filter(([, selected]) => Boolean(selected))
+            .map(([rowId]) => rowId);
     }, [currentRowSelection]);
+    const selectedRowCount = selectedRowIds.length;
 
     const handleRowSelectionChange = React.useCallback(
         (updater) => {
@@ -354,10 +360,6 @@ export function DataTable({
         },
         [currentRowSelection, isRowSelectionControlled, onRowSelectionChange],
     );
-
-    const handleClearRowSelection = React.useCallback(() => {
-        handleRowSelectionChange({});
-    }, [handleRowSelectionChange]);
 
     React.useEffect(() => {
         if (!resolvedStorageKey || typeof window === 'undefined') {
@@ -766,19 +768,24 @@ export function DataTable({
                 />
             )}
 
-            {selectedRowCount > 0 && (
+            {typeof onBulkDelete === 'function' && selectedRowCount > 0 && (
                 <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
                     <span className="text-muted-foreground text-xs">{selectedRowCount} baris dipilih</span>
                     <Button
                         type="button"
-                        variant="outline"
+                        variant="destructive"
                         size="sm"
                         className="rounded-md"
-                        onClick={handleClearRowSelection}
-                        aria-label="Batalkan semua pilihan"
+                        onClick={() => onBulkDelete(selectedRowIds)}
+                        disabled={bulkDeleteLoading || bulkDeleteDisabled}
+                        aria-label={`Hapus ${selectedRowCount} baris terpilih`}
                     >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                        Cancel
+                        {bulkDeleteLoading ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        {bulkDeleteLoading ? 'Menghapus...' : 'Hapus'}
                     </Button>
                 </div>
             )}
