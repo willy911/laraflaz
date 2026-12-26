@@ -76,7 +76,10 @@ async function ensureApi(type) {
         return null;
     }
 
-    if (typeof api.ready === 'function') {
+    // Turnstile memperingatkan bila turnstile.ready() dipanggil padahal api.js dimuat
+    // dengan async/defer. loadScript() sudah menunggu event `load`, jadi render() aman
+    // dipanggil langsung setelahnya. ready() hanya dipertahankan untuk reCAPTCHA.
+    if (type === 'recaptcha' && typeof api.ready === 'function') {
         await new Promise((resolve) => api.ready(() => resolve()));
     }
 
