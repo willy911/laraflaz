@@ -96,7 +96,9 @@ function BrandLogo({ src, alt, onError, className }) {
         return null;
     }
 
-    return <img src={src} alt={alt} onError={onError} className={cn('object-contain', className)} />;
+    // Kirim src yang gagal (bukan event) agar functional updater bisa
+    // memastikan error hanya menaikkan indeks untuk source yang sama sekali.
+    return <img src={src} alt={alt} onError={() => onError?.(src)} className={cn('object-contain', className)} />;
 }
 
 export default function AuthLayout({ title, heading, description, children, breadcrumbItems = [] }) {
@@ -122,7 +124,11 @@ export default function AuthLayout({ title, heading, description, children, brea
     }, [sources]);
 
     const logoSrc = sources[sourceIndex] ?? null;
-    const handleLogoError = () => setSourceIndex((index) => index + 1);
+    // Dua elemen <BrandLogo> (desktop + mobile) bisa memicu onError untuk src
+    // yang sama; hanya naikkan indeks bila source di indeks saat ini memang
+    // source yang gagal, supaya fallback tidak terlewat.
+    const handleLogoError = (failedSrc) =>
+        setSourceIndex((index) => (sources[index] === failedSrc ? index + 1 : index));
     const year = new Date().getFullYear();
 
     const brand = (
