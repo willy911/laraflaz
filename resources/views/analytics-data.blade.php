@@ -68,7 +68,7 @@
 
         .container {
             width: 100%;
-            max-width: 880px;
+            max-width: none;
             margin: 0 auto;
             padding: 16px 12px 96px;
         }
