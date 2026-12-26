@@ -8,10 +8,11 @@ import {
     getSortedRowModel,
     useReactTable,
 } from '@tanstack/react-table';
-import { Loader2 } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import Sortable from 'sortablejs';
 
 import { cn } from '../../lib/utils.js';
+import { Button } from '../ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.jsx';
 import { Checkbox } from '../ui/checkbox.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.jsx';
@@ -330,6 +331,13 @@ export function DataTable({
     const currentRowSelection = isRowSelectionControlled
         ? (controlledRowSelection ?? {})
         : internalRowSelection;
+    const selectedRowCount = React.useMemo(() => {
+        if (!currentRowSelection || typeof currentRowSelection !== 'object') {
+            return 0;
+        }
+
+        return Object.values(currentRowSelection).filter(Boolean).length;
+    }, [currentRowSelection]);
 
     const handleRowSelectionChange = React.useCallback(
         (updater) => {
@@ -346,6 +354,10 @@ export function DataTable({
         },
         [currentRowSelection, isRowSelectionControlled, onRowSelectionChange],
     );
+
+    const handleClearRowSelection = React.useCallback(() => {
+        handleRowSelectionChange({});
+    }, [handleRowSelectionChange]);
 
     React.useEffect(() => {
         if (!resolvedStorageKey || typeof window === 'undefined') {
@@ -752,6 +764,23 @@ export function DataTable({
                     pageSize={isServerPaginated ? serverPageSize : undefined}
                     onPageSizeChange={onPageSizeChange}
                 />
+            )}
+
+            {selectedRowCount > 0 && (
+                <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
+                    <span className="text-muted-foreground text-xs">{selectedRowCount} baris dipilih</span>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-md"
+                        onClick={handleClearRowSelection}
+                        aria-label="Batalkan semua pilihan"
+                    >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                        Cancel
+                    </Button>
+                </div>
             )}
 
             <div className="min-w-0 max-w-full rounded-md border">
