@@ -209,6 +209,35 @@ class TicketController extends Controller
             ->with('responseSuccess', 'Data #'.$id.' berhasil dihapus.');
     }
 
+    public function bulkDestroy(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ], [
+            'ids.required' => 'Pilih minimal satu tiket.',
+            'ids.min' => 'Pilih minimal satu tiket.',
+            'ids.max' => 'Maksimal 500 tiket sekali hapus.',
+        ]);
+
+        $ids = array_values(array_map(static fn ($id): int => (int) $id, $validated['ids']));
+
+        $deleted = DB::transaction(function () use ($ids): int {
+            TicketReply::query()->whereIn('ticket_id', $ids)->delete();
+
+            return Ticket::query()->whereIn('id', $ids)->delete();
+        });
+
+        $message = "{$deleted} tiket berhasil dihapus.";
+
+        if ($request->wantsJson()) {
+            return response()->json(['status' => true, 'message' => $message]);
+        }
+
+        return redirect()->back(fallback: self::INDEX_PATH)
+            ->with('responseSuccess', $message);
+    }
+
     /**
      * Ambil tiket untuk halaman detail/balasan (join user) dan tandai
      * is_read_admin = 1 seperti CI saat halaman reply dibuka.

@@ -236,4 +236,94 @@ class AdminTicketSeparationTest extends TestCase
 
         $this->assertSame('Closed', (string) DB::table('ticket')->where('id', $this->ticketId)->value('status'));
     }
+
+    public function test_bulk_delete_json_deletes_selected_tickets_and_replies(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $now = now()->toDateTimeString();
+
+        $extraId = (int) DB::table('ticket')->insertGetId([
+            'user_id' => $this->userId,
+            'type' => 'order',
+            'subject' => 'ZZ Ticket Separation bulk extra ticket',
+            'status' => 'Waiting',
+            'is_read_admin' => 0,
+            'is_read_user' => 0,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('ticket_reply')->insert([
+            'ticket_id' => $extraId,
+            'sender' => 'user',
+            'msg' => 'Balasan untuk tiket tambahan.',
+            'created_at' => $now,
+        ]);
+
+        $untouchedId = (int) DB::table('ticket')->insertGetId([
+            'user_id' => $this->userId,
+            'type' => 'deposit',
+            'subject' => 'ZZ Ticket Separation untouched ticket',
+            'status' => 'Waiting',
+            'is_read_admin' => 0,
+            'is_read_user' => 0,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('ticket_reply')->insert([
+            'ticket_id' => $untouchedId,
+            'sender' => 'user',
+            'msg' => 'Balasan untuk tiket yang tidak dipilih.',
+            'created_at' => $now,
+        ]);
+
+        $response = $this->postJson('/admin/ticket/bulk-delete', [
+            'ids' => [$this->ticketId, $extraId],
+        ]);
+
+        $response->assertOk()->assertJson([
+            'status' => true,
+            'message' => '2 tiket berhasil dihapus.',
+        ]);
+
+        $this->assertSame(0, DB::table('ticket')->whereIn('id', [$this->ticketId, $extraId])->count());
+        $this->assertSame(0, DB::table('ticket_reply')->whereIn('ticket_id', [$this->ticketId, $extraId])->count());
+        $this->assertSame(1, DB::table('ticket')->where('id', $untouchedId)->count());
+        $this->assertSame(1, DB::table('ticket_reply')->where('ticket_id', $untouchedId)->count());
+    }
+
+    public function test_bulk_delete_validation_rejects_empty_and_non_integer_ids(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $this->postJson('/admin/ticket/bulk-delete', ['ids' => []])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['ids' => 'Pilih minimal satu tiket.']);
+
+        $this->postJson('/admin/ticket/bulk-delete', ['ids' => ['abc']])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['ids.0']);
+
+        $this->postJson('/admin/ticket/bulk-delete', ['ids' => 'not-an-array'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['ids']);
+
+        $this->assertSame(1, DB::table('ticket')->where('id', $this->ticketId)->count());
+        $this->assertSame(2, DB::table('ticket_reply')->where('ticket_id', $this->ticketId)->count());
+    }
+
+    public function test_bulk_delete_non_json_redirects_back_with_flash(): void
+    {
+        $this->actingAs($this->admin, 'admin');
+
+        $response = $this->from('/admin/ticket')->post('/admin/ticket/bulk-delete', [
+            'ids' => [$this->ticketId],
+        ]);
+
+        $response->assertRedirect('/admin/ticket');
+        $response->assertSessionHas('responseSuccess', '1 tiket berhasil dihapus.');
+
+        $this->assertSame(0, DB::table('ticket')->where('id', $this->ticketId)->count());
+        $this->assertSame(0, DB::table('ticket_reply')->where('ticket_id', $this->ticketId)->count());
+    }
 }

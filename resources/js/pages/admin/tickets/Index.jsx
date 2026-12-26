@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import { ChevronDown, Eye, Filter, Loader2, Mail, MessageSquareText, RotateCcw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,6 +10,7 @@ import { Alert } from '../../../components/ui/alert.jsx';
 import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
+import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
 import {
     DropdownMenu,
@@ -124,6 +125,88 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
     const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
     const [statusUpdatingId, setStatusUpdatingId] = useState(null);
+
+    const ticketRows = tickets?.data ?? [];
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkDeleting, setBulkDeleting] = useState(false);
+
+    // Pilihan hanya berlaku untuk data halaman yang sedang tampil.
+    useEffect(() => {
+        setSelectedIds([]);
+    }, [tickets]);
+
+    const rowSelection = Object.fromEntries(selectedIds.map((id) => [String(id), true]));
+
+    const handleRowSelectionChange = (selection) => {
+        const nextIds = Object.keys(selection ?? {})
+            .filter((key) => selection[key])
+            .map((key) => (/^\d+$/.test(key) ? Number(key) : key));
+
+        setSelectedIds(nextIds);
+    };
+
+    const handleBulkDelete = () => {
+        if (bulkDeleting || selectedIds.length === 0) {
+            return;
+        }
+
+        confirm({
+            title: 'Hapus Tiket Terpilih',
+            description: `Hapus ${selectedIds.length} tiket terpilih? Semua balasan tiket juga akan dihapus.`,
+            confirmLabel: 'Hapus Terpilih',
+            confirmVariant: 'destructive',
+            onConfirm: async () => {
+                setBulkDeleting(true);
+
+                try {
+                    let response;
+
+                    try {
+                        response = await fetch('/admin/ticket/bulk-delete', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: {
+                                Accept: 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Content-Type': 'application/json',
+                                ...csrfHeaders(),
+                            },
+                            body: JSON.stringify({ ids: selectedIds }),
+                        });
+                    } catch {
+                        toast.error('Gagal!', { description: 'Gagal menghapus tiket terpilih.' });
+
+                        return;
+                    }
+
+                    let payload = null;
+
+                    try {
+                        payload = await response.json();
+                    } catch {
+                        payload = null;
+                    }
+
+                    if (response.ok && payload?.status !== false) {
+                        toast.success('Berhasil!', {
+                            description: payload?.message || `${selectedIds.length} tiket berhasil dihapus.`,
+                        });
+                        setSelectedIds([]);
+                        submitNow();
+
+                        return;
+                    }
+
+                    toast.error('Gagal!', {
+                        description:
+                            payload?.message || firstValidationError(payload) || 'Gagal menghapus tiket terpilih.',
+                    });
+                } finally {
+                    setBulkDeleting(false);
+                }
+            },
+        });
+    };
 
     // Modal Detail: hanya GET /admin/ticket/{id} -> { ticket }.
     const [detailOpen, setDetailOpen] = useState(false);
@@ -336,6 +419,34 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
     };
 
     const columns = [
+        {
+            id: 'select',
+            header: ({ table }) => (
+                <Checkbox
+                    checked={
+                        table.getIsAllPageRowsSelected()
+                            ? true
+                            : table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : false
+                    }
+                    onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+                    disabled={ticketRows.length === 0 || bulkDeleting}
+                    aria-label="Pilih semua tiket di halaman ini"
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+                    disabled={bulkDeleting}
+                    aria-label={`Pilih tiket #${row.original.id}`}
+                />
+            ),
+            enableSorting: false,
+            enableHiding: false,
+            width: '40px',
+        },
         {
             id: 'id',
             accessorKey: 'id',
@@ -552,6 +663,31 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                             showRowsPerPage={false}
                             card={false}
                             storageKey="table_admin_tickets_index"
+                            rowSelection={rowSelection}
+                            onRowSelectionChange={handleRowSelectionChange}
+                            additionalButton={
+                                selectedIds.length > 0 ? (
+                                    <div className="flex w-full flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+                                        <span className="mr-1 text-sm font-medium text-foreground">
+                                            {selectedIds.length} tiket dipilih
+                                        </span>
+                                        <Button
+                                            type="button"
+                                            variant="destructive"
+                                            size="sm"
+                                            onClick={handleBulkDelete}
+                                            disabled={bulkDeleting}
+                                        >
+                                            {bulkDeleting ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                            ) : (
+                                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                            )}
+                                            {bulkDeleting ? 'Menghapus...' : 'Hapus Terpilih'}
+                                        </Button>
+                                    </div>
+                                ) : null
+                            }
                         />
                     </CardContent>
                 </Card>
