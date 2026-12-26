@@ -15,19 +15,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui
 import { Checkbox } from '../../../components/ui/checkbox.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
+import { csrfHeaders } from '../../../lib/csrf.js';
 
 const NEW_CATEGORY_LABEL = '— Buat Kategori Baru —';
-
-function csrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-}
 
 async function postJson(url, payload) {
     return axios.post(url, payload, {
         headers: {
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': csrfToken(),
+            ...csrfHeaders(),
             'Content-Type': 'application/json',
         },
         withCredentials: true,

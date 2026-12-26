@@ -658,14 +658,6 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
     const [popupDismissed, setPopupDismissed] = useState(false);
     const [savingPopup, setSavingPopup] = useState(false);
 
-    const [csrfToken] = useState(() => {
-        if (typeof document === 'undefined') {
-            return null;
-        }
-
-        return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? null;
-    });
-
     useEffect(() => {
         setSidebarOpen(false);
     }, [page.url]);
@@ -843,15 +835,16 @@ export default function UserLayout({ children, title, websiteConfig: websiteConf
                     </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <form method="post" action="/logout">
-                    {csrfToken && <input type="hidden" name="_token" value={csrfToken} />}
-                    <DropdownMenuItem asChild>
-                        <button type="submit" className="flex w-full cursor-pointer items-center gap-2">
-                            <LogOut />
-                            Logout
-                        </button>
-                    </DropdownMenuItem>
-                </form>
+                <DropdownMenuItem asChild>
+                    <button
+                        type="button"
+                        onClick={() => router.post('/logout')}
+                        className="flex w-full cursor-pointer items-center gap-2"
+                    >
+                        <LogOut />
+                        Logout
+                    </button>
+                </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
     ) : (

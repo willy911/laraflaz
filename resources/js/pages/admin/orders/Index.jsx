@@ -34,6 +34,7 @@ import { Label } from '../../../components/ui/label.jsx';
 import { Progress } from '../../../components/ui/progress.jsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
+import { csrfHeaders } from '../../../lib/csrf.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { OrderDetailContent } from './Show.jsx';
 
@@ -57,10 +58,6 @@ function readUrlQueryParams(rawUrl) {
     } catch {
         return new URLSearchParams();
     }
-}
-
-function getCsrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
 }
 
 function firstValidationError(payload) {
@@ -315,7 +312,6 @@ export default function OrderIndex({
     };
 
     const runOrderAction = async ({ endpoint, method = 'POST', body, fallbackMessage }) => {
-        const csrf = getCsrfToken();
         let response;
 
         try {
@@ -326,7 +322,7 @@ export default function OrderIndex({
                     Accept: 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                     ...(body ? { 'Content-Type': 'application/json' } : {}),
-                    ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
+                    ...csrfHeaders(),
                 },
                 body: body ? JSON.stringify(body) : undefined,
             });

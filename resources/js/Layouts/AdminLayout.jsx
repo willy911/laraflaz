@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     ChartLine,
     ChevronRight,
@@ -470,14 +470,6 @@ export default function AdminLayout({ children, title, breadcrumbs, websiteConfi
     );
     const [openMenus, setOpenMenus] = useState({});
 
-    const [csrfToken] = useState(() => {
-        if (typeof document === 'undefined') {
-            return null;
-        }
-
-        return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? null;
-    });
-
     useEffect(() => {
         setSidebarOpen(false);
     }, [page.url]);
@@ -667,15 +659,16 @@ export default function AdminLayout({ children, title, breadcrumbs, websiteConfi
                     </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <form method="post" action="/admin/logout">
-                    {csrfToken && <input type="hidden" name="_token" value={csrfToken} />}
-                    <DropdownMenuItem asChild>
-                        <button type="submit" className="flex w-full cursor-pointer items-center gap-2">
-                            <LogOut />
-                            Logout
-                        </button>
-                    </DropdownMenuItem>
-                </form>
+                <DropdownMenuItem asChild>
+                    <button
+                        type="button"
+                        onClick={() => router.post('/admin/logout')}
+                        className="flex w-full cursor-pointer items-center gap-2"
+                    >
+                        <LogOut />
+                        Logout
+                    </button>
+                </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
     ) : (

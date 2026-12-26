@@ -16,6 +16,7 @@ import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
+import { csrfHeaders } from '../../../lib/csrf.js';
 import { cn } from '../../../lib/utils.js';
 
 function flashMessage(value) {
@@ -422,7 +423,6 @@ export default function ServiceCategoriesIndex({
         reorderSavingRef.current = true;
         setReorderSaving(true);
 
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
         const rollbackOrder = () => {
             orderedRowsRef.current = previousRows;
             setOrderedRowsState(previousRows);
@@ -436,7 +436,7 @@ export default function ServiceCategoriesIndex({
                 headers: {
                     Accept: 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': csrfToken,
+                    ...csrfHeaders(),
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({ ids: nextRows.map((row) => row.id) }),

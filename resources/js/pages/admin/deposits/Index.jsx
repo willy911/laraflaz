@@ -19,12 +19,9 @@ import {
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
+import { csrfHeaders } from '../../../lib/csrf.js';
 import { formatDateTime, formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { DepositDetailContent } from './Show.jsx';
-
-function getCsrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-}
 
 function firstValidationError(payload) {
     if (!payload || typeof payload !== 'object' || !payload.errors || typeof payload.errors !== 'object') {
@@ -211,7 +208,6 @@ export default function DepositIndex({ deposits, filters = {}, statuses = [] }) 
         setStatusUpdatingId(id);
 
         try {
-            const csrf = getCsrfToken();
             let response;
 
             try {
@@ -222,7 +218,7 @@ export default function DepositIndex({ deposits, filters = {}, statuses = [] }) 
                         Accept: 'application/json',
                         'X-Requested-With': 'XMLHttpRequest',
                         'Content-Type': 'application/json',
-                        ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
+                        ...csrfHeaders(),
                     },
                     body: JSON.stringify({ status: nextStatus }),
                 });

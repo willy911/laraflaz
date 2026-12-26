@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
 import UserLayout from '../../../Layouts/UserLayout.jsx';
+import { csrfHeaders } from '../../../lib/csrf.js';
 import { formatInteger, formatRupiah } from '../../../lib/utils.js';
 import { OrderDetailContent } from './detail.jsx';
 
@@ -574,9 +575,6 @@ export default function OrderHistory({ orders, filters }) {
             onConfirm: async () => {
                 setActionLoading(loadingKey);
 
-                const csrfToken =
-                    document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-
                 try {
                     const response = await fetch(endpoint, {
                         method: 'POST',
@@ -585,7 +583,7 @@ export default function OrderHistory({ orders, filters }) {
                             Accept: 'application/json',
                             'Content-Type': 'application/json',
                             'X-Requested-With': 'XMLHttpRequest',
-                            ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+                            ...csrfHeaders(),
                         },
                         body: JSON.stringify({}),
                     });

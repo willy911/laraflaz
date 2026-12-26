@@ -22,6 +22,7 @@ import { Button } from '../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card.jsx';
 import { Input } from '../../components/ui/input.jsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs.jsx';
+import { csrfHeaders } from '../../lib/csrf.js';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
@@ -628,32 +629,14 @@ export default function ApiDocumentation({ version, secretKey, apiKey, apiUrl, a
         setBusy(true);
         setMessage('');
         try {
-            const csrfToken =
-                typeof document !== 'undefined'
-                    ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
-                    : null;
-            const xsrfCookie =
-                typeof document !== 'undefined'
-                    ? document.cookie
-                          .split('; ')
-                          .find((cookie) => cookie.startsWith('XSRF-TOKEN='))
-                          ?.slice('XSRF-TOKEN='.length)
-                    : null;
-            const headers = {
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-            };
-
-            if (csrfToken) {
-                headers['X-CSRF-TOKEN'] = csrfToken;
-            } else if (xsrfCookie) {
-                headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfCookie);
-            }
-
             const response = await fetch(regenerateUrl, {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers,
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...csrfHeaders(),
+                },
             });
             const data = await response.json();
             if (response.ok && typeof data?.result === 'string' && data.result !== '') {

@@ -20,6 +20,7 @@ import {
 } from '../../components/ui/select.jsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip.jsx';
 import useLiveFilterForm from '../../hooks/useLiveFilterForm.js';
+import { csrfHeaders } from '../../lib/csrf.js';
 import { cn } from '../../lib/utils.js';
 import GuestLayout from '../../Layouts/GuestLayout.jsx';
 import UserLayout from '../../Layouts/UserLayout.jsx';
@@ -134,7 +135,6 @@ export default function PriceList({
         const fallbackMessage = currentlyFavorite
             ? 'Layanan berhasil dihapus dari Favorit.'
             : 'Layanan berhasil ditambahkan ke Favorit.';
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 
         setFavoritePending((prev) => ({ ...prev, [serviceId]: true }));
 
@@ -145,7 +145,7 @@ export default function PriceList({
                 headers: {
                     Accept: 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': csrfToken,
+                    ...csrfHeaders(),
                     ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
                 },
                 ...(method === 'POST' ? { body: '{}' } : {}),

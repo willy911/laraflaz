@@ -23,19 +23,16 @@ import {
 } from '../../../components/ui/dialog.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import { cn } from '../../../lib/utils.js';
+import { csrfHeaders } from '../../../lib/csrf.js';
 
 const PAGE_SIZE_OPTIONS = [50, 100, 200, 500];
-
-function csrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-}
 
 async function postJson(url, payload) {
     return axios.post(url, payload, {
         headers: {
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': csrfToken(),
+            ...csrfHeaders(),
             'Content-Type': 'application/json',
         },
         withCredentials: true,

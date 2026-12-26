@@ -10,17 +10,14 @@ import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-
-function csrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-}
+import { csrfHeaders } from '../../../lib/csrf.js';
 
 async function postJson(url, payload) {
     return axios.post(url, payload, {
         headers: {
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': csrfToken(),
+            ...csrfHeaders(),
             'Content-Type': 'application/json',
         },
         withCredentials: true,
