@@ -57,6 +57,7 @@ use App\Http\Controllers\Callback\FlazpayCreateController;
 use App\Http\Controllers\Callback\GatewayCallbackController;
 use App\Http\Controllers\Callback\ManiController;
 use App\Http\Controllers\Callback\MutationNotifController;
+use App\Http\Controllers\Guest\AnalyticsController;
 use App\Http\Controllers\Guest\LandingController;
 use App\Http\Controllers\Guest\PageController as GuestPageController;
 use App\Http\Controllers\Guest\ServiceLogController;
@@ -89,6 +90,8 @@ Route::get('/page/price-list', [GuestPageController::class, 'priceList']);
 Route::get('/page/{slug}', [GuestPageController::class, 'site'])
     ->where('slug', '[A-Za-z0-9\-_]+')
     ->name('guest.page');
+// Monitor Layanan publik (porting endpoint CI /analytics-data).
+Route::get('/analytics-data', [AnalyticsController::class, 'index'])->name('guest.analytics-data');
 // Sitemap XML publik (hanya URL publik yang 200 tanpa login).
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 

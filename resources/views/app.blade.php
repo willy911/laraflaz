@@ -41,6 +41,7 @@
         }
     </style>
 
+    <script src="/assets/js/analytics-widget.js" defer></script>
     {{-- Tag tambahan owner (tags_header) dirender RAW sengaja karena
          sumbernya setting owner di website_config (parity CI); komponen
          admin dikecualikan sehingga variabelnya kosong di area admin. --}}
