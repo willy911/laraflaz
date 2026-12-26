@@ -70,6 +70,33 @@ class SecurityHeadersTest extends TestCase
         $this->assertNotContains('https://static.cloudflareinsights.com', $directives['style-src']);
     }
 
+    public function test_csp_allows_turnstile_script_on_script_src_only(): void
+    {
+        $directives = $this->parseCsp(SecurityHeaders::CSP);
+
+        $this->assertArrayHasKey('script-src', $directives);
+        $this->assertArrayHasKey('style-src', $directives);
+        $this->assertArrayHasKey('font-src', $directives);
+        $this->assertArrayHasKey('default-src', $directives);
+        $this->assertArrayHasKey('img-src', $directives);
+
+        // Cloudflare Turnstile: api.js dimuat oleh CaptchaWidget, hanya script-src.
+        $turnstile = 'https://challenges.cloudflare.com';
+        $this->assertContains($turnstile, $directives['script-src']);
+        $this->assertNotContains($turnstile, $directives['style-src']);
+        $this->assertNotContains($turnstile, $directives['font-src']);
+        $this->assertNotContains($turnstile, $directives['default-src']);
+        $this->assertNotContains($turnstile, $directives['img-src']);
+
+        // Origin lama tetap diizinkan pada script-src.
+        $this->assertContains("'self'", $directives['script-src']);
+        $this->assertContains("'unsafe-inline'", $directives['script-src']);
+        $this->assertContains('https://cdn.jsdelivr.net', $directives['script-src']);
+        $this->assertContains('https://static.cloudflareinsights.com', $directives['script-src']);
+        $this->assertContains('https://www.googletagmanager.com', $directives['script-src']);
+        $this->assertContains('https://s.widgetwhats.com', $directives['script-src']);
+    }
+
     public function test_csp_allows_custom_tag_origins_per_directive(): void
     {
         $directives = $this->parseCsp(SecurityHeaders::CSP);

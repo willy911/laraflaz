@@ -26,12 +26,16 @@ use Symfony\Component\HttpFoundation\Response;
  *    style-src: wwwa.js menyuntikkan <link rel="stylesheet"> dari origin yang
  *    sama (https://s.widgetwhats.com/wwwa/....css) sehingga style-src wajib
  *    mengizinkannya. Iframe/transport sudah tercakup frame-src/connect-src.
+ *  - Cloudflare Turnstile (CaptchaWidget, captcha-widget.jsx) memuat script
+ *    https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit,
+ *    sehingga origin https://challenges.cloudflare.com diizinkan pada
+ *    script-src saja (iframe/transport sudah tercakup frame-src/connect-src https:).
  * HSTS dikirim untuk request secure atau environment production.
  * Header yang sudah ada pada response tidak ditimpa.
  */
 class SecurityHeaders
 {
-    public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com https://www.googletagmanager.com https://s.widgetwhats.com; style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://cdn.jsdelivr.net https://s.widgetwhats.com; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+    public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com https://www.googletagmanager.com https://s.widgetwhats.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://cdn.jsdelivr.net https://s.widgetwhats.com; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
     public const HSTS = 'max-age=31536000; includeSubDomains';
 
