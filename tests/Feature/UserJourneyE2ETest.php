@@ -110,7 +110,7 @@ class UserJourneyE2ETest extends TestCase
 
         // Username: 'zz_e2e_' (7) + 5 digit = 12 karakter (maks. register).
         $this->testUsername = 'zz_e2e_' . random_int(10000, 99999);
-        $this->testEmail = $this->testUsername . '@example.test';
+        $this->testEmail = $this->testUsername . '@gmail.com';
 
         $this->databaseGuardPassed = true;
 

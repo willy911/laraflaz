@@ -193,7 +193,7 @@ class AuthCaptchaTest extends TestCase
         $this->assertGuest('web');
         $this->assertDatabaseHas('user', [
             'username' => $username,
-            'email' => $username.'@example.test',
+            'email' => $username.'@gmail.com',
             'status' => 1,
         ]);
 
@@ -481,7 +481,7 @@ class AuthCaptchaTest extends TestCase
         $controller = app(LegacyAuthAjaxController::class);
         $username = $this->newUsername();
         $payload = [
-            'email' => $username.'@example.test',
+            'email' => $username.'@gmail.com',
             'full_name' => 'Captcha Legacy Register',
             'username' => $username,
             'whatsapp_number' => '6281200001234',
@@ -518,7 +518,7 @@ class AuthCaptchaTest extends TestCase
         $this->assertSame('alert', $ok->getData(true)['type']);
         $this->assertDatabaseHas('user', [
             'username' => $username,
-            'email' => $username.'@example.test',
+            'email' => $username.'@gmail.com',
         ]);
     }
 
@@ -646,7 +646,7 @@ class AuthCaptchaTest extends TestCase
     private function registerPayload(string $username, ?string $captchaToken = null): array
     {
         $payload = [
-            'email' => $username.'@example.test',
+            'email' => $username.'@gmail.com',
             'full_name' => 'Captcha Register Test',
             'username' => $username,
             'whatsapp_number' => '6281200001234',
@@ -664,7 +664,7 @@ class AuthCaptchaTest extends TestCase
     private function newUsername(): string
     {
         $username = 'zzcap'.Str::lower(Str::random(6));
-        $email = $username.'@example.test';
+        $email = $username.'@gmail.com';
 
         if (! in_array($username, $this->createdUsernames, true)) {
             $this->createdUsernames[] = $username;

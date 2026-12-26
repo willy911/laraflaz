@@ -183,7 +183,7 @@ class AjaxLegacyWriteTest extends TestCase
         $whatsapp = '62'.random_int(1000000000, 9999999999);
 
         $payload = [
-            'email' => $username.'@example.test',
+            'email' => $username.'@gmail.com',
             'full_name' => 'ZZ Ajax Register',
             'username' => $username,
             'password' => 'rahasia123',
@@ -223,7 +223,7 @@ class AjaxLegacyWriteTest extends TestCase
             // Maks 12 karakter sesuai validasi username register legacy.
             $username = 'zzajw'.$suffix.Str::lower(Str::random(3));
             $payload = [
-                'email' => $username.'@example.test',
+                'email' => $username.'@gmail.com',
                 'full_name' => 'ZZ Route Register',
                 'username' => $username,
                 'password' => 'rahasia123',

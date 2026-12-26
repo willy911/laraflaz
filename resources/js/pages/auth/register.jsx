@@ -97,13 +97,16 @@ export default function Register() {
                             type="email"
                             name="email"
                             autoComplete="email"
-                            placeholder="Masukkan Email Yang Aktif"
+                            placeholder="contoh@gmail.com"
                             value={data.email}
                             onChange={(event) => setData('email', event.target.value)}
                             aria-invalid={errors.email ? true : undefined}
                             className="pl-9"
                         />
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                        Hanya email @gmail.com, @yahoo.com, atau @outlook.com.
+                    </p>
                     <InputError message={errors.email} />
                 </div>
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\UserRefferal;
+use App\Rules\AllowedRegistrationEmailDomain;
 use App\Services\Captcha\CaptchaVerifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -92,6 +93,7 @@ class UserAuthController extends Controller
                 'string',
                 'email',
                 'max:255',
+                new AllowedRegistrationEmailDomain(),
                 Rule::unique('user', 'email'),
             ],
             'full_name' => ['required', 'string', 'max:100'],

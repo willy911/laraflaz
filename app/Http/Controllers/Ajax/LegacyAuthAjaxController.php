@@ -8,6 +8,7 @@ use App\Models\LogRegisterUser;
 use App\Models\User;
 use App\Models\UserRefferal;
 use App\Notifications\ResetPasswordMail;
+use App\Rules\AllowedRegistrationEmailDomain;
 use App\Services\Captcha\CaptchaVerifier;
 use App\Support\UserSessionRevoker;
 use Illuminate\Http\JsonResponse;
@@ -144,7 +145,7 @@ class LegacyAuthAjaxController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'email' => ['required', 'string', 'email', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255', new AllowedRegistrationEmailDomain()],
             'full_name' => ['required', 'string', 'max:100'],
             'username' => ['required', 'string', 'min:5', 'max:12', 'regex:/^[A-Za-z0-9_]+$/'],
             'password' => ['required', 'string', 'min:5'],

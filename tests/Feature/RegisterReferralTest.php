@@ -112,7 +112,7 @@ class RegisterReferralTest extends TestCase
         $this->assertGuest('web');
         $this->assertDatabaseHas('user', [
             'username' => self::NEW_VALID,
-            'email' => self::NEW_VALID.'@example.test',
+            'email' => self::NEW_VALID.'@gmail.com',
             'level' => 'Member',
             'status' => 1,
         ]);
@@ -143,7 +143,7 @@ class RegisterReferralTest extends TestCase
         $this->assertGuest('web');
         $this->assertDatabaseHas('user', [
             'username' => self::NEW_UNKNOWN,
-            'email' => self::NEW_UNKNOWN.'@example.test',
+            'email' => self::NEW_UNKNOWN.'@gmail.com',
         ]);
 
         $newUserId = $this->userId(self::NEW_UNKNOWN);
@@ -176,7 +176,7 @@ class RegisterReferralTest extends TestCase
         $this->assertGuest('web');
         $this->assertDatabaseHas('user', [
             'username' => self::NEW_NONE,
-            'email' => self::NEW_NONE.'@example.test',
+            'email' => self::NEW_NONE.'@gmail.com',
         ]);
 
         $newUserId = $this->userId(self::NEW_NONE);
@@ -219,7 +219,7 @@ class RegisterReferralTest extends TestCase
     private function postRegister(string $username, ?string $refferal, string $whatsapp): TestResponse
     {
         $payload = [
-            'email' => $username.'@example.test',
+            'email' => $username.'@gmail.com',
             'full_name' => 'Register Referral Test',
             'username' => $username,
             'whatsapp_number' => $whatsapp,
