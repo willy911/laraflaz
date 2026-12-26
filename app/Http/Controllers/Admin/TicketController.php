@@ -79,24 +79,26 @@ class TicketController extends Controller
 
     public function show(Request $request, int $id): InertiaResponse|JsonResponse
     {
-        $ticket = Ticket::query()
-            ->leftJoin('user as u', 'u.id', '=', 'ticket.user_id')
-            ->where('ticket.id', $id)
-            ->select([
-                'ticket.id', 'ticket.user_id', 'u.username', 'u.full_name as user_full_name',
-                'ticket.type', 'ticket.subject', 'ticket.status',
-                'ticket.is_read_admin', 'ticket.is_read_user',
-                'ticket.created_at', 'ticket.updated_at',
-            ])
-            ->first();
+        $ticket = $this->findTicketForDetail($id);
 
-        abort_if($ticket === null, 404);
+        $data = [
+            'ticket' => $this->safeTicket($ticket, true),
+        ];
 
-        // CI reply(): membuka tiket menandai sudah dibaca admin.
-        if ((int) $ticket->is_read_admin !== 1) {
-            Ticket::query()->where('id', $ticket->id)->update(['is_read_admin' => 1]);
-            $ticket->forceFill(['is_read_admin' => 1]);
+        if ($request->wantsJson()) {
+            return response()->json($data);
         }
+
+        return Inertia::render('admin/tickets/Show', $data);
+    }
+
+    /**
+     * Detail balasan/chat tiket — dipisah dari show() agar modal Detail
+     * cukup memuat tiket dan modal Balas memuat tiket + replies.
+     */
+    public function showReply(Request $request, int $id): InertiaResponse|JsonResponse
+    {
+        $ticket = $this->findTicketForDetail($id);
 
         $replies = $ticket->replies()
             ->orderBy('created_at')
@@ -115,14 +117,13 @@ class TicketController extends Controller
         $data = [
             'ticket' => $this->safeTicket($ticket, true),
             'replies' => $replies,
-            'statuses' => self::STATUSES,
         ];
 
         if ($request->wantsJson()) {
             return response()->json($data);
         }
 
-        return Inertia::render('admin/tickets/Show', $data);
+        return Inertia::render('admin/tickets/Reply', $data);
     }
 
     public function reply(Request $request, $id): RedirectResponse
@@ -161,7 +162,7 @@ class TicketController extends Controller
             ->with('responseSuccess', 'Balasan berhasil dikirim.');
     }
 
-    public function updateStatus(Request $request, $id): RedirectResponse
+    public function updateStatus(Request $request, $id): RedirectResponse|JsonResponse
     {
         $ticket = Ticket::query()->findOrFail($id);
 
@@ -177,8 +178,22 @@ class TicketController extends Controller
             'updated_at' => now()->toDateTimeString(),
         ])->save();
 
+        $message = 'Data #'.$ticket->id.' berhasil diubah.';
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'status' => true,
+                'message' => $message,
+                'ticket' => [
+                    'id' => (int) $ticket->id,
+                    'status' => $ticket->status,
+                    'updated_at' => $ticket->updated_at,
+                ],
+            ]);
+        }
+
         return back(fallback: self::INDEX_PATH.'/'.$ticket->id)
-            ->with('responseSuccess', 'Data #'.$ticket->id.' berhasil diubah.');
+            ->with('responseSuccess', $message);
     }
 
     public function destroy(Request $request, $id): RedirectResponse
@@ -192,6 +207,34 @@ class TicketController extends Controller
 
         return redirect(self::INDEX_PATH)
             ->with('responseSuccess', 'Data #'.$id.' berhasil dihapus.');
+    }
+
+    /**
+     * Ambil tiket untuk halaman detail/balasan (join user) dan tandai
+     * is_read_admin = 1 seperti CI saat halaman reply dibuka.
+     */
+    private function findTicketForDetail(int $id): Ticket
+    {
+        $ticket = Ticket::query()
+            ->leftJoin('user as u', 'u.id', '=', 'ticket.user_id')
+            ->where('ticket.id', $id)
+            ->select([
+                'ticket.id', 'ticket.user_id', 'u.username', 'u.full_name as user_full_name',
+                'ticket.type', 'ticket.subject', 'ticket.status',
+                'ticket.is_read_admin', 'ticket.is_read_user',
+                'ticket.created_at', 'ticket.updated_at',
+            ])
+            ->first();
+
+        abort_if($ticket === null, 404);
+
+        // CI reply(): membuka tiket menandai sudah dibaca admin.
+        if ((int) $ticket->is_read_admin !== 1) {
+            Ticket::query()->where('id', $ticket->id)->update(['is_read_admin' => 1]);
+            $ticket->forceFill(['is_read_admin' => 1]);
+        }
+
+        return $ticket;
     }
 
     /** @return array<string, mixed> */

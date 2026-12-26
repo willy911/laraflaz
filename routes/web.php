@@ -333,6 +333,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Tickets (CI admin/Ticket)
         Route::get('/ticket', [AdminTicketController::class, 'index'])->name('ticket.index');
         Route::get('/ticket/{id}', [AdminTicketController::class, 'show'])->whereNumber('id')->name('ticket.show');
+        Route::get('/ticket/{id}/reply', [AdminTicketController::class, 'showReply'])->whereNumber('id')->name('ticket.reply.show');
         Route::post('/ticket/{id}/reply', [AdminTicketController::class, 'reply'])->whereNumber('id')->name('ticket.reply');
         Route::post('/ticket/{id}/status', [AdminTicketController::class, 'updateStatus'])->whereNumber('id')->name('ticket.status');
         Route::delete('/ticket/{id}', [AdminTicketController::class, 'destroy'])->whereNumber('id')->name('ticket.destroy');

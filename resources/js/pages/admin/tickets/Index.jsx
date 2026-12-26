@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { Eye, Filter, Mail, RotateCcw, Trash2 } from 'lucide-react';
+import { ChevronDown, Eye, Filter, Loader2, Mail, MessageSquareText, RotateCcw, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
 import { useConfirm } from '../../../components/confirm-dialog.jsx';
 import { DataTable } from '../../../components/datatable/data-table.jsx';
@@ -10,11 +11,29 @@ import { Badge } from '../../../components/ui/badge.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../../components/ui/dialog.jsx';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '../../../components/ui/dropdown-menu.jsx';
 import { Input } from '../../../components/ui/input.jsx';
 import { Label } from '../../../components/ui/label.jsx';
 import useLiveFilterForm from '../../../hooks/useLiveFilterForm.js';
+import { csrfHeaders } from '../../../lib/csrf.js';
 import { formatDateTime, formatInteger } from '../../../lib/utils.js';
+import { TicketReplyContent } from './Reply.jsx';
 import { TicketDetailContent } from './Show.jsx';
+
+function firstValidationError(payload) {
+    if (!payload || typeof payload !== 'object' || !payload.errors || typeof payload.errors !== 'object') {
+        return '';
+    }
+
+    const first = Object.values(payload.errors).find((value) => typeof value === 'string' && value !== '');
+
+    return typeof first === 'string' ? first : '';
+}
 
 function displayValue(value) {
     if (value === null || value === undefined || value === '') {
@@ -24,19 +43,55 @@ function displayValue(value) {
     return value;
 }
 
-// Mapping status_ticket (Lib.php CI) ke variant Badge token tema.
-const STATUS_BADGE_VARIANTS = {
-    Waiting: 'amber',
-    'User Reply': 'blue',
-    Responded: 'green',
-    Closed: 'red',
+// Mapping status_ticket (Lib.php CI) ke variant Button token tema.
+const STATUS_BUTTON_VARIANTS = {
+    Waiting: 'warning',
+    'User Reply': 'info',
+    Responded: 'success',
+    Closed: 'destructive',
 };
 
-function StatusBadge({ status }) {
+function statusButtonVariant(status) {
+    return STATUS_BUTTON_VARIANTS[status] ?? 'secondary';
+}
+
+// Dropdown status inline di kolom Status: seluruh status dari prop `statuses`
+// dapat dipilih, status saat ini disabled, selama update tampil Loader2.
+function StatusDropdown({ ticket, statuses = [], updating = false, onSelect }) {
+    const statusText = displayValue(ticket.status);
+    const statusIcon = updating ? (
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+    ) : (
+        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+    );
+
     return (
-        <Badge variant={STATUS_BADGE_VARIANTS[status] ?? 'secondary'} className="uppercase">
-            {displayValue(status)}
-        </Badge>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    type="button"
+                    variant={statusButtonVariant(ticket.status)}
+                    size="sm"
+                    disabled={updating}
+                    title={updating ? 'Menyimpan status tiket...' : `Ubah status tiket #${ticket.id}`}
+                    aria-label={`Ubah status tiket #${ticket.id}, status saat ini ${statusText}`}
+                >
+                    <span>{statusText}</span>
+                    {statusIcon}
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-40">
+                {statuses.map((status) => (
+                    <DropdownMenuItem
+                        key={status}
+                        disabled={updating || status === ticket.status}
+                        onSelect={() => onSelect(ticket, status)}
+                    >
+                        {status}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
@@ -62,15 +117,30 @@ function TypeBadge({ type }) {
 const SELECT_CLASS =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
+const DIALOG_CONTENT_CLASS = 'max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-y-auto';
+
 export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
     const confirm = useConfirm();
-    const { formRef, loading, onSubmit, onChange } = useLiveFilterForm({ debounce: 200 });
+    const { formRef, loading, onSubmit, onChange, submitNow } = useLiveFilterForm({ debounce: 200 });
 
+    const [statusUpdatingId, setStatusUpdatingId] = useState(null);
+
+    // Modal Detail: hanya GET /admin/ticket/{id} -> { ticket }.
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailId, setDetailId] = useState(null);
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+    const detailRequestRef = useRef(0);
+
+    // Modal Balas: hanya GET /admin/ticket/{id}/reply -> { ticket, replies }.
+    const [replyOpen, setReplyOpen] = useState(false);
+    const [replyId, setReplyId] = useState(null);
+    const [replyData, setReplyData] = useState(null);
+    const [replyLoading, setReplyLoading] = useState(false);
+    const [replyError, setReplyError] = useState(null);
+    const replyRequestRef = useRef(0);
+    const activeReplyIdRef = useRef(null);
 
     const handleDelete = (ticket) => {
         confirm({
@@ -84,7 +154,63 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
         });
     };
 
+    const handleStatusChange = async (ticket, nextStatus) => {
+        if (!ticket || ticket.status === nextStatus) {
+            return;
+        }
+
+        const id = String(ticket.id);
+        setStatusUpdatingId(id);
+
+        try {
+            let response;
+
+            try {
+                response = await fetch(`/admin/ticket/${ticket.id}/status`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Content-Type': 'application/json',
+                        ...csrfHeaders(),
+                    },
+                    body: JSON.stringify({ status: nextStatus }),
+                });
+            } catch {
+                toast.error('Gagal!', { description: 'Gagal mengubah status tiket.' });
+
+                return;
+            }
+
+            let payload = null;
+
+            try {
+                payload = await response.json();
+            } catch {
+                payload = null;
+            }
+
+            if (response.ok && payload?.status !== false) {
+                toast.success('Berhasil!', {
+                    description: payload?.message || 'Status tiket berhasil diubah.',
+                });
+                submitNow();
+
+                return;
+            }
+
+            toast.error('Gagal!', {
+                description: payload?.message || firstValidationError(payload) || 'Gagal mengubah status tiket.',
+            });
+        } finally {
+            setStatusUpdatingId((current) => (current === id ? null : current));
+        }
+    };
+
     const openDetail = async (id) => {
+        const requestId = detailRequestRef.current + 1;
+        detailRequestRef.current = requestId;
         setDetailId(id);
         setDetail(null);
         setDetailError(null);
@@ -105,22 +231,108 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
             }
 
             const payload = await response.json();
+
+            if (detailRequestRef.current !== requestId) {
+                return;
+            }
+
             setDetail(payload);
-        } catch (error) {
+        } catch {
+            if (detailRequestRef.current !== requestId) {
+                return;
+            }
+
             setDetailError('Gagal memuat detail.');
         } finally {
-            setDetailLoading(false);
+            if (detailRequestRef.current === requestId) {
+                setDetailLoading(false);
+            }
         }
     };
 
-    const handleDetailOpenChange = (open) => {
-        setDetailOpen(open);
-        if (!open) {
-            setDetailId(null);
-            setDetail(null);
-            setDetailError(null);
-            setDetailLoading(false);
+    const closeDetail = () => {
+        detailRequestRef.current += 1;
+        setDetailOpen(false);
+        setDetailId(null);
+        setDetail(null);
+        setDetailError(null);
+        setDetailLoading(false);
+    };
+
+    const loadReply = async (id, { silent = false } = {}) => {
+        const requestId = replyRequestRef.current + 1;
+        replyRequestRef.current = requestId;
+
+        if (!silent) {
+            activeReplyIdRef.current = id;
+            setReplyId(id);
+            setReplyData(null);
+            setReplyError(null);
+            setReplyLoading(true);
+            setReplyOpen(true);
         }
+
+        try {
+            const response = await fetch(`/admin/ticket/${id}/reply`, {
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                credentials: 'same-origin',
+            });
+
+            if (!response.ok) {
+                throw new Error('Gagal memuat percakapan.');
+            }
+
+            const payload = await response.json();
+
+            if (replyRequestRef.current !== requestId) {
+                return;
+            }
+
+            setReplyData({
+                ticket: payload?.ticket ?? null,
+                replies: Array.isArray(payload?.replies) ? payload.replies : [],
+            });
+            setReplyError(null);
+        } catch {
+            if (replyRequestRef.current !== requestId) {
+                return;
+            }
+
+            if (silent) {
+                toast.error('Gagal!', { description: 'Gagal memuat percakapan terbaru.' });
+            } else {
+                setReplyError('Gagal memuat percakapan.');
+            }
+        } finally {
+            if (replyRequestRef.current === requestId) {
+                setReplyLoading(false);
+            }
+        }
+    };
+
+    const openReply = (id) => {
+        loadReply(id);
+    };
+
+    const reloadReply = (id, silent = true) => {
+        if (id === null || id === undefined || activeReplyIdRef.current !== id) {
+            return;
+        }
+
+        loadReply(id, { silent });
+    };
+
+    const closeReply = () => {
+        replyRequestRef.current += 1;
+        activeReplyIdRef.current = null;
+        setReplyOpen(false);
+        setReplyId(null);
+        setReplyData(null);
+        setReplyError(null);
+        setReplyLoading(false);
     };
 
     const columns = [
@@ -203,11 +415,21 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                     <DataTableColumnHeader column={column} title="Status" />
                 </div>
             ),
-            cell: ({ row }) => (
-                <div className="text-center whitespace-nowrap">
-                    <StatusBadge status={row.original.status} />
-                </div>
-            ),
+            cell: ({ row }) => {
+                const ticket = row.original;
+
+                return (
+                    <div className="flex justify-center whitespace-nowrap">
+                        <StatusDropdown
+                            ticket={ticket}
+                            statuses={statuses}
+                            updating={statusUpdatingId === String(ticket.id)}
+                            onSelect={handleStatusChange}
+                        />
+                    </div>
+                );
+            },
+            width: '150px',
         },
         {
             id: 'actions',
@@ -226,10 +448,21 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                             size="sm"
                             onClick={() => openDetail(ticket.id)}
                             title="Detail"
-                            aria-label="Detail"
+                            aria-label={`Detail tiket #${ticket.id}`}
                         >
                             <Eye className="h-4 w-4" aria-hidden="true" />
                             Detail
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="info"
+                            size="sm"
+                            onClick={() => openReply(ticket.id)}
+                            title="Balas / Chat"
+                            aria-label={`Balas tiket #${ticket.id}`}
+                        >
+                            <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+                            Balas
                         </Button>
                         <Button
                             type="button"
@@ -237,6 +470,7 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                             size="sm"
                             onClick={() => handleDelete(ticket)}
                             title="Hapus"
+                            aria-label={`Hapus tiket #${ticket.id}`}
                         >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                             Hapus
@@ -244,6 +478,7 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                     </div>
                 );
             },
+            width: '300px',
         },
     ];
 
@@ -322,24 +557,67 @@ export default function TicketIndex({ tickets, filters = {}, statuses = [] }) {
                 </Card>
             </div>
 
-            <Dialog open={detailOpen} onOpenChange={handleDetailOpenChange}>
-                <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+            <Dialog
+                open={detailOpen}
+                onOpenChange={(open) => {
+                    if (open) {
+                        setDetailOpen(true);
+                    } else {
+                        closeDetail();
+                    }
+                }}
+            >
+                <DialogContent className={DIALOG_CONTENT_CLASS}>
                     <DialogHeader>
-                        <DialogTitle>Detail Tiket #{detailId}</DialogTitle>
-                        <DialogDescription className="sr-only">Rincian data tiket #{detailId}.</DialogDescription>
+                        <DialogTitle>Detail Tiket #{detailId ?? ''}</DialogTitle>
+                        <DialogDescription className="sr-only">
+                            Rincian data tiket #{detailId ?? ''}.
+                        </DialogDescription>
                     </DialogHeader>
 
                     {detailLoading ? (
-                        <p className="text-sm text-muted-foreground">Memuat detail...</p>
+                        <p className="py-6 text-center text-sm text-muted-foreground">Memuat detail...</p>
                     ) : detailError ? (
                         <Alert variant="destructive">{detailError}</Alert>
-                    ) : detail?.ticket ? (
+                    ) : detail ? (
                         <TicketDetailContent
-                            key={detail.ticket.id}
+                            key={detail.ticket?.id ?? detailId}
                             ticket={detail.ticket}
-                            replies={detail.replies ?? []}
-                            statuses={detail.statuses ?? []}
                             inDialog
+                        />
+                    ) : null}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={replyOpen}
+                onOpenChange={(open) => {
+                    if (open) {
+                        setReplyOpen(true);
+                    } else {
+                        closeReply();
+                    }
+                }}
+            >
+                <DialogContent className={DIALOG_CONTENT_CLASS}>
+                    <DialogHeader>
+                        <DialogTitle>Balas Tiket #{replyId ?? ''}</DialogTitle>
+                        <DialogDescription className="sr-only">
+                            Percakapan dan form balasan tiket #{replyId ?? ''}.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {replyLoading ? (
+                        <p className="py-6 text-center text-sm text-muted-foreground">Memuat percakapan...</p>
+                    ) : replyError ? (
+                        <Alert variant="destructive">{replyError}</Alert>
+                    ) : replyData ? (
+                        <TicketReplyContent
+                            key={replyId}
+                            ticket={replyData.ticket}
+                            replies={replyData.replies ?? []}
+                            inDialog
+                            onReplied={() => reloadReply(replyId, true)}
                         />
                     ) : null}
                 </DialogContent>
