@@ -95,6 +95,51 @@ export default function Combobox({
         };
     }, [open]);
 
+    // Fokuskan input pencarian begitu popover terbuka. Di dalam Radix Dialog
+    // (modal), FocusScope Dialog bisa merebut fokus kembali selama branch
+    // FocusScope Popover belum terdaftar, sehingga fokus dicoba ulang tiap
+    // frame sampai input benar-benar menjadi document.activeElement.
+    // Berlaku juga di luar Dialog (frame pertama langsung berhasil).
+    useEffect(() => {
+        if (!open) {
+            return undefined;
+        }
+
+        let frame = null;
+        let attempts = 0;
+        const maxAttempts = 20;
+
+        const focusInput = () => {
+            frame = null;
+
+            const input = contentRef.current?.querySelector('[cmdk-input]');
+
+            if (input) {
+                if (document.activeElement !== input) {
+                    input.focus({ preventScroll: true });
+                }
+
+                if (document.activeElement === input) {
+                    return;
+                }
+            }
+
+            attempts += 1;
+
+            if (attempts < maxAttempts) {
+                frame = window.requestAnimationFrame(focusInput);
+            }
+        };
+
+        focusInput();
+
+        return () => {
+            if (frame !== null) {
+                window.cancelAnimationFrame(frame);
+            }
+        };
+    }, [open]);
+
     const selectedOption = options.find((option) => String(option.value) === String(value ?? ''));
     const waitingForQuery = requireQuery && query.trim() === '';
 
@@ -140,6 +185,7 @@ export default function Combobox({
                     align="start"
                     sideOffset={4}
                     collisionPadding={8}
+                    onOpenAutoFocus={(event) => event.preventDefault()}
                     onWheel={(event) => event.stopPropagation()}
                     onTouchMove={(event) => event.stopPropagation()}
                     className="pointer-events-auto z-[60] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden rounded-lg border bg-popover p-0 text-popover-foreground shadow-lg outline-none"
