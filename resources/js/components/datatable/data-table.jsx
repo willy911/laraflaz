@@ -13,6 +13,7 @@ import Sortable from 'sortablejs';
 
 import { cn } from '../../lib/utils.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.jsx';
+import { Checkbox } from '../ui/checkbox.jsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.jsx';
 import { DataTableFilterCard } from './data-table-filter-card.jsx';
 import { DataTablePagination } from './data-table-pagination.jsx';
@@ -144,6 +145,34 @@ function countActiveFilters(filters) {
     return count;
 }
 
+const selectionColumn = {
+    id: 'select',
+    header: ({ table }) => (
+        <Checkbox
+            checked={
+                table.getIsAllPageRowsSelected()
+                    ? true
+                    : table.getIsSomePageRowsSelected()
+                      ? 'indeterminate'
+                      : false
+            }
+            onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+            disabled={table.getRowModel().rows.length === 0}
+            aria-label="Pilih semua baris di halaman ini"
+        />
+    ),
+    cell: ({ row }) => (
+        <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+            aria-label={`Pilih baris ${row.original?.id ?? row.id}`}
+        />
+    ),
+    enableSorting: false,
+    enableHiding: false,
+    width: '40px',
+};
+
 export function DataTable({
     title = null,
     columns = [],
@@ -175,6 +204,7 @@ export function DataTable({
     pageSizeOptions = [10, 15, 25, 50, 100],
     defaultPageSize = 10,
     manual = false,
+    showRowSelection = undefined,
     rowSelection: controlledRowSelection,
     onRowSelectionChange,
     getRowId,
@@ -194,6 +224,23 @@ export function DataTable({
 
         return '';
     }, [pageUrl]);
+
+    const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
+    const shouldInjectRowSelection = showRowSelection === undefined ? isAdminPath : Boolean(showRowSelection);
+    const sourceColumns = Array.isArray(columns) ? columns : [];
+    const hasSelectionColumn = sourceColumns.some(
+        (column) =>
+            column?.id === 'select' ||
+            column?.id === '__select' ||
+            column?.meta?.isSelectionColumn === true,
+    );
+    const resolvedColumns = React.useMemo(() => {
+        if (!shouldInjectRowSelection || hasSelectionColumn) {
+            return sourceColumns;
+        }
+
+        return [selectionColumn, ...sourceColumns];
+    }, [sourceColumns, shouldInjectRowSelection, hasSelectionColumn]);
 
     const resolvedStorageKey = React.useMemo(() => {
         if (storageKey === null) {
@@ -515,7 +562,7 @@ export function DataTable({
 
     const table = useReactTable({
         data: rowsData,
-        columns,
+        columns: resolvedColumns,
         defaultColumn: {
             filterFn: defaultColumnFilterFn,
         },
@@ -636,7 +683,7 @@ export function DataTable({
     const filterCardVisible = canShowFilterCard && isFilterCardOpen;
     const canToggleFilter = canShowFilterCard && showFilterToggle;
 
-    const visibleColumnCount = table.getVisibleLeafColumns().length || columns.length || 1;
+    const visibleColumnCount = table.getVisibleLeafColumns().length || resolvedColumns.length || 1;
 
     const showLoading = isLoading || serverPageLoading;
 
