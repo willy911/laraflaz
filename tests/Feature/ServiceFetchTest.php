@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\ServiceFetchController;
 use App\Models\Admin;
 use App\Models\ApiService;
 use App\Services\Fetch\ProviderDescriptionFetcher;
+use App\Services\Fetch\ProviderServiceFetchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -1051,9 +1052,221 @@ class ServiceFetchTest extends TestCase
         });
     }
 
+    public function test_fetch_by_id_strips_four_byte_chars_from_service_fields_and_category(): void
+    {
+        $apiId = $this->makeReadyProvider();
+
+        $services = [
+            [
+                'id' => '601',
+                'name' => 'ZZ Fetch Rocket 🚀',
+                'category' => 'ZZ Fetch Earth 🔱',
+                'description' => "Baris 1 🚀\nBaris 2 ⚠️ penting 🌍",
+                'min' => '1',
+                'max' => '10',
+                'price' => '5000',
+                'refill' => 0,
+                'cancel' => 0,
+                'type' => '🚀 Custom ⚠️',
+            ],
+            [
+                'id' => '602',
+                'name' => '🚀🔱',
+                'category' => 'ZZ Fetch Earth 🔱',
+                'description' => 'Deskripsi normal 602',
+                'min' => '1',
+                'max' => '5',
+                'price' => '2500',
+                'refill' => 0,
+                'cancel' => 0,
+                'type' => '🔱',
+            ],
+        ];
+        $this->fakeProvider($services);
+
+        $res = $this->controller()->fetchById($this->postRequest('/admin/fetch-service/by-id/fetch', [
+            'api_id' => $apiId,
+            'service_ids' => '601,602',
+            'with_category' => true,
+            'currency' => 'idr',
+            'profit_type' => 'biasa',
+            'profit' => 0,
+        ]));
+
+        $this->assertSame(200, $res->getStatusCode());
+        $data = $this->jsonData($res);
+        $this->assertSame('success', $data['status'] ?? null);
+        $this->assertSame(2, $data['inserted']);
+        $this->assertSame(0, $data['skipped']);
+        $this->assertSame(['601', '602'], array_column($data['services'], 'service_id'));
+        $this->assertSame('ZZ Fetch Rocket', $data['services'][0]['name']);
+        $this->assertSame('ZZ Fetch Earth', $data['services'][0]['category']);
+        $this->assertSame('Custom ⚠️', $data['services'][0]['type']);
+        $this->assertSame('Service 602', $data['services'][1]['name']);
+        $this->assertSame('Default', $data['services'][1]['type']);
+
+        $row601 = DB::table('service')->where('api_id', $apiId)->where('api_service_id', 601)->first();
+        $row602 = DB::table('service')->where('api_id', $apiId)->where('api_service_id', 602)->first();
+        $this->assertNotNull($row601);
+        $this->assertNotNull($row602);
+
+        $this->assertSame('ZZ Fetch Rocket', $row601->name);
+        $this->assertStringContainsString('Baris 1', $row601->description);
+        $this->assertStringContainsString('Baris 2 ⚠️ penting', $row601->description);
+        $this->assertStringContainsString("\n", $row601->description);
+        $this->assertSame('Custom ⚠️', $row601->type);
+        $this->assertSame('Service 602', $row602->name);
+        $this->assertSame('Default', $row602->type);
+
+        foreach ([$row601, $row602] as $row) {
+            $this->assertNoFourByteChars($row->name, 'service.name');
+            $this->assertNoFourByteChars($row->description, 'service.description');
+            $this->assertNoFourByteChars($row->type, 'service.type');
+
+            $log = DB::table('service_log')->where('service_id', (string) $row->id)->first();
+            $this->assertNotNull($log, 'Layanan baru harus menulis service_log.');
+            $this->assertNoFourByteChars($log->name, 'service_log.name');
+        }
+
+        $category = DB::table('service_category')
+            ->where('id', (int) $row601->service_category_id)
+            ->first();
+        $this->assertNotNull($category);
+        $this->assertSame('ZZ Fetch Earth', $category->name);
+        $this->assertNoFourByteChars($category->name, 'service_category.name');
+        $this->assertMatchesRegularExpression('/^[a-z0-9-]+$/', $category->slug);
+    }
+
+    public function test_fetch_by_id_reuses_existing_category_and_strips_emoji_from_new_categories(): void
+    {
+        $apiId = $this->makeReadyProvider();
+        $existingId = $this->makeExplicitCategory('ZZ Fetch Emoji Cat');
+
+        $services = [
+            [
+                'id' => '611',
+                'name' => 'ZZ Fetch Cat Reuse',
+                'category' => 'ZZ Fetch Emoji Cat 🔱',
+                'description' => 'Desc reuse',
+                'min' => '1',
+                'max' => '5',
+                'price' => '1000',
+                'refill' => 0,
+                'cancel' => 0,
+                'type' => 'Default',
+            ],
+            [
+                'id' => '612',
+                'name' => 'ZZ Fetch Cat New',
+                'category' => '🌍 ZZ Fetch Emoji Suffix',
+                'description' => 'Desc new',
+                'min' => '1',
+                'max' => '5',
+                'price' => '2000',
+                'refill' => 0,
+                'cancel' => 0,
+                'type' => 'Default',
+            ],
+        ];
+        $this->fakeProvider($services);
+
+        $res = $this->controller()->fetchById($this->postRequest('/admin/fetch-service/by-id/fetch', [
+            'api_id' => $apiId,
+            'service_ids' => '611,612',
+            'with_category' => true,
+            'currency' => 'idr',
+            'profit_type' => 'biasa',
+            'profit' => 0,
+        ]));
+
+        $this->assertSame(200, $res->getStatusCode());
+        $data = $this->jsonData($res);
+        $this->assertSame('success', $data['status'] ?? null);
+        $this->assertSame(2, $data['inserted']);
+        $this->assertSame('ZZ Fetch Emoji Cat', $data['services'][0]['category']);
+        $this->assertSame('ZZ Fetch Emoji Suffix', $data['services'][1]['category']);
+
+        $row611 = DB::table('service')->where('api_id', $apiId)->where('api_service_id', 611)->first();
+        $row612 = DB::table('service')->where('api_id', $apiId)->where('api_service_id', 612)->first();
+        $this->assertNotNull($row611);
+        $this->assertNotNull($row612);
+        $this->assertSame($existingId, (int) $row611->service_category_id, 'Kategori existing harus dipakai ulang.');
+        $this->assertSame(1, DB::table('service_category')->where('name', 'ZZ Fetch Emoji Cat')->count());
+
+        $newCategory = DB::table('service_category')
+            ->where('id', (int) $row612->service_category_id)
+            ->first();
+        $this->assertNotNull($newCategory);
+        $this->assertSame('ZZ Fetch Emoji Suffix', $newCategory->name);
+        $this->assertNoFourByteChars($newCategory->name, 'service_category.name');
+        $this->assertMatchesRegularExpression('/^[a-z0-9-]+$/', $newCategory->slug);
+        $this->assertSame(1, DB::table('service_category')->where('name', 'ZZ Fetch Emoji Suffix')->count());
+
+        $fetch = app(ProviderServiceFetchService::class);
+        $this->assertSame('Uncategorized', $fetch->normalizeCategoryName('🔱🚀'));
+        $this->assertSame('Uncategorized', $fetch->normalizeCategoryName('🔱'));
+        $this->assertSame('Uncategorized', $fetch->normalizeCategoryName('  🔱  '));
+        $this->assertSame('ZZ Fetch Mixed', $fetch->normalizeCategoryName('ZZ Fetch Mixed 🌍'));
+    }
+
+    public function test_import_mapped_sanitizes_direct_items_with_four_byte_chars(): void
+    {
+        $apiId = $this->makeReadyProvider();
+        $fetch = app(ProviderServiceFetchService::class);
+        $provider = $fetch->provider($apiId);
+
+        $mapped = [[
+            'service_id' => '621',
+            'name' => 'ZZ Fetch Direct 🚀',
+            'category' => 'ZZ Fetch Direct Cat 🔱',
+            'description' => "Langsung 🚀\nBaris ⚠️",
+            'price' => 15000,
+            'profit_amount' => 500,
+            'min' => 1,
+            'max' => 10,
+            'type' => '🚀 Direct Type ⚠️',
+            'is_refill' => 0,
+            'is_cancel' => 0,
+        ]];
+
+        $result = $fetch->importMapped(
+            $provider,
+            $mapped,
+            fn (array $item): int => $fetch->findOrCreateCategory((string) $item['category'])
+        );
+
+        $this->assertSame(1, $result['inserted']);
+        $this->assertSame(0, $result['skipped']);
+
+        $row = DB::table('service')->where('api_id', $apiId)->where('api_service_id', 621)->first();
+        $this->assertNotNull($row);
+        $this->assertSame('ZZ Fetch Direct', $row->name);
+        $this->assertSame("Langsung \nBaris ⚠️", $row->description);
+        $this->assertSame('Direct Type ⚠️', $row->type);
+        $this->assertNoFourByteChars($row->name, 'service.name');
+        $this->assertNoFourByteChars($row->description, 'service.description');
+        $this->assertNoFourByteChars($row->type, 'service.type');
+
+        $category = DB::table('service_category')
+            ->where('id', (int) $row->service_category_id)
+            ->first();
+        $this->assertNotNull($category);
+        $this->assertSame('ZZ Fetch Direct Cat', $category->name);
+        $this->assertNoFourByteChars($category->name, 'service_category.name');
+    }
+
     // ------------------------------------------------------------------
     // Helper
     // ------------------------------------------------------------------
+
+    private function assertNoFourByteChars(?string $value, string $message = ''): void
+    {
+        $this->assertSame(
+            0,
+            preg_match('/[\x{10000}-\x{10FFFF}]/u', (string) $value),
+            $message !== '' ? $message : 'Nilai tidak boleh mengandung code point 4-byte.'
+        );
+    }
 
     private function controller(): ServiceFetchController
     {

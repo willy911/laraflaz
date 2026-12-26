@@ -181,7 +181,8 @@ class ProviderServiceFetchService
     }
 
     /**
-     * Nama kategori bersih (repair mojibake/entitas HTML) + default CI.
+     * Nama kategori bersih (repair mojibake/entitas HTML), bebas emoji 4-byte
+     * agar aman untuk kolom legacy utf8mb3/utf8_swedish_ci, + default CI.
      */
     public function normalizeCategoryName(mixed $raw): string
     {
@@ -195,29 +196,37 @@ class ProviderServiceFetchService
             return 'Uncategorized';
         }
 
-        $repaired = trim((string) LegacyText::repairName($value));
+        $repaired = LegacyText::repairName($value);
+        $clean = trim((string) LegacyText::stripFourByteChars((string) $repaired));
 
-        return $repaired !== '' ? $repaired : 'Uncategorized';
+        if ($clean === '' || $clean === '-') {
+            return 'Uncategorized';
+        }
+
+        return mb_substr($clean, 0, 100, 'UTF-8');
     }
 
     /**
      * Cari kategori lokal berdasarkan nama bersih; buat baru dengan slug
-     * unik bila belum ada.
+     * unik bila belum ada. Semua string query/insert bebas code point 4-byte
+     * dan <= 100 karakter agar aman di kolom legacy utf8mb3/utf8_swedish_ci.
      */
     public function findOrCreateCategory(string $name): int
     {
-        $raw = trim($name);
-        $clean = trim((string) LegacyText::repairName($raw));
+        $raw = trim((string) LegacyText::stripFourByteChars(trim($name)));
+        $raw = mb_substr($raw, 0, 100, 'UTF-8');
+
+        $repaired = LegacyText::repairName(trim($name));
+        $clean = trim((string) LegacyText::stripFourByteChars((string) $repaired));
 
         if ($clean === '' || $clean === '-') {
             $clean = 'Uncategorized';
         }
 
-        $clean = mb_substr($clean, 0, 100);
+        $clean = mb_substr($clean, 0, 100, 'UTF-8');
 
-        if ($raw !== '') {
-            $candidate = mb_substr($raw, 0, 100);
-            $exact = ServiceCategory::query()->where('name', $candidate)->first(['id']);
+        if ($raw !== '' && $raw !== '-') {
+            $exact = ServiceCategory::query()->where('name', $raw)->first(['id']);
 
             if ($exact) {
                 return (int) $exact->id;
@@ -231,9 +240,13 @@ class ProviderServiceFetchService
         }
 
         // Nama legacy bisa tersimpan dalam bentuk mojibake; accessor model
-        // membersihkannya saat dibaca, jadi bandingkan nilai yang sudah bersih.
+        // membersihkannya saat dibaca, jadi bandingkan nilai yang sudah bersih
+        // (bebas 4-byte + trim + maks 100 karakter) agar kategori legacy cocok.
         foreach (ServiceCategory::query()->select(['id', 'name'])->get() as $category) {
-            if ((string) $category->name === $clean) {
+            $existing = trim((string) LegacyText::stripFourByteChars((string) $category->name));
+            $existing = mb_substr($existing, 0, 100, 'UTF-8');
+
+            if ($existing === $clean) {
                 return (int) $category->id;
             }
         }
@@ -303,7 +316,16 @@ class ProviderServiceFetchService
                     continue;
                 }
 
-                $categoryId = (int) $categoryResolver($item);
+                // Sanitasi defensif: item bisa datang langsung (bukan dari
+                // mapItem) atau deskripsi hasil resolve endpoint provider.
+                $serviceName = $this->sanitizeServiceName($item['name'] ?? null, (string) $providerServiceId);
+                $serviceDescription = $this->sanitizeServiceDescription($item['description'] ?? null);
+                $serviceType = $this->sanitizeServiceType($item['type'] ?? null);
+
+                $resolverItem = $item;
+                $resolverItem['category'] = $this->normalizeCategoryName($item['category'] ?? null);
+
+                $categoryId = (int) $categoryResolver($resolverItem);
 
                 if ($categoryId <= 0) {
                     $result['skipped']++;
@@ -315,8 +337,8 @@ class ProviderServiceFetchService
                     'service_category_id' => $categoryId,
                     'api_id' => (int) $provider->id,
                     'api_service_id' => $providerServiceId,
-                    'name' => (string) ($item['name'] ?? ('Service '.$providerServiceId)),
-                    'description' => (string) ($item['description'] ?? '-'),
+                    'name' => $serviceName,
+                    'description' => $serviceDescription,
                     'price' => (float) ($item['price'] ?? 0),
                     'profit' => (float) ($item['profit_amount'] ?? 0),
                     'custom_profit' => 0,
@@ -327,7 +349,7 @@ class ProviderServiceFetchService
                     'is_refill' => ((int) ($item['is_refill'] ?? 0)) === 1 ? 1 : 0,
                     'is_cancel' => ((int) ($item['is_cancel'] ?? 0)) === 1 ? 1 : 0,
                     'is_auto_update' => 1,
-                    'type' => (string) ($item['type'] ?? 'Default'),
+                    'type' => $serviceType,
                     'time' => 'New Service',
                     'updated_at' => $now,
                 ]);
@@ -477,35 +499,21 @@ class ProviderServiceFetchService
 
         $nameKey = $this->configuredKey($config->service_name_key);
         $nameRaw = $nameKey !== null ? ($item[$nameKey] ?? null) : null;
-        $name = is_scalar($nameRaw) ? trim((string) $nameRaw) : '';
-
-        if ($name === '' || $name === '-') {
-            $name = 'Service '.$serviceId;
-        }
-
-        if (mb_strlen($name) > 255) {
-            $name = mb_substr($name, 0, 255);
-        }
+        $name = $this->sanitizeServiceName($nameRaw, $serviceId);
 
         $category = $this->categoryFromItem($config, $item);
 
         $descKey = $this->configuredKey($config->description_key);
         $descRaw = $descKey !== null ? ($item[$descKey] ?? null) : null;
-        $description = $this->descriptionFetcher->normalizeDescription(
-            is_scalar($descRaw) ? (string) $descRaw : null
-        ) ?? '-';
+        $description = $this->sanitizeServiceDescription(
+            $this->descriptionFetcher->normalizeDescription(
+                is_scalar($descRaw) ? (string) $descRaw : null
+            )
+        );
 
         $typeKey = $this->configuredKey($config->service_type_key);
         $typeRaw = $typeKey !== null ? ($item[$typeKey] ?? null) : null;
-        $type = is_scalar($typeRaw) ? trim((string) $typeRaw) : '';
-
-        if ($type === '' || $type === '-') {
-            $type = 'Default';
-        }
-
-        if (mb_strlen($type) > 250) {
-            $type = mb_substr($type, 0, 250);
-        }
+        $type = $this->sanitizeServiceType($typeRaw);
 
         $minKey = $this->configuredKey($config->min_key);
         $maxKey = $this->configuredKey($config->max_key);
@@ -559,6 +567,55 @@ class ProviderServiceFetchService
         }
 
         return $this->normalizeCategoryName($item[$key] ?? null);
+    }
+
+    /**
+     * Nama layanan bersih untuk kolom legacy utf8mb3: buang code point 4-byte,
+     * trim, fallback 'Service <id>' bila kosong, maksimal 255 karakter.
+     */
+    private function sanitizeServiceName(mixed $raw, string $serviceId): string
+    {
+        $name = is_scalar($raw) ? trim((string) LegacyText::stripFourByteChars((string) $raw)) : '';
+
+        if ($name === '' || $name === '-') {
+            $name = 'Service '.$serviceId;
+        }
+
+        return mb_substr($name, 0, 255, 'UTF-8');
+    }
+
+    /**
+     * Deskripsi layanan bersih: buang code point 4-byte, pertahankan karakter
+     * BMP/newline, fallback '-' bila kosong, dan batasi <= 65535 byte (TEXT).
+     */
+    private function sanitizeServiceDescription(mixed $raw): string
+    {
+        $description = is_scalar($raw) ? (string) LegacyText::stripFourByteChars((string) $raw) : '';
+
+        if (trim($description) === '') {
+            return '-';
+        }
+
+        if (strlen($description) > 65535) {
+            $description = mb_strcut($description, 0, 65535, 'UTF-8');
+        }
+
+        return $description;
+    }
+
+    /**
+     * Tipe layanan bersih untuk kolom legacy utf8_swedish_ci: buang code point
+     * 4-byte, trim, fallback 'Default' bila kosong, maksimal 250 karakter.
+     */
+    private function sanitizeServiceType(mixed $raw): string
+    {
+        $type = is_scalar($raw) ? trim((string) LegacyText::stripFourByteChars((string) $raw)) : '';
+
+        if ($type === '' || $type === '-') {
+            $type = 'Default';
+        }
+
+        return mb_substr($type, 0, 250, 'UTF-8');
     }
 
     /**
