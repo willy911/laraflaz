@@ -3,12 +3,14 @@
 namespace App\Providers;
 
 use App\Support\LegacyText;
+use App\Support\WebsiteTags;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
@@ -77,6 +79,24 @@ class AppServiceProvider extends ServiceProvider
                 // tidak menulis balik nilai hasil repair ke database.
                 $model->setRawAttributes($attributes, true);
             }
+        });
+
+        // Tag tambahan owner dirender server-side di root Blade (bukan
+        // lewat shared props Inertia). Komponen admin dikecualikan.
+        View::composer('app', static function ($view): void {
+            $page = $view->getData()['page'] ?? null;
+            $component = null;
+
+            if (is_array($page)) {
+                $component = $page['component'] ?? null;
+            } elseif (is_object($page)) {
+                $component = $page->component ?? null;
+            }
+
+            $view->with(
+                'websiteTags',
+                WebsiteTags::forComponent(is_string($component) ? $component : null)
+            );
         });
 
         $this->configureRateLimiters();

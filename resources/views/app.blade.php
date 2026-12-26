@@ -40,9 +40,18 @@
             .flz-boot__icon { animation: none; }
         }
     </style>
+
+    {{-- Tag tambahan owner (tags_header) dirender RAW sengaja karena
+         sumbernya setting owner di website_config (parity CI); komponen
+         admin dikecualikan sehingga variabelnya kosong di area admin. --}}
+    {!! $websiteTags['header'] ?? '' !!}
 </head>
 
 <body class="font-sans antialiased">
+    {{-- Tag tambahan owner (tags_body) dirender RAW sengaja karena
+         sumbernya setting owner di website_config (parity CI); komponen
+         admin dikecualikan sehingga variabelnya kosong di area admin. --}}
+    {!! $websiteTags['body'] ?? '' !!}
     {{-- Ekuivalen persis output directive @inertia (Inertia Directive::compile),
          dengan placeholder sebagai CHILD di dalam elemen root #app (id="app" dan
          atribut data-page dipertahankan). Cabang SSR & script-element dipertahankan;

@@ -70,6 +70,35 @@ class SecurityHeadersTest extends TestCase
         $this->assertNotContains('https://static.cloudflareinsights.com', $directives['style-src']);
     }
 
+    public function test_csp_allows_custom_tag_origins_on_script_src_only(): void
+    {
+        $directives = $this->parseCsp(SecurityHeaders::CSP);
+
+        $this->assertArrayHasKey('script-src', $directives);
+        $this->assertArrayHasKey('style-src', $directives);
+
+        foreach (['https://www.googletagmanager.com', 'https://s.widgetwhats.com'] as $origin) {
+            $this->assertContains($origin, $directives['script-src']);
+            $this->assertNotContains($origin, $directives['style-src']);
+            $this->assertNotContains($origin, $directives['font-src']);
+            $this->assertNotContains($origin, $directives['default-src']);
+            $this->assertNotContains($origin, $directives['img-src']);
+        }
+
+        // Origin lama tetap diizinkan pada script-src.
+        $this->assertContains("'self'", $directives['script-src']);
+        $this->assertContains("'unsafe-inline'", $directives['script-src']);
+        $this->assertContains('https://cdn.jsdelivr.net', $directives['script-src']);
+        $this->assertContains('https://static.cloudflareinsights.com', $directives['script-src']);
+
+        // Directive lain tidak berubah.
+        $this->assertSame(["'self'"], $directives['default-src'] ?? null);
+        $this->assertSame(["'none'"], $directives['object-src'] ?? null);
+        $this->assertSame(["'self'"], $directives['base-uri'] ?? null);
+        $this->assertSame(["'self'"], $directives['form-action'] ?? null);
+        $this->assertSame(["'self'"], $directives['frame-ancestors'] ?? null);
+    }
+
     public function test_csp_keeps_other_security_directives_locked_down(): void
     {
         $directives = $this->parseCsp(SecurityHeaders::CSP);

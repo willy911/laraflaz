@@ -20,12 +20,16 @@ use Symfony\Component\HttpFoundation\Response;
  *  - Cloudflare Web Analytics menyuntikkan beacon otomatis lewat proxy
  *    Cloudflare (https://static.cloudflareinsights.com/beacon.min.js/...),
  *    sehingga origin tersebut diizinkan pada script-src saja.
+ *  - Tag tambahan dari website_config (tags_header/tags_body) memuat Google Tag
+ *    Manager/gtag (https://www.googletagmanager.com) dan widget WhatsApp
+ *    (https://s.widgetwhats.com); kedua origin tersebut diizinkan pada
+ *    script-src saja. Iframe/transport sudah tercakup frame-src/connect-src.
  * HSTS dikirim untuk request secure atau environment production.
  * Header yang sudah ada pada response tidak ditimpa.
  */
 class SecurityHeaders
 {
-    public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+    public const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com https://www.googletagmanager.com https://s.widgetwhats.com; style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.bunny.net; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
     public const HSTS = 'max-age=31536000; includeSubDomains';
 
