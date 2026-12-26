@@ -70,20 +70,39 @@ class SecurityHeadersTest extends TestCase
         $this->assertNotContains('https://static.cloudflareinsights.com', $directives['style-src']);
     }
 
-    public function test_csp_allows_custom_tag_origins_on_script_src_only(): void
+    public function test_csp_allows_custom_tag_origins_per_directive(): void
     {
         $directives = $this->parseCsp(SecurityHeaders::CSP);
 
         $this->assertArrayHasKey('script-src', $directives);
         $this->assertArrayHasKey('style-src', $directives);
+        $this->assertArrayHasKey('font-src', $directives);
+        $this->assertArrayHasKey('img-src', $directives);
 
-        foreach (['https://www.googletagmanager.com', 'https://s.widgetwhats.com'] as $origin) {
-            $this->assertContains($origin, $directives['script-src']);
-            $this->assertNotContains($origin, $directives['style-src']);
-            $this->assertNotContains($origin, $directives['font-src']);
-            $this->assertNotContains($origin, $directives['default-src']);
-            $this->assertNotContains($origin, $directives['img-src']);
-        }
+        // Google Tag Manager/gtag: hanya script-src.
+        $gtm = 'https://www.googletagmanager.com';
+        $this->assertContains($gtm, $directives['script-src']);
+        $this->assertNotContains($gtm, $directives['style-src']);
+        $this->assertNotContains($gtm, $directives['font-src']);
+        $this->assertNotContains($gtm, $directives['default-src']);
+        $this->assertNotContains($gtm, $directives['img-src']);
+
+        // Widget WhatsApp: script-src + style-src (wwwa.js menyuntikkan <link
+        // rel="stylesheet"> dari origin yang sama).
+        $widgetwhats = 'https://s.widgetwhats.com';
+        $this->assertContains($widgetwhats, $directives['script-src']);
+        $this->assertContains($widgetwhats, $directives['style-src']);
+        $this->assertNotContains($widgetwhats, $directives['font-src']);
+        $this->assertNotContains($widgetwhats, $directives['default-src']);
+        $this->assertNotContains($widgetwhats, $directives['img-src']);
+
+        // Cloudflare Insights tetap hanya script-src.
+        $cloudflare = 'https://static.cloudflareinsights.com';
+        $this->assertContains($cloudflare, $directives['script-src']);
+        $this->assertNotContains($cloudflare, $directives['style-src']);
+        $this->assertNotContains($cloudflare, $directives['font-src']);
+        $this->assertNotContains($cloudflare, $directives['default-src']);
+        $this->assertNotContains($cloudflare, $directives['img-src']);
 
         // Origin lama tetap diizinkan pada script-src.
         $this->assertContains("'self'", $directives['script-src']);
