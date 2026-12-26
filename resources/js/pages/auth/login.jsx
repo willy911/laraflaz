@@ -1,12 +1,15 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import { Loader2, Lock, User } from 'lucide-react';
 
+import GoogleAuthButton, { AuthDivider } from '../../components/auth/GoogleAuthButton.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { Input } from '../../components/ui/input.jsx';
 import { Label } from '../../components/ui/label.jsx';
 import AuthLayout, { InputError } from './AuthLayout.jsx';
 
 export default function Login() {
+    const { googleAuthEnabled } = usePage().props ?? {};
+
     const { data, setData, post, processing, errors, reset } = useForm({
         username: '',
         password: '',
@@ -31,6 +34,16 @@ export default function Login() {
             ]}
         >
             <form onSubmit={submit} id="auth" className="grid gap-4">
+                {googleAuthEnabled && (
+                    <div className="grid gap-4">
+                        <GoogleAuthButton
+                            href="/auth/google/redirect"
+                            label="Masuk dengan Google"
+                        />
+                        <AuthDivider />
+                    </div>
+                )}
+
                 <div className="grid gap-2">
                     <Label htmlFor="username">Username</Label>
                     <div className="relative">

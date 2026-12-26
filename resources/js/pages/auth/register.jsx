@@ -2,6 +2,7 @@ import { Link, useForm, usePage } from '@inertiajs/react';
 import { AtSign, Info, Loader2, Lock, Mail, Phone, User } from 'lucide-react';
 import { useState } from 'react';
 
+import GoogleAuthButton, { AuthDivider } from '../../components/auth/GoogleAuthButton.jsx';
 import CaptchaWidget from '../../components/captcha-widget.jsx';
 import { Alert, AlertDescription } from '../../components/ui/alert.jsx';
 import { Button } from '../../components/ui/button.jsx';
@@ -20,8 +21,12 @@ const ICON_CLASS =
     'pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground';
 
 export default function Register() {
-    const { referrer, websiteConfig, captcha } = usePage().props;
+    const { referrer, websiteConfig, captcha, googleAuthEnabled } = usePage().props;
     const [captchaKey, setCaptchaKey] = useState(0);
+
+    const googleAuthHref = referrer
+        ? `/auth/google/redirect?refferal=${encodeURIComponent(referrer)}`
+        : '/auth/google/redirect';
 
     const registerTosRaw = websiteConfig?.register_tos;
     const registerTos = typeof registerTosRaw === 'string' ? registerTosRaw : '';
@@ -61,6 +66,16 @@ export default function Register() {
             ]}
         >
             <form onSubmit={submit} id="auth" className="grid gap-4">
+                {googleAuthEnabled && (
+                    <div className="grid gap-4">
+                        <GoogleAuthButton
+                            href={googleAuthHref}
+                            label="Daftar dengan Google"
+                        />
+                        <AuthDivider />
+                    </div>
+                )}
+
                 <input type="hidden" name="refferal" value={data.refferal} readOnly />
 
                 {referrer && (

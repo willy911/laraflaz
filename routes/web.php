@@ -51,6 +51,7 @@ use App\Http\Controllers\Ajax\LegacyDepositMethodAjaxController;
 use App\Http\Controllers\Ajax\LegacyServiceAjaxController;
 use App\Http\Controllers\Ajax\LegacyWriteAjaxController;
 use App\Http\Controllers\Api\LegacyApiExtraController;
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\UserAuthController;
 use App\Http\Controllers\Callback\FlazpayCreateController;
@@ -103,6 +104,9 @@ Route::middleware('guest')->group(function () {
     // Link referral legacy /register/{username} (CI Auth::register($refferal)).
     Route::get('/register/{refferal}', [UserAuthController::class, 'showRegister'])->name('register.referral');
     Route::post('/register/{refferal}', [UserAuthController::class, 'register'])->middleware('throttle:register');
+    // Login/daftar dengan Google (Laravel Socialite).
+    Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
+    Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
     Route::get('/forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])
         ->middleware('throttle:password-forgot')

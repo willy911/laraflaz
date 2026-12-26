@@ -23,7 +23,9 @@ class UserAuthController extends Controller
             return redirect('/');
         }
 
-        return Inertia::render('auth/login');
+        return Inertia::render('auth/login', [
+            'googleAuthEnabled' => $this->googleAuthEnabled(),
+        ]);
     }
 
     public function login(Request $request): RedirectResponse
@@ -65,6 +67,7 @@ class UserAuthController extends Controller
             // CI: link /auth/register/{refferal}; username referrer hanya
             // dipakai sebagai prop tampilan, relasi ditulis saat submit.
             'referrer' => $this->referrerUsername($request),
+            'googleAuthEnabled' => $this->googleAuthEnabled(),
         ]);
     }
 
@@ -213,6 +216,22 @@ class UserAuthController extends Controller
             ->where('username', $username)
             ->where('status', 1)
             ->value('username');
+    }
+
+    /**
+     * Login dengan Google hanya ditampilkan bila kredensial OAuth lengkap.
+     */
+    private function googleAuthEnabled(): bool
+    {
+        $config = config('services.google');
+
+        if (! is_array($config)) {
+            return false;
+        }
+
+        return trim((string) ($config['client_id'] ?? '')) !== ''
+            && trim((string) ($config['client_secret'] ?? '')) !== ''
+            && trim((string) ($config['redirect'] ?? '')) !== '';
     }
 
     public function logout(Request $request): RedirectResponse
