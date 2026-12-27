@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { Link, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Check } from 'lucide-react';
 import AdminLayout from '../../../Layouts/AdminLayout.jsx';
+import CategoryCombobox from '../../../components/fetch-service/CategoryCombobox.jsx';
+import Combobox from '../../../components/order/combobox.jsx';
 import { Button } from '../../../components/ui/button.jsx';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card.jsx';
 import { Label } from '../../../components/ui/label.jsx';
-
-const SELECT_CLASS =
-    'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30';
 
 export default function ServiceRecommendedEdit({ recommendation, serviceCategories = [], services = [] }) {
     const page = usePage();
@@ -64,44 +63,38 @@ export default function ServiceRecommendedEdit({ recommendation, serviceCategori
                                 <Label htmlFor="category" isRequired>
                                     Kategori
                                 </Label>
-                                <select
+                                <CategoryCombobox
                                     id="category"
-                                    className={SELECT_CLASS}
+                                    options={serviceCategories}
                                     value={categoryId}
-                                    onChange={(event) => {
-                                        setCategoryId(event.target.value);
+                                    onChange={(value) => {
+                                        setCategoryId(value);
                                         setData('service_id', '');
                                     }}
-                                >
-                                    <option value="">Pilih...</option>
-                                    {serviceCategories.map((category) => (
-                                        <option key={category.id} value={category.id}>
-                                            {category.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    placeholder="Pilih kategori..."
+                                    searchPlaceholder="Cari kategori..."
+                                    emptyText="Kategori tidak ditemukan."
+                                />
                             </div>
 
                             <div className="grid gap-2">
                                 <Label htmlFor="service_id" isRequired>
                                     Layanan
                                 </Label>
-                                <select
+                                <Combobox
                                     id="service_id"
-                                    className={SELECT_CLASS}
+                                    options={visibleServices.map((service) => ({
+                                        value: String(service.id),
+                                        label: `${service.id} - ${service.name}`,
+                                    }))}
                                     value={String(data.service_id ?? '')}
-                                    onChange={(event) => setData('service_id', event.target.value)}
+                                    onChange={(value) => setData('service_id', value)}
                                     disabled={!categoryId}
-                                    required
-                                    aria-invalid={errors.service_id ? true : undefined}
-                                >
-                                    <option value="">{categoryId ? 'Pilih...' : 'Pilih kategori dahulu'}</option>
-                                    {visibleServices.map((service) => (
-                                        <option key={service.id} value={service.id}>
-                                            {service.id} - {service.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    placeholder={categoryId ? 'Pilih layanan...' : 'Pilih kategori dahulu'}
+                                    searchPlaceholder="Cari layanan..."
+                                    emptyText={categoryId ? 'Layanan tidak ditemukan.' : 'Pilih kategori dahulu.'}
+                                    className={errors.service_id ? 'border-destructive' : ''}
+                                />
                                 {errors.service_id && <p className="text-sm text-destructive">{errors.service_id}</p>}
                             </div>
 
