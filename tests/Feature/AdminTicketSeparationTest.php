@@ -80,18 +80,20 @@ class AdminTicketSeparationTest extends TestCase
             'updated_at' => $now,
         ]);
 
+        // Timestamp sengaja terbalik (user WIB lebih lambat dari admin UTC)
+        // untuk membuktikan urutan balasan mengikuti insert id, bukan created_at.
         DB::table('ticket_reply')->insert([
             [
                 'ticket_id' => $this->ticketId,
                 'sender' => 'user',
                 'msg' => 'Pertanyaan user pertama.',
-                'created_at' => '2026-01-01 08:00:00',
+                'created_at' => '2026-01-01 14:17:00',
             ],
             [
                 'ticket_id' => $this->ticketId,
                 'sender' => 'admin',
                 'msg' => 'Balasan admin kedua.',
-                'created_at' => '2026-01-01 09:00:00',
+                'created_at' => '2026-01-01 10:19:00',
             ],
         ]);
     }

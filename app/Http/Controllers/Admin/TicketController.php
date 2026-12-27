@@ -100,8 +100,10 @@ class TicketController extends Controller
     {
         $ticket = $this->findTicketForDetail($id);
 
+        // Urutan insert (id) adalah sumber kebenaran: timestamp data legacy
+        // (WIB) dan baris baru Laravel bisa berasal dari zona berbeda, jadi
+        // jangan pernah mengurutkan balasan berdasarkan created_at.
         $replies = $ticket->replies()
-            ->orderBy('created_at')
             ->orderBy('id')
             ->get(['id', 'ticket_id', 'sender', 'msg', 'created_at'])
             ->map(fn (TicketReply $reply): array => [

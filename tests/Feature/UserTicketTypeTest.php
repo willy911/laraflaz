@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
@@ -105,6 +106,52 @@ class UserTicketTypeTest extends TestCase
             'Ticket must not be created when subject is empty.'
         );
         $this->assertSame(0, DB::table('ticket_reply')->where('msg', 'Pesan dengan subjek kosong.')->count());
+    }
+
+    public function test_detail_orders_replies_by_id_when_timestamps_are_out_of_order(): void
+    {
+        $this->withoutVite();
+
+        $user = $this->makeUser();
+        $this->actingAs($user, 'web');
+
+        $now = now()->toDateTimeString();
+        $ticketId = (int) DB::table('ticket')->insertGetId([
+            'user_id' => $user->id,
+            'type' => 'order',
+            'subject' => 'ZZ User Ticket Type ordering test',
+            'status' => 'User Reply',
+            'is_read_admin' => 0,
+            'is_read_user' => 1,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        // Timestamp sengaja terbalik: balasan user lebih lambat (WIB) dari
+        // balasan admin (UTC), tetapi urutan insert (id) user < admin.
+        DB::table('ticket_reply')->insert([
+            [
+                'ticket_id' => $ticketId,
+                'sender' => 'user',
+                'msg' => 'Pertanyaan user pertama.',
+                'created_at' => '2026-12-27 14:17:00',
+            ],
+            [
+                'ticket_id' => $ticketId,
+                'sender' => 'admin',
+                'msg' => 'Balasan admin kedua.',
+                'created_at' => '2026-12-27 10:19:00',
+            ],
+        ]);
+
+        $this->get('/ticket/' . $ticketId)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('user/ticket/detail')
+                ->has('replies', 2)
+                ->where('replies.0.sender', 'user')
+                ->where('replies.1.sender', 'admin')
+            );
     }
 
     private function assertTicketStoredForSubject(string $subject, string $expectedType): void

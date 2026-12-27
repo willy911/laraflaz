@@ -70,7 +70,7 @@ class TicketController extends Controller
             default => 'lainnya',
         };
 
-        $now = date('Y-m-d H:i:s');
+        $now = now()->toDateTimeString();
 
         $ticket = DB::transaction(function () use ($userId, $subject, $type, $validated, $now) {
             $ticket = Ticket::create([
@@ -102,8 +102,10 @@ class TicketController extends Controller
     {
         $ticket = $this->ownedTicket($request, $id);
 
+        // Urutan insert (id) adalah sumber kebenaran: timestamp data legacy
+        // (WIB) dan baris baru Laravel bisa berasal dari zona berbeda, jadi
+        // jangan pernah mengurutkan balasan berdasarkan created_at.
         $replies = $ticket->replies()
-            ->orderBy('created_at')
             ->orderBy('id')
             ->get(['id', 'ticket_id', 'sender', 'msg', 'created_at'])
             ->map(fn (TicketReply $reply) => [
@@ -149,7 +151,7 @@ class TicketController extends Controller
                 ->with('responseError', 'Tiket sudah ditutup.');
         }
 
-        $now = date('Y-m-d H:i:s');
+        $now = now()->toDateTimeString();
 
         DB::transaction(function () use ($ticket, $validated, $userId, $now) {
             TicketReply::create([
