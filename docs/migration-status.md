@@ -36,7 +36,7 @@ Basis data produksi tidak pernah ditulis: semua test tulis berjalan di `fp_test_
   (anti-enumeration sama seperti CI; email dikirim via SMTP runtime dari `website_config`)
 - Order single/massal, riwayat order + detail, riwayat refill, grafik order/deposit (JSON)
 - Deposit buat/invoice/riwayat/detail, deposit manual (polling status + confirm bermutasi lokal),
-  cancel deposit; pembuatan transaksi Paydisini terpisah (`POST /paydisini/create`)
+  cancel deposit; pembuatan transaksi gateway lama terpisah sudah dihapus
 - Tiket user (buat/balas), profil & preferensi (mode/layout/read-popup, log login & saldo),
   staff/sub-akun + transfer saldo + referral
 
@@ -50,7 +50,7 @@ Basis data produksi tidak pernah ditulis: semua test tulis berjalan di `fp_test_
   (`configs`, `cdnURL`, `theme`, `locales`, `websiteNews`, `websiteSitemaps`, `summary`,
   `unreadTicketsCount[/Admin]`, flash top-level) secara aditif — key lama (`websiteConfig`,
   `info_popup`, `unread_ticket`, `more_pages`) tetap dipertahankan.
-- Callback gateway `/callback/tripay|gopay`, `/paydisini/callback`, `/notif/paydisini|flazpay`
+- Callback gateway yang aktif: `/callback/tripay|gopay`, `/notif/flazpay`
 - Notif mutasi bank/e-money (`/notif/gomerchant|spay|dana|ovo|gopay|blubca|jago|neo|seabank|listener`)
 - Polling `/mani/status`
 - AJAX legacy `/request/*` (auth, kategori, layanan, metode deposit, deposit, order, staff, tiket)
@@ -80,8 +80,8 @@ Basis data produksi tidak pernah ditulis: semua test tulis berjalan di `fp_test_
 4. **Email konfirmasi register** ala CI tidak dikirim; user baru langsung bisa login (sama seperti porting awal).
 5. Pengecekan `is_ajax_request` CI pada `/request/*` tidak ditegakkan (kontrak JSON + CSRF dipertahankan);
    helper internal CI `json_search_key` bukan endpoint sehingga tidak dibuatkan route.
-6. Secret Paydisini lama yang ter-hardcode di CI **tidak** disalin; gunakan `FLAZ_PAYDISINI_CALLBACK_SECRET`
-   (dan putar secret lama di panel gateway).
+6. Secret gateway lama yang ter-hardcode di CI **tidak** disalin; gunakan konfigurasi FlazPay
+   yang berlaku (dan putar secret lama di panel gateway).
 
 ## UI/UX: clone persis `flazpedia.com` (2026-12-16)
 

@@ -30,8 +30,6 @@ use Throwable;
  * yang tidak punya method CI khusus ditempatkan di seksi yang masuk akal:
  *  - color_theme & footer_website -> profile (hidden)
  *  - cekmutasi_token & borneo_gateway_token -> others (hidden)
- * Key legacy gateway lama yang sudah tidak dipakai (lihat
- * IGNORED_LEGACY_KEYS) tidak lagi dikelola maupun ditampilkan.
  * Seluruh 73 key §4 aktif terpetakan tepat satu kali, ditambah 3 key
  * Cloudflare Turnstile di seksi recaptcha, 6 key CDN, serta key operasional
  * last_orders_marquee_show dan gopay_callback_secret di seksi others
@@ -77,17 +75,6 @@ class WebsiteConfigController extends Controller
         'gopay_callback_secret',
         'waysender_api_key',
         'cdn_secret_access_key',
-    ];
-
-    /**
-     * Key legacy gateway lama yang masih mungkin tersisa di tabel
-     * website_config. Tidak dikelola, tidak ditampilkan, dan tidak boleh
-     * ditulis lewat seksi mana pun (termasuk `others`).
-     *
-     * @var list<string>
-     */
-    private const IGNORED_LEGACY_KEYS = [
-        'paydisini_api_key',
     ];
 
     /**
@@ -601,11 +588,7 @@ class WebsiteConfigController extends Controller
         // Key yang ada di tabel tetapi tidak ada di daftar §4 (mis. key
         // operasional baru) tetap ditampilkan di tab others agar tidak
         // hilang dari halaman, dengan masking yang sama bila sensitif.
-        $extraKeys = array_values(array_diff(
-            array_keys($rows->all()),
-            array_keys($known),
-            self::IGNORED_LEGACY_KEYS
-        ));
+        $extraKeys = array_values(array_diff(array_keys($rows->all()), array_keys($known)));
         sort($extraKeys);
         foreach ($extraKeys as $key) {
             $tabs['others'][] = $this->item($key, $rows->get($key), true, true);
@@ -991,10 +974,6 @@ class WebsiteConfigController extends Controller
 
             foreach (DB::table('website_config')->pluck('name') as $name) {
                 $name = (string) $name;
-
-                if (in_array($name, self::IGNORED_LEGACY_KEYS, true)) {
-                    continue;
-                }
 
                 if (! isset($canonical[$name])) {
                     $allowed[$name] = true;

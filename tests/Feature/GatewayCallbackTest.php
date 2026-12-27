@@ -1096,12 +1096,11 @@ class GatewayCallbackTest extends TestCase
         $userId = $this->makeUser('zz_callback_test', 2000.0);
 
         // FlazPay tidak boleh menyentuh deposit gateway lain (tripay),
-        // deposit gateway kosong '', maupun gateway lama 'paydisini'
-        // (sekarang bukan gateway aktif).
+        // deposit gateway kosong '', maupun gateway legacy non-aktif.
         $rejectedGateways = [
             'tripay' => 'flazcross',
             '' => 'flazempty',
-            'paydisini' => 'flazlegacy',
+            'legacygateway' => 'flazlegacy',
         ];
 
         foreach ($rejectedGateways as $gateway => $prefix) {

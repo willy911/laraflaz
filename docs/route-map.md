@@ -108,8 +108,6 @@ Konvensi:
 |---|---|---|
 | `/callback/tripay` (`Callback::tripay`) | `/callback/tripay` (`Callback\TripayController`) | **alias-frozen** |
 | `/callback/gopay` (`Callback::gopay`) | `/callback/gopay` (`Callback\GopayController`) | **alias-frozen** |
-| `/paydisini/paydisini` (`Paydisini::paydisini`) | `/callback/paydisini` (`Callback\PaydisiniController@create`) | port + alias legacy `/paydisini/paydisini` sementara |
-| `/paydisini/callback` (`Paydisini::callback`) | `/paydisini/callback` (`Callback\PaydisiniController@callback`) | **alias-frozen** |
 | `/notif/gomerchant` | `/notif/gomerchant` (`Callback\NotifController@gomerchant`) | **alias-frozen** |
 | `/notif/spay` | `/notif/spay` | **alias-frozen** |
 | `/notif/dana` | `/notif/dana` | **alias-frozen** |
@@ -119,7 +117,6 @@ Konvensi:
 | `/notif/jago` | `/notif/jago` | **alias-frozen** |
 | `/notif/neo` | `/notif/neo` | **alias-frozen** |
 | `/notif/seabank` | `/notif/seabank` | **alias-frozen** |
-| `/notif/paydisini` | `/notif/paydisini` | **alias-frozen** |
 | `/notif/flazpay` | `/notif/flazpay` | **alias-frozen** |
 | `/notif/listener` (`Notif::listener`, baca `$_GET`) | `/notif/listener` (GET+POST diterima) | **alias-frozen** |
 | `/mani/status` (`Mani::status`, polling status order) | command terjadwal (utama) + `/mani/status` (alias bertoken sementara) | **alias-frozen** (sementara) |
@@ -177,7 +174,7 @@ Konvensi:
 | `/admin/sms_gateway` (+`form`,`delete`) | `/admin/sms-gateways` (setelah verifikasi tabel `sms_gateway`) | port (bersyarat) |
 | `/admin/ticket` (+`delete`,`status`,`filter`,`submit`,`reply`) | `/admin/tickets` (+`/{ticket}/reply`, `/filter`) | port |
 | `/admin/user` (+`hof`,`form`,`delete`,`detail`,`status`,`verif`,`generate_api_key`) | `/admin/users` (+`/hall-of-fame`, `/{user}/verify`, `/{user}/generate-api-key`) | port |
-| `/admin/website_config` (+`profile`,`landing_page`,`social_media_contact`,`information_page`,`smtp`,`tags`,`register`,`recaptcha`,`tripay`,`paydisini`,`waysender`,`others`,`qrisneo`) | `/admin/website-config` (tab per method lama; path tab dipertahankan) | port |
+| `/admin/website_config` (+`profile`,`landing_page`,`social_media_contact`,`information_page`,`smtp`,`tags`,`register`,`recaptcha`,`tripay`,`waysender`,`others`,`qrisneo`) | `/admin/website-config` (tab per method lama; path tab dipertahankan) | port |
 
 ## Request / AJAX (`request/*`, 8 controller) → `routes/ajax.php`
 

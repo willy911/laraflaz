@@ -144,10 +144,7 @@ class DepositCreationService
         $balance = $rate * $amount;
         // END SET GET BALANCE //
 
-        // Nama gateway dinormalisasi (alias legacy DB -> 'flazpay').
-        $gateway = DepositMethod::normalizeGateway(
-            $method->payment_gateway === null ? null : (string) $method->payment_gateway
-        );
+        $gateway = $method->payment_gateway === null ? null : trim((string) $method->payment_gateway);
         $gateway = ($gateway === null || $gateway === '') ? null : $gateway;
 
         // 6. REFERENCE (pra-assign unik, <= 120 char) //

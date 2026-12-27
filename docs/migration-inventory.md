@@ -45,8 +45,7 @@ dari tabel lama `services`/`service_cat`) — dikecualikan, lihat §5.
 | `Staff` | `add_user`, `balance_transfer`, `refferal` | `User\StaffController` (fitur sub-akun staff/referral) | `routes/user.php` |
 | `Api` | `profile`, `services`, `order`, `status`, `cancel`, `refill`, `status_refill`, `deposit`, `deposit_methods`, `deposit_status`, `regenerate`, `documentation`, `documentationv2`, `v2` | `Api\*Controller` (`routes/api.php`), dipisah per aksi; `documentation*` boleh `Guest\ApiDocumentationController` | `routes/api.php` — **FROZEN** (§6) |
 | `Callback` | `tripay`, `gopay` | `Callback\TripayController`, `Callback\GopayController` | `routes/callback.php` — **FROZEN** (§6) |
-| `Paydisini` | `paydisini`, `callback` | `Callback\PaydisiniController` | `routes/callback.php` — **FROZEN** (§6) |
-| `Notif` | `gomerchant`, `spay`, `dana`, `ovo`, `gopay`, `blubca`, `jago`, `neo`, `seabank`, `paydisini`, `flazpay`, `listener` | `Callback\NotifController` (satu controller, method per gateway) | `routes/callback.php` — **FROZEN** (§6) |
+| `Notif` | `gomerchant`, `spay`, `dana`, `ovo`, `gopay`, `blubca`, `jago`, `neo`, `seabank`, `flazpay`, `listener` | `Callback\NotifController` (satu controller, method per gateway) | `routes/callback.php` — **FROZEN** (§6) |
 | `Mani` | `status` | Bukan halaman: polling status order ke provider API. Gabung ke `Cronjob\OrderStatusCommand` (§1d); URL lama dipertahankan sebagai alias frozen | `routes/console.php` (utama), alias di `routes/callback.php`/`web.php` sementara |
 | `Backup` | — (seluruhnya dikomentari) | — dikecualikan (§5) | — |
 
@@ -101,7 +100,7 @@ Semua dipetakan ke `App\Http\Controllers\Admin\*` dengan route group
 | `Sms_gateway` | `index`, `form`, `delete` | `Admin\SmsGatewayController` (cek tabel `sms_gateway` — §2/§5) |
 | `Ticket` | `index`, `delete`, `status`, `filter`, `submit`, `reply` | `Admin\TicketController` |
 | `User` | `hof`, `index`, `form`, `delete`, `detail`, `status`, `verif`, `generate_api_key` | `Admin\UserController` |
-| `Website_config` | `index`, `profile`, `landing_page`, `social_media_contact`, `information_page`, `smtp`, `tags`, `register`, `recaptcha`, `tripay`, `paydisini`, `waysender`, `others`, `qrisneo` | `Admin\WebsiteConfigController` (satu controller, tab per method; key di §4) |
+| `Website_config` | `index`, `profile`, `landing_page`, `social_media_contact`, `information_page`, `smtp`, `tags`, `register`, `recaptcha`, `tripay`, `waysender`, `others`, `qrisneo` | `Admin\WebsiteConfigController` (satu controller, tab per method; key di §4) |
 
 Pola CRUD admin sangat seragam (`index/form/delete`, kadang `detail/status`) →
 target RESTful Laravel (`index/create/store/edit/update/destroy`) dengan URL
@@ -294,7 +293,7 @@ diakses lewat helper `website_config()`.
 ### Payment & gateway eksternal (secret — nama saja)
 
 `tripay_api_key`, `tripay_merchant_code`, `tripay_private_key`,
-`paydisini_api_key`, `flazpay_client_id`, `flazpay_merchant_id`,
+`flazpay_client_id`, `flazpay_merchant_id`,
 `flazpay_client_secret`, `qrisneo`, `qrisdana`, `waysender_api_key`,
 `waysender_endpoint`, `waysender_sender`, `cekmutasi_token`,
 `borneo_gateway_token`
@@ -313,7 +312,7 @@ diakses lewat helper `website_config()`.
 `kpi_target_revenue_monthly`
 
 Rekomendasi target: pindahkan secret (`smtp_*` sebagian, `tripay_*`,
-`paydisini_api_key`, `flazpay_client_secret`, `recaptcha_secret_key`,
+`flazpay_client_secret`, `recaptcha_secret_key`,
 `*_token`, `waysender_api_key`) ke `.env`; sisanya tetap di tabel
 `website_config` dan dibaca `WebsiteConfigService`. Mapping ini wajib
 diputuskan unit porting config — tabel di atas adalah daftar lengkapnya.
@@ -369,11 +368,9 @@ Halaman dokumentasi (boleh dirapikan, redirect bila dipindah):
 
 - `Callback::tripay`, `Callback::gopay` → `POST /callback/tripay`, `POST /callback/gopay`
   (Tripay memvalidasi header signature HMAC dari `website_config('tripay_private_key')`).
-- `Paydisini::callback` → `POST /paydisini/callback`; `Paydisini::paydisini`
-  adalah jalur pembuatan transaksi.
 - `Notif::*` (semua `POST`, kecuali `listener` yang membaca `$_GET`):
   `gomerchant`, `spay`, `dana`, `ovo`, `gopay`, `blubca`, `jago`, `neo`,
-  `seabank`, `paydisini`, `flazpay`, `listener`
+  `seabank`, `flazpay`, `listener`
   → `POST /notif/<method>` dan `GET|POST /notif/listener`
   (`listener` memverifikasi signature terhadap properti `private_sign` milik
   controller — nama variabel saja, valuenya tidak dicatat).
@@ -436,16 +433,12 @@ dimatikan/dipindah secara sadar.
    - `libraries/Lib.php` `encrypt_decrypt` (±baris 532–533): variabel
      `$secret_key`/`$secret_iv` literal — dipakai men-dekripsi data lama.
      Rotasi wajib: simpan di `.env`, dekripsi data lama sekali jalan, re-encrypt.
-   - `controllers/Paydisini.php` fungsi `callback` (±baris 93): segmen string
-     literal dalam konkatenasi md5 signature (jalur `paydisini()` ±baris 23
-     memakai `website_config(...)`). Semua literal kredensial di file itu
-     wajib dirotasi dan dipindah ke config.
    - `controllers/Notif.php`: properti `$private_sign` untuk `listener`.
    - `config/database.php` membaca `mainconfig.php` yang berisi kredensial DB
      (hanya dirujuk, tidak disalin).
 6. **Daftar CSRF-exclude CI besar tidak otomatis terbawa.** `config.php`
    `csrf_exclude_uris` berisi ±27 URI: seluruh `api/*` publik & `api/v2`,
-   `callback/*`, `notif/paydisini`, `notif/flazpay`, `page/fav_service`,
+   `callback/*`, `notif/flazpay`, `page/fav_service`,
    `page/unfav_service`, `location`, dan endpoint AJAX admin/fetch
    (`admin/service/fetch_data`, `admin/service/nonaktif_massal`,
    `admin/fetch_service_single/add`, `admin/service_category/get_data`,
