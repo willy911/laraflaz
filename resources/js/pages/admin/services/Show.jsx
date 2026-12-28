@@ -145,6 +145,7 @@ export function ServiceDetailContent({ service, orderStats = {}, inDialog = fals
             showPagination={false}
             defaultPageSize={100}
             storageKey={null}
+            showRowSelection={false}
         />
     );
 

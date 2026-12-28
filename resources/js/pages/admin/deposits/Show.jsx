@@ -109,6 +109,7 @@ export function DepositDetailContent({ deposit, inDialog = false }) {
             showPagination={false}
             defaultPageSize={100}
             storageKey={null}
+            showRowSelection={false}
         />
     );
 

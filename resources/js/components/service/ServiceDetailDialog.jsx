@@ -227,6 +227,7 @@ export default function ServiceDetailDialog({ service = null, open = false, onOp
                                 showFilterCard={false}
                                 defaultPageSize={100}
                                 storageKey={null}
+                                showRowSelection={false}
                                 emptyText="-"
                                 getRowId={(row, index) => String(row?.key ?? index)}
                             />

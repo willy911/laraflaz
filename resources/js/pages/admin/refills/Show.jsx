@@ -128,6 +128,7 @@ export function RefillDetailContent({ refill, statuses = [], inDialog = false })
             showPagination={false}
             defaultPageSize={100}
             storageKey={null}
+            showRowSelection={false}
         />
     );
 

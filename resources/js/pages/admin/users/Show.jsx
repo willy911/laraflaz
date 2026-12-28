@@ -171,6 +171,7 @@ export function UserDetailContent({ user, totalOrder = {}, apiKeySet = false, in
             showPagination={false}
             defaultPageSize={100}
             storageKey={null}
+            showRowSelection={false}
         />
     );
 

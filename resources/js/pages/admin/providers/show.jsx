@@ -129,6 +129,7 @@ export function ProviderDetailContent({ provider, profileConfig = null, inDialog
             showPagination={false}
             defaultPageSize={100}
             storageKey={null}
+            showRowSelection={false}
         />
     );
 
