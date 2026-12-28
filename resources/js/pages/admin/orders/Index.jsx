@@ -483,7 +483,7 @@ export default function OrderIndex({
 
     const copySelectedIds = () => {
         const values = selectedRows.map((order) => String(order.id));
-        void copyText(values.join('\n'), `${values.length} ID order disalin.`, 'Tidak ada order terpilih.');
+        void copyText(values.join(','), `${values.length} ID order disalin.`, 'Tidak ada order terpilih.');
     };
 
     const copySelectedPoids = () => {
@@ -493,7 +493,7 @@ export default function OrderIndex({
             .map((value) => String(value).trim())
             .filter((value) => value !== '' && value !== '-');
 
-        void copyText(values.join('\n'), `${values.length} POID disalin.`, 'Order terpilih tidak memiliki POID.');
+        void copyText(values.join(','), `${values.length} POID disalin.`, 'Order terpilih tidak memiliki POID.');
     };
 
     const copyTarget = (order) => {
