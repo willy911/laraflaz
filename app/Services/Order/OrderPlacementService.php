@@ -49,6 +49,16 @@ class OrderPlacementService
 {
     private const MAX_QUANTITY = 1000000000;
 
+    /**
+     * Status aktif yang dihitung terhadap limit_order per user + target.
+     * 'In progress' wajib ikut: CI hanya menghitung Pending/Processing
+     * sehingga order yang sudah berubah ke In progress tidak terhitung
+     * (bug legacy yang diperbaiki di sini).
+     */
+    private const ORDER_LIMIT_ACTIVE_STATUSES = ['Pending', 'Processing', 'In progress'];
+
+    private const ORDER_LIMIT_MESSAGE = 'Mohon menunggu sampai pesanan sebelumnya dengan target yang sama selesai diproses.';
+
     public function __construct(private readonly CustomPriceCalculator $customPriceCalculator) {}
 
     /**
@@ -61,6 +71,7 @@ class OrderPlacementService
      * @throws OrderPlacementException 'Layanan tidak tersedia' |
      *                                 'Jumlah pesanan tidak sesuai.' |
      *                                 'Saldo tidak mencukupi' |
+     *                                 'Mohon menunggu sampai pesanan sebelumnya dengan target yang sama selesai diproses.' |
      *                                 'Layanan sedang mengalami gangguan'
      */
     public function place(User $user, array $data, string $channel = 'web'): OrderList
@@ -229,7 +240,39 @@ class OrderPlacementService
     }
 
     /**
-     * Eksekusi penempatan setelah validasi & harga: precheck saldo,
+     * Tegakkan setting `website_config.limit_order` untuk channel web:
+     * jumlah order aktif dengan target sama milik user yang sama tidak boleh
+     * mencapai limit. Channel API tidak dibatasi (setara legacy CI).
+     * Konten website_config dibaca langsung dari DB (tanpa cache) agar
+     * perubahan admin langsung berlaku.
+     *
+     * @throws OrderPlacementException bila jumlah order aktif mencapai limit
+     */
+    private function assertTargetOrderLimit(User $user, string $target, bool $isApiChannel): void
+    {
+        if ($isApiChannel) {
+            return;
+        }
+
+        $limit = DB::table('website_config')->where('name', 'limit_order')->value('value');
+
+        if (! is_numeric($limit) || (int) $limit <= 0) {
+            return;
+        }
+
+        $activeCount = OrderList::query()
+            ->where('user_id', $user->id)
+            ->where('target', $target)
+            ->whereIn('status', self::ORDER_LIMIT_ACTIVE_STATUSES)
+            ->count();
+
+        if ($activeCount >= (int) $limit) {
+            throw new OrderPlacementException(self::ORDER_LIMIT_MESSAGE);
+        }
+    }
+
+    /**
+     * Eksekusi penempatan setelah validasi & harga: precheck limit & saldo,
      * validasi konfigurasi provider, reservasi transaksional (debit + order
      * Pending), commit, lalu panggil provider non-manual setelah commit.
      *
@@ -254,6 +297,9 @@ class OrderPlacementService
             $user->refresh();
         }
 
+        // Precheck limit_order sebelum cek saldo / prepare provider.
+        $this->assertTargetOrderLimit($user, $target, $isApiChannel);
+
         if ((float) $user->balance < $price) {
             throw new OrderPlacementException('Saldo tidak mencukupi');
         }
@@ -268,6 +314,10 @@ class OrderPlacementService
         $order = DB::transaction(function () use ($user, $service, $target, $quantity, $price, $profit, $customComments, $customLink, $provider, $data, $isApiChannel, $now) {
             // Kunci ulang user di dalam transaksi agar potong saldo atomik.
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            // Cek ulang limit_order setelah user row lock (menyerialkan order
+            // user yang sama) agar dua request bersamaan tidak lolos limit.
+            $this->assertTargetOrderLimit($lockedUser, $target, $isApiChannel);
 
             if ((float) $lockedUser->balance < $price) {
                 throw new OrderPlacementException('Saldo tidak mencukupi');
