@@ -355,6 +355,12 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
                     <StatCard
+                        label="Revenue Bulan Ini"
+                        value={formatRupiah(stats.revenueMonth)}
+                        icon={CircleDollarSign}
+                        iconClassName="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                    />
+                    <StatCard
                         label="Profit Kotor Bulan Ini"
                         value={formatRupiah(stats.grossProfitMonth)}
                         icon={TrendingUp}
@@ -373,20 +379,14 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                         icon={Wallet}
                         iconClassName="bg-primary/10 text-primary"
                     />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
                     <StatCard
                         label="Avg Order Value"
                         value={formatRupiah(stats.avgOrderValue)}
                         icon={Receipt}
                         iconClassName="bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400"
-                    />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
-                    <StatCard
-                        label="Order Hari Ini"
-                        value={formatNumber(stats.orderToday)}
-                        icon={ShoppingCart}
-                        iconClassName="bg-primary/10 text-primary"
                     />
                     <StatCard
                         label="Order Bulan Ini"
@@ -395,10 +395,10 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                         iconClassName="bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400"
                     />
                     <StatCard
-                        label="Revenue Bulan Ini"
-                        value={formatRupiah(stats.revenueMonth)}
-                        icon={CircleDollarSign}
-                        iconClassName="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+                        label="Order Hari Ini"
+                        value={formatNumber(stats.orderToday)}
+                        icon={ShoppingCart}
+                        iconClassName="bg-primary/10 text-primary"
                     />
                     <StatCard
                         label="Profit Hari Ini"
@@ -408,7 +408,7 @@ export default function Dashboard({ stats = {}, kpi = {}, recentOrders = [], rec
                     />
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
                     <StatCard
                         label="Total User"
                         value={formatNumber(stats.totalUser)}
